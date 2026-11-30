@@ -982,6 +982,7 @@ function rafraichirRegroupe() {
    - Planifié / réalisé : lignes visibles (filtres Salarié et Chantier — exclusions comprises — appliqués).
    - Temps exclus (SAV, visite client, temps non affecté…) : une sous-ligne par motif sous le
      chantier, NON comptée dans le réalisé ni dans l'écart.
+   - Si aucun temps réalisé sur la ligne : écart et % calculés sur le temps planifié (mention « planif. »).
    - Code couleur de l'écart = celui de l'encart « Heures prévues dans le devis » :
      < 90 % vert, 90–100 % orange, > 100 % rouge.
 ═══════════════════════════ */
@@ -1022,6 +1023,9 @@ function _couleurSynthCh(real, devis) {
   if (ratio <= 100) return { bg: '#ffedd5', fg: '#c2410c' };
   return { bg: '#fee2e2', fg: '#dc2626' };
 }
+
+// Marque affichée quand l'écart est calculé sur le planifié (aucun temps réalisé)
+const _MARQ_PLAN_SYNTH = ' <span title="Aucun temps réalisé : écart calculé sur le temps planifié" style="font-size:10px;font-weight:600;opacity:.8;">(planif.)</span>';
 
 function calculerSynthChantiers() {
   const fCh   = filtresActifs.chantier;
@@ -1107,9 +1111,12 @@ function afficherSynthChantiers() {
   let html = '';
   lignes.forEach(e => {
     totDevis += e.devis; totPrev += e.prev; totReal += e.real;
-    const coul  = _couleurSynthCh(e.real, e.devis);
-    const ecart = e.devis > 0 ? _fmtEcartSynthCh(e.real - e.devis) : '—';
-    const pct   = e.devis > 0 ? Math.round((e.real / e.devis) * 100) + ' %' : '—';
+    // Pas encore de réalisé : l'écart et le % se calculent sur le temps planifié
+    const surPlan = !(e.real > 0) && e.prev > 0;
+    const base  = surPlan ? e.prev : e.real;
+    const coul  = _couleurSynthCh(base, e.devis);
+    const ecart = e.devis > 0 ? _fmtEcartSynthCh(base - e.devis) + (surPlan ? _MARQ_PLAN_SYNTH : '') : '—';
+    const pct   = e.devis > 0 ? Math.round((base / e.devis) * 100) + ' %' + (surPlan ? _MARQ_PLAN_SYNTH : '') : '—';
     const style = `background:${coul.bg};color:${coul.fg};`;
     html += `<tr class="sc-ligne">
       <td class="sc-ch">${escapeHtmlRapport(e.nom)}</td>
@@ -1122,9 +1129,11 @@ function afficherSynthChantiers() {
   });
   tbody.innerHTML = html;
 
-  const coulT  = _couleurSynthCh(totReal, totDevis);
-  const ecartT = totDevis > 0 ? _fmtEcartSynthCh(totReal - totDevis) : '—';
-  const pctT   = totDevis > 0 ? Math.round((totReal / totDevis) * 100) + ' %' : '—';
+  const surPlanT = !(totReal > 0) && totPrev > 0;
+  const baseT  = surPlanT ? totPrev : totReal;
+  const coulT  = _couleurSynthCh(baseT, totDevis);
+  const ecartT = totDevis > 0 ? _fmtEcartSynthCh(baseT - totDevis) + (surPlanT ? _MARQ_PLAN_SYNTH : '') : '—';
+  const pctT   = totDevis > 0 ? Math.round((baseT / totDevis) * 100) + ' %' + (surPlanT ? _MARQ_PLAN_SYNTH : '') : '—';
   const styleT = coulT.bg ? `background:${coulT.bg};color:${coulT.fg};` : '';
   tfoot.innerHTML = `<tr>
       <td class="sc-ch">Total</td>
