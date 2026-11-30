@@ -14,7 +14,7 @@
 //   POST   /api/equipements/mobile/liste    { chantier } → équipements du client de ce chantier
 //   POST   /api/equipements/mobile/creer    { chantier, type, marque, modele, numeroSerie }
 //   POST   /api/equipements/mobile/modifier { chantier, id, type, marque, modele, numeroSerie,
-//                                             + facultatifs : emplacement, fluide, chargeKg, detectionPermanente }
+//                                             + facultatifs : toute rubrique de la fiche installation (sauf technicien) }
 //
 // Chaque équipement renvoyé porte sa « fiche installation » calculée :
 //   derniereIntervention, nbBons, dernierBon { numero, date, masqueNom, salarieNom },
@@ -245,9 +245,9 @@ router.post("/mobile/creer", async (req, res) => {
 });
 
 // ── Mobile : corriger / compléter un équipement constaté sur place ──
-// Type / marque / modèle / n° de série, et — seulement s'ils sont envoyés —
-// emplacement, fluide, charge et détection permanente (lus sur la plaque ou
-// constatés sur place). Le reste de la fiche (détenteur, code, notes…) reste géré au bureau.
+// Type / marque / modèle / n° de série, et — seulement s'ils sont envoyés — toutes
+// les autres rubriques de la fiche installation (choix « 📋 Fiche installation » du
+// type de bon), sauf le technicien attitré qui reste géré au bureau.
 router.post("/mobile/modifier", async (req, res) => {
   try {
     const ctx = await resoudreContexteMobile(req);
@@ -260,8 +260,9 @@ router.post("/mobile/modifier", async (req, res) => {
     const maj = { type: c.type, marque: c.marque, modele: c.modele, numeroSerie: c.numeroSerie };
     // Champs facultatifs : modifiés seulement s'ils font partie de l'envoi (une ancienne
     // version de l'appli qui ne les envoie pas ne les efface donc jamais)
-    for (const k of ["emplacement", "fluide", "chargeKg", "detectionPermanente"])
-      if (Object.prototype.hasOwnProperty.call(req.body, k)) maj[k] = c[k];
+    // (fiche installation complète depuis le mobile ; seul le technicien attitré reste géré au bureau)
+    for (const k of Object.keys(c))
+      if (!(k in maj) && !["technicienId", "technicienNom"].includes(k) && Object.prototype.hasOwnProperty.call(req.body, k)) maj[k] = c[k];
     if (vide(maj)) return res.status(400).json({ ok: false, message: "Renseignez au moins le type, la marque, le modèle ou le n° de série" });
     Object.assign(e, maj, { modifieLe: new Date() });
     await e.save();
