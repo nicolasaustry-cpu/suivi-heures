@@ -17,7 +17,20 @@ const equipementSchema = new mongoose.Schema({
   miseEnService:{ type: String, default: "" },                   // AAAA-MM-JJ
   fluide:       { type: String, default: "", trim: true },       // ex. « R32 » (préparation Cerfa 15497)
   chargeKg:     { type: Number, default: null },
-  notes:        { type: String, default: "" },
+  notes:        { type: String, default: "" },                   // commentaire
+  // ── Fiche installation : ce qu'il faut retrouver aux interventions suivantes
+  //    et pour pré-remplir les CERFA (15497 notamment) ──
+  code:         { type: String, default: "", trim: true },       // code interne de l'installation
+  categorie:    { type: String, default: "", trim: true },       // ex. « Contrat d'entretien », « SAV »
+  identificationCommerciale: { type: String, default: "", trim: true },
+  dateAchat:    { type: String, default: "" },                   // AAAA-MM-JJ
+  technicienId: { type: String, default: "" },                   // salarié attitré (facultatif)
+  technicienNom:{ type: String, default: "" },
+  acces:        { type: String, default: "" },                   // accès / consignes sur place (portail, clés, animaux…)
+  detectionPermanente: { type: String, default: "" },            // "oui" | "non" | "" (CERFA 15497 [6])
+  detenteurNom: { type: String, default: "", trim: true },       // CERFA 15497 [2] — si différent du client
+  detenteurQualite: { type: String, default: "", trim: true },   // ex. « Propriétaire », « Syndic », « Locataire »
+  detenteurSiret: { type: String, default: "", trim: true },
   refExterne:   { type: String, default: "" },                   // ex. « organilog:1234 » (import), évite les doublons
   creePar:      { type: String, default: "" },                   // « bureau » ou nom du salarié (mobile)
   creeLe:       { type: Date, default: Date.now },

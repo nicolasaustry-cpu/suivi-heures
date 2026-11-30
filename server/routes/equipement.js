@@ -13,7 +13,13 @@
 // Mobile (codeEmploye + salarieId dans le corps) :
 //   POST   /api/equipements/mobile/liste    { chantier } → équipements du client de ce chantier
 //   POST   /api/equipements/mobile/creer    { chantier, type, marque, modele, numeroSerie }
-//   POST   /api/equipements/mobile/modifier { chantier, id, type, marque, modele, numeroSerie }
+//   POST   /api/equipements/mobile/modifier { chantier, id, type, marque, modele, numeroSerie,
+//                                             + facultatifs : emplacement, fluide, chargeKg, detectionPermanente }
+//
+// Chaque équipement renvoyé porte sa « fiche installation » calculée :
+//   derniereIntervention, nbBons, dernierBon { numero, date, masqueNom, salarieNom },
+//   reglementaire { fluide, famille, teqCO2, seuil, frequenceMois, dernierControle,
+//                   prochainControle, etat, message, aCompleter[] }  (CERFA 15497)
 // ─────────────────────────────────────────────────────────────
 
 import express from "express";
@@ -23,6 +29,7 @@ import { refusBons } from "../services/accesBons.js";
 import Equipement, { cleClient } from "../models/equipement.js";
 import BonIntervention from "../models/bonIntervention.js";
 import { resoudreContexteMobile } from "./bonIntervention.js";
+import { situation } from "../cerfa/cerfa15497.js";
 
 const router = express.Router();
 const U = s => String(s == null ? "" : s).trim().toUpperCase();
@@ -40,22 +47,57 @@ function assainir(b) {
     miseEnService: /^\d{4}-\d{2}-\d{2}$/.test(b.miseEnService || "") ? b.miseEnService : "",
     fluide: t(b.fluide, 40),
     chargeKg: Number.isFinite(charge) ? Math.round(charge * 1000) / 1000 : null,
-    notes: t(b.notes, 2000)
+    notes: t(b.notes, 2000),
+    // Fiche installation
+    code: t(b.code, 60),
+    categorie: t(b.categorie, 120),
+    identificationCommerciale: t(b.identificationCommerciale, 200),
+    dateAchat: /^\d{4}-\d{2}-\d{2}$/.test(b.dateAchat || "") ? b.dateAchat : "",
+    technicienId: t(b.technicienId, 60),
+    technicienNom: t(b.technicienNom, 120),
+    acces: t(b.acces, 1000),
+    detectionPermanente: ["oui", "non"].includes(String(b.detectionPermanente || "").toLowerCase()) ? String(b.detectionPermanente).toLowerCase() : "",
+    detenteurNom: t(b.detenteurNom, 200),
+    detenteurQualite: t(b.detenteurQualite, 120),
+    detenteurSiret: t(b.detenteurSiret, 20).replace(/\s+/g, "")
   };
 }
 const vide = e => !e.type && !e.marque && !e.modele && !e.numeroSerie;
 
-/* Ajoute à chaque équipement la date de sa dernière intervention et son nombre de bons. */
+/* Fiche installation : ajoute à chaque équipement sa dernière intervention
+   (date, n° de bon, type de bon, technicien), son nombre de bons, la date du
+   dernier contrôle d'étanchéité (CERFA 15497 joint à un bon) et la situation
+   réglementaire qui en découle (seuil, fréquence, prochaine échéance). */
 async function avecInterventions(clientId, equipements) {
   if (!equipements.length) return [];
-  const stats = await BonIntervention.aggregate([
-    { $match: { clientId, equipementId: { $in: equipements.map(e => e._id) } } },
-    { $group: { _id: "$equipementId", derniere: { $max: "$dateIntervention" }, nbBons: { $sum: 1 } } }
+  const ids = equipements.map(e => e._id);
+  const [stats, controles] = await Promise.all([
+    BonIntervention.aggregate([
+      { $match: { clientId, equipementId: { $in: ids } } },
+      { $sort: { dateIntervention: -1, creeLe: -1 } },
+      { $group: { _id: "$equipementId", nbBons: { $sum: 1 },
+        derniere: { $first: "$dateIntervention" }, numero: { $first: "$numero" },
+        masqueNom: { $first: "$masqueNom" }, salarieNom: { $first: "$salarieNom" } } }
+    ]),
+    BonIntervention.aggregate([
+      { $match: { clientId, equipementId: { $in: ids }, "cerfas.code": "15497" } },
+      { $unwind: "$cerfas" },
+      { $match: { "cerfas.code": "15497", $or: [
+        { "cerfas.valeurs.Case_CtrlPerio": true }, { "cerfas.valeurs.Case_CtrlNonPerio": true }, { "cerfas.valeurs.Case_MiseService": true }] } },
+      { $group: { _id: "$equipementId", dernier: { $max: "$dateIntervention" } } }
+    ])
   ]);
   const parId = new Map(stats.map(s => [String(s._id), s]));
+  const ctrl = new Map(controles.map(c => [String(c._id), c.dernier || ""]));
   return equipements.map(e => {
     const s = parId.get(String(e._id));
-    return { ...e, derniereIntervention: s?.derniere || "", nbBons: s?.nbBons || 0 };
+    return {
+      ...e,
+      derniereIntervention: s?.derniere || "",
+      nbBons: s?.nbBons || 0,
+      dernierBon: s ? { numero: s.numero || "", date: s.derniere || "", masqueNom: s.masqueNom || "", salarieNom: s.salarieNom || "" } : null,
+      reglementaire: situation(e, ctrl.get(String(e._id)) || "")
+    };
   });
 }
 
@@ -97,27 +139,29 @@ router.post("/", verifyToken, async (req, res) => {
     const champs = assainir(req.body);
     if (vide(champs)) return res.status(400).json({ ok: false, message: "Renseignez au moins le type, la marque, le modèle ou le n° de série" });
     const e = await Equipement.create({ clientId, clientCle, clientNom, ...champs, creePar: "bureau" });
-    res.json({ ok: true, equipement: { ...e.toObject(), derniereIntervention: "", nbBons: 0 } });
+    const [complet] = await avecInterventions(clientId, [e.toObject()]);
+    res.json({ ok: true, equipement: complet });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
 });
 
 // ── Bureau : import en lot (installations Organilog…) ──
-// Un équipement déjà présent chez le même client (même n° de série, ou même
-// marque + modèle s'il n'y a pas de n° de série) n'est pas recréé.
+// Un équipement déjà présent chez le même client (même n° d'installation d'origine,
+// sinon même n° de série, sinon même marque + modèle) n'est pas recréé : seules
+// ses rubriques VIDES sont complétées (fiche installation), rien n'est écrasé.
 router.post("/import", verifyToken, async (req, res) => {
   try {
     const clientId = await contextePC(req, res); if (!clientId) return;
     const liste = Array.isArray(req.body.equipements) ? req.body.equipements : [];
     if (liste.length > 5000) return res.status(400).json({ ok: false, message: "5 000 équipements maximum par import" });
-    const existants = await Equipement.find({ clientId }, "clientCle marque modele numeroSerie refExterne").lean();
+    const existants = await Equipement.find({ clientId }).lean();
     const n = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "");
     // Doublon : même identifiant d'origine (n° d'installation Organilog), sinon même n° de série,
     // sinon même marque + modèle chez le même client
     const signature = e => e.refExterne ? "R|" + e.refExterne
       : e.numeroSerie ? e.clientCle + "|S|" + n(e.numeroSerie) : e.clientCle + "|M|" + n(e.marque) + "|" + n(e.modele);
-    const vus = new Set(existants.map(signature));
-    const rapport = { crees: 0, ignores: 0, invalides: 0 };
-    const aCreer = [];
+    const vus = new Map(existants.map(e => [signature(e), e]));
+    const rapport = { crees: 0, ignores: 0, completes: 0, invalides: 0 };
+    const aCreer = [], aCompleter = [];
     for (const b of liste) {
       const clientNom = String(b?.clientNom || "").trim();
       const clientCle = cleClient(clientNom);
@@ -126,10 +170,22 @@ router.post("/import", verifyToken, async (req, res) => {
       const refExterne = String(b?.refExterne || "").trim().slice(0, 80);
       const e = { clientId, clientCle, clientNom, ...champs, refExterne, creePar: "import Organilog" };
       const sig = signature(e);
-      if (vus.has(sig)) { rapport.ignores++; continue; }
-      vus.add(sig); aCreer.push(e);
+      const ex = vus.get(sig);
+      if (ex) {
+        if (!ex._id) { rapport.ignores++; continue; }            // doublon dans le fichier lui-même
+        const maj = {};
+        for (const [k, v] of Object.entries(champs)) {
+          const actuel = ex[k];
+          if ((actuel == null || actuel === "") && v != null && v !== "") maj[k] = v;
+        }
+        if (Object.keys(maj).length) { aCompleter.push({ updateOne: { filter: { _id: ex._id, clientId }, update: { $set: { ...maj, modifieLe: new Date() } } } }); Object.assign(ex, maj); rapport.completes++; }
+        else rapport.ignores++;
+        continue;
+      }
+      vus.set(sig, e); aCreer.push(e);
     }
     if (aCreer.length) await Equipement.insertMany(aCreer);
+    if (aCompleter.length) await Equipement.bulkWrite(aCompleter);
     rapport.crees = aCreer.length;
     res.json({ ok: true, rapport });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
@@ -183,13 +239,15 @@ router.post("/mobile/creer", async (req, res) => {
     if (vide(champs)) return res.status(400).json({ ok: false, message: "Renseignez au moins le type, la marque, le modèle ou le n° de série" });
     const nomSansRef = chantier.replace(/\s+\d{2}-\d{2}-\d+\s*$/, "").trim();
     const e = await Equipement.create({ clientId: ctx.clientId, clientCle, clientNom: nomSansRef, ...champs, creePar: ctx.salarieNom || "mobile" });
-    res.json({ ok: true, equipement: { ...e.toObject(), derniereIntervention: "", nbBons: 0 } });
+    const [complet] = await avecInterventions(ctx.clientId, [e.toObject()]);
+    res.json({ ok: true, equipement: complet });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
 });
 
-// ── Mobile : corriger un équipement constaté sur place ──
-// Seuls type / marque / modèle / n° de série sont modifiables depuis le mobile ;
-// les autres caractéristiques (emplacement, fluide, notes…) restent gérées au bureau.
+// ── Mobile : corriger / compléter un équipement constaté sur place ──
+// Type / marque / modèle / n° de série, et — seulement s'ils sont envoyés —
+// emplacement, fluide, charge et détection permanente (lus sur la plaque ou
+// constatés sur place). Le reste de la fiche (détenteur, code, notes…) reste géré au bureau.
 router.post("/mobile/modifier", async (req, res) => {
   try {
     const ctx = await resoudreContexteMobile(req);
@@ -200,6 +258,10 @@ router.post("/mobile/modifier", async (req, res) => {
       return res.status(404).json({ ok: false, message: "Équipement introuvable pour ce client" });
     const c = assainir(req.body);
     const maj = { type: c.type, marque: c.marque, modele: c.modele, numeroSerie: c.numeroSerie };
+    // Champs facultatifs : modifiés seulement s'ils font partie de l'envoi (une ancienne
+    // version de l'appli qui ne les envoie pas ne les efface donc jamais)
+    for (const k of ["emplacement", "fluide", "chargeKg", "detectionPermanente"])
+      if (Object.prototype.hasOwnProperty.call(req.body, k)) maj[k] = c[k];
     if (vide(maj)) return res.status(400).json({ ok: false, message: "Renseignez au moins le type, la marque, le modèle ou le n° de série" });
     Object.assign(e, maj, { modifieLe: new Date() });
     await e.save();

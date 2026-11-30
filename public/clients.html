@@ -88,6 +88,22 @@
     .eq-ok { background:#f59e0b; color:#fff; }
     .eq-an { background:#e2e8f0; color:#334155; }
     .eq-ajout { background:#0f3a8a; color:#fff; }
+    .eq-form .eq-sec { grid-column:1 / -1; font-size:.74rem; font-weight:800; color:#0f3a8a; text-transform:uppercase; letter-spacing:.03em; border-bottom:1px solid #dbeafe; padding:8px 0 3px; margin-top:4px; }
+    .eq-form .eq-sec:first-child { padding-top:0; margin-top:0; }
+    .eq-form .eq-aide { grid-column:1 / -1; font-size:.74rem; color:#64748b; margin-top:-4px; }
+    .eq-form select { width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:7px; font-size:.86rem; font-family:inherit; background:#fff; }
+    .eq-carte .eq-fiche { margin-top:6px; font-size:.8rem; }
+    .eq-carte .eq-fiche summary { cursor:pointer; color:#0f3a8a; font-weight:700; }
+    .eq-carte .eq-fiche table { width:100%; border-collapse:collapse; margin-top:6px; }
+    .eq-carte .eq-fiche td { padding:3px 6px; border-bottom:1px solid #f1f5f9; vertical-align:top; }
+    .eq-carte .eq-fiche td:first-child { color:#64748b; width:42%; }
+    .eq-carte .eq-fiche .eq-fsec td { background:#f1f5f9; color:#0f3a8a; font-weight:700; font-size:.72rem; text-transform:uppercase; }
+    .eq-regl { margin-top:6px; border-radius:7px; padding:6px 9px; font-size:.78rem; font-weight:600; }
+    .eq-regl.a-jour, .eq-regl.hors-champ, .eq-regl.sous-seuil { background:#ecfdf5; color:#065f46; }
+    .eq-regl.bientot, .eq-regl.a-faire { background:#fffbeb; color:#92400e; }
+    .eq-regl.en-retard { background:#fef2f2; color:#b91c1c; }
+    .eq-regl.inconnu { background:#f1f5f9; color:#475569; }
+    .eq-manque { margin-top:5px; font-size:.76rem; color:#92400e; }
     @media (max-width:560px) { .eq-form .eq-grille { grid-template-columns:1fr; } }
     .badge-src { display:inline-block; font-size:.68rem; font-weight:700; border-radius:999px; padding:1px 7px; margin-left:6px; vertical-align:1px; white-space:nowrap; }
     .b-henrri  { background:#e0f2fe; color:#075985; }
@@ -279,13 +295,14 @@
 <!-- Fenêtre « Parc d'équipements » d'un client (module Bons d'intervention) -->
 <div id="eq-overlay" onclick="if(event.target===this)fermerEquipements()">
   <div class="pm">
-    <div class="pm-h"><div><b>🔧 Parc d'équipements</b><div class="pm-sub" id="eq-client"></div></div>
+    <div class="pm-h"><div><b>🔧 Parc d'équipements — fiches installation</b><div class="pm-sub" id="eq-client"></div></div>
       <button type="button" class="pm-x" onclick="fermerEquipements()" title="Fermer">✕</button></div>
     <div class="pm-b">
       <div id="eq-liste"></div>
       <button type="button" class="eq-ajout" id="eq-btn-ajout" onclick="editerEquipement(null)">＋ Ajouter un équipement</button>
       <div class="eq-form" id="eq-form" style="display:none;">
         <div class="eq-grille">
+          <div class="eq-sec">Identification</div>
           <div class="eq-large"><label for="eq-type">Type d'équipement</label>
             <input id="eq-type" list="eq-types" placeholder="Ex : Pompe à Chaleur Air Eau">
             <datalist id="eq-types">
@@ -293,14 +310,40 @@
               <option value="Chaudière gaz"><option value="Chaudière fioul"><option value="Poêle à granulés">
               <option value="Chaudière granulés"><option value="Ballon thermodynamique"><option value="Chauffe-eau"><option value="VMC">
             </datalist></div>
-          <div><label for="eq-marque">Marque</label><input id="eq-marque" placeholder="Ex : Hitachi"></div>
-          <div><label for="eq-modele">Modèle / référence</label><input id="eq-modele" placeholder="Ex : RAS-5WHNPE"></div>
+          <div><label for="eq-marque">Marque</label><input id="eq-marque" placeholder="Ex : Stiebel Eltron"></div>
+          <div><label for="eq-modele">Modèle / référence</label><input id="eq-modele" placeholder="Ex : HPA-O 10.2 TREND"></div>
           <div><label for="eq-serie">N° de série</label><input id="eq-serie"></div>
+          <div><label for="eq-ident">Identification commerciale</label><input id="eq-ident"></div>
+          <div><label for="eq-code">Code</label><input id="eq-code" placeholder="Code interne"></div>
+          <div><label for="eq-categorie">Catégorie</label>
+            <input id="eq-categorie" list="eq-categories" placeholder="Ex : Contrat d'entretien">
+            <datalist id="eq-categories"><option value="Contrat d'entretien"><option value="Hors contrat"><option value="SAV / garantie"></datalist></div>
+
+          <div class="eq-sec">Installation</div>
           <div><label for="eq-emplacement">Emplacement</label><input id="eq-emplacement" placeholder="Ex : Garage, façade nord…"></div>
-          <div><label for="eq-mes">Mise en service</label><input id="eq-mes" type="date"></div>
-          <div><label for="eq-fluide">Fluide frigorigène</label><input id="eq-fluide" placeholder="Ex : R32"></div>
-          <div><label for="eq-charge">Charge (kg)</label><input id="eq-charge" inputmode="decimal" placeholder="Ex : 1,4"></div>
-          <div class="eq-large"><label for="eq-notes">Notes</label><textarea id="eq-notes" rows="2"></textarea></div>
+          <div><label for="eq-tech">Technicien attitré</label><select id="eq-tech"></select></div>
+          <div><label for="eq-achat">Date d'achat</label><input id="eq-achat" type="date"></div>
+          <div><label for="eq-mes">Date d'installation / mise en service</label><input id="eq-mes" type="date"></div>
+          <div class="eq-large"><label for="eq-acces">Accès et consignes sur place</label>
+            <textarea id="eq-acces" rows="2" placeholder="Ex : code portail, clés chez le voisin, chien…"></textarea></div>
+
+          <div class="eq-sec">Fluide frigorigène — CERFA 15497</div>
+          <div><label for="eq-fluide">Nature du fluide</label><input id="eq-fluide" list="eq-fluides" placeholder="Ex : R32">
+            <datalist id="eq-fluides"><option value="R32"><option value="R410A"><option value="R290"><option value="R407C"><option value="R134A"><option value="R404A"><option value="R1234YF"><option value="R744"></datalist></div>
+          <div><label for="eq-charge">Charge totale (kg)</label><input id="eq-charge" inputmode="decimal" placeholder="Ex : 1,4"></div>
+          <div><label for="eq-detect">Système permanent de détection des fuites</label>
+            <select id="eq-detect"><option value="">Non renseigné</option><option value="non">Non</option><option value="oui">Oui</option></select></div>
+          <div class="eq-aide">Seuil réglementaire, tonnage équivalent CO2, fréquence du contrôle d'étanchéité et prochaine échéance sont calculés à l'enregistrement.</div>
+
+          <div class="eq-sec">Détenteur (si différent du client)</div>
+          <div><label for="eq-det-nom">Nom du détenteur</label><input id="eq-det-nom" placeholder="Par défaut : le client"></div>
+          <div><label for="eq-det-qualite">Qualité du détenteur</label>
+            <input id="eq-det-qualite" list="eq-qualites" placeholder="Ex : Propriétaire">
+            <datalist id="eq-qualites"><option value="Propriétaire"><option value="Locataire"><option value="Syndic"><option value="Gérant"><option value="Exploitant"></datalist></div>
+          <div><label for="eq-det-siret">SIRET du détenteur</label><input id="eq-det-siret" inputmode="numeric" placeholder="Pour un professionnel"></div>
+
+          <div class="eq-sec">Commentaire</div>
+          <div class="eq-large"><textarea id="eq-notes" rows="2" aria-label="Commentaire"></textarea></div>
         </div>
         <div class="eq-bts">
           <button type="button" class="eq-an" onclick="annulerEquipement()">Annuler</button>
@@ -951,31 +994,84 @@ function rendreEquipements() {
       e.modele ? 'Modèle : ' + _clEsc(e.modele) : '',
       e.numeroSerie ? 'N° de série : ' + _clEsc(e.numeroSerie) : '',
       e.emplacement ? 'Emplacement : ' + _clEsc(e.emplacement) : '',
-      e.miseEnService ? 'Mise en service : ' + _isoFr(e.miseEnService) : '',
-      e.fluide ? 'Fluide : ' + _clEsc(e.fluide) + (e.chargeKg != null ? ' — ' + String(e.chargeKg).replace('.', ',') + ' kg' : '') : '',
-      e.notes ? '📝 ' + _clEsc(e.notes) : ''
+      e.fluide ? 'Fluide : ' + _clEsc(e.fluide) + (e.chargeKg != null ? ' — ' + String(e.chargeKg).replace('.', ',') + ' kg' : '') : ''
     ].filter(Boolean).join('<br>');
     const lien = 'bons-intervention.html?equipement=' + encodeURIComponent(e._id);
+    const db = e.dernierBon;
     const der = e.derniereIntervention
-      ? `<div class="eq-der">🕓 Dernière intervention : ${_isoFr(e.derniereIntervention)} · <a href="${lien}">${e.nbBons} bon${e.nbBons > 1 ? 's' : ''} d'intervention</a></div>`
+      ? `<div class="eq-der">🕓 Dernière intervention : ${_isoFr(e.derniereIntervention)}${db && db.salarieNom ? ' par ' + _clEsc(db.salarieNom) : ''}${db && db.masqueNom ? ' (' + _clEsc(db.masqueNom) + ')' : ''} · <a href="${lien}">${e.nbBons} bon${e.nbBons > 1 ? 's' : ''} d'intervention</a></div>`
       : '<div class="eq-der vide">Aucune intervention enregistrée sur cet équipement</div>';
     return `<div class="eq-carte">
       <div class="eq-act">
-        <button type="button" class="btn-mini" onclick="editerEquipement(${_jsArg(e._id)})" title="Modifier">✏️</button>
+        <button type="button" class="btn-mini" onclick="editerEquipement(${_jsArg(e._id)})" title="Modifier la fiche">✏️</button>
         <button type="button" class="btn-mini" onclick="supprimerEquipement(${_jsArg(e._id)})" title="Supprimer">🗑</button>
       </div>
-      <div class="eq-titre">${_clEsc(titre)}</div>
-      ${det ? `<div class="eq-det">${det}</div>` : ''}${der}
+      <div class="eq-titre">${_clEsc(titre)}${e.code ? ' <span style="font-weight:400;color:#64748b;">· ' + _clEsc(e.code) + '</span>' : ''}</div>
+      ${det ? `<div class="eq-det">${det}</div>` : ''}${_eqHtmlRegl(e)}${der}
+      ${_eqHtmlFiche(e)}
     </div>`;
   }).join('');
 }
 
+/* Bandeau « contrôle d'étanchéité » de la fiche installation (calculé par le serveur). */
+function _eqHtmlRegl(e) {
+  const r = e.reglementaire; if (!r) return '';
+  const ico = { 'a-jour': '✅', 'hors-champ': 'ℹ️', 'sous-seuil': 'ℹ️', 'bientot': '⏰', 'a-faire': '⚠️', 'en-retard': '⛔', 'inconnu': '❔' }[r.etat] || '';
+  let t = r.message;
+  if (r.dernierControle) t += ' · dernier le ' + _isoFr(r.dernierControle);
+  if (r.prochainControle) t += ' · prochain ' + (r.etat === 'en-retard' ? 'DÉPASSÉ depuis le ' : 'avant le ') + _isoFr(r.prochainControle);
+  const manque = (r.aCompleter || []).length
+    ? `<div class="eq-manque">✏️ À compléter pour le CERFA 15497 : ${r.aCompleter.map(_clEsc).join(', ')}</div>` : '';
+  return `<div class="eq-regl ${_clEsc(r.etat)}">${ico} ${_clEsc(t)}</div>${manque}`;
+}
+
+/* Fiche installation complète (repliée). */
+function _eqHtmlFiche(e) {
+  const r = e.reglementaire || {};
+  const lig = (l, v) => v ? `<tr><td>${l}</td><td>${v}</td></tr>` : '';
+  const sec = t => `<tr class="eq-fsec"><td colspan="2">${t}</td></tr>`;
+  const det = { oui: 'Oui', non: 'Non' }[e.detectionPermanente] || '';
+  const blocs = [
+    [sec('Identification'), lig('Type', _clEsc(e.type)), lig('Marque', _clEsc(e.marque)), lig('Modèle', _clEsc(e.modele)),
+      lig('N° de série', _clEsc(e.numeroSerie)), lig('Identification commerciale', _clEsc(e.identificationCommerciale)),
+      lig('Code', _clEsc(e.code)), lig('Catégorie', _clEsc(e.categorie))],
+    [sec('Installation'), lig('Emplacement', _clEsc(e.emplacement)), lig('Technicien attitré', _clEsc(e.technicienNom)),
+      lig('Date d\'achat', _isoFr(e.dateAchat)), lig('Date d\'installation', _isoFr(e.miseEnService)),
+      lig('Accès / consignes', _clEsc(e.acces).replace(/\n/g, '<br>'))],
+    [sec('Fluide frigorigène — CERFA 15497'), lig('Nature du fluide', _clEsc(e.fluide)),
+      lig('Charge totale', e.chargeKg != null ? String(e.chargeKg).replace('.', ',') + ' kg' : ''),
+      lig('Tonnage équivalent CO2', r.teqCO2 != null ? String(r.teqCO2).replace('.', ',') + ' t éq. CO2' : ''),
+      lig('Quantité de fluide (seuil)', _clEsc(r.seuil)), lig('Détection permanente des fuites', det),
+      lig('Fréquence du contrôle', r.frequenceMois ? r.frequenceMois + ' mois' : ''),
+      lig('Dernier contrôle d\'étanchéité', _isoFr(r.dernierControle)), lig('Prochain contrôle', _isoFr(r.prochainControle))],
+    [sec('Détenteur'), lig('Nom', _clEsc(e.detenteurNom) || '<i style="color:#94a3b8">le client</i>'),
+      lig('Qualité', _clEsc(e.detenteurQualite)), lig('SIRET', _clEsc(e.detenteurSiret))],
+    [sec('Commentaire'), e.notes ? `<tr><td colspan="2">${_clEsc(e.notes).replace(/\n/g, '<br>')}</td></tr>` : '']
+  ].filter(b => b.slice(1).some(Boolean)).map(b => b.join('')).join('');
+  return `<details class="eq-fiche"><summary>📋 Fiche installation</summary><table>${blocs}</table></details>`;
+}
+
 const _EQ_CHAMPS = { type: 'eq-type', marque: 'eq-marque', modele: 'eq-modele', numeroSerie: 'eq-serie',
-  emplacement: 'eq-emplacement', miseEnService: 'eq-mes', fluide: 'eq-fluide', chargeKg: 'eq-charge', notes: 'eq-notes' };
+  identificationCommerciale: 'eq-ident', code: 'eq-code', categorie: 'eq-categorie',
+  emplacement: 'eq-emplacement', technicienId: 'eq-tech', dateAchat: 'eq-achat', miseEnService: 'eq-mes', acces: 'eq-acces',
+  fluide: 'eq-fluide', chargeKg: 'eq-charge', detectionPermanente: 'eq-detect',
+  detenteurNom: 'eq-det-nom', detenteurQualite: 'eq-det-qualite', detenteurSiret: 'eq-det-siret', notes: 'eq-notes' };
+
+/* Liste des techniciens (salariés non administratifs) ; garde un ancien technicien sorti de la liste. */
+function _eqRemplirTechniciens(e) {
+  const sel = document.getElementById('eq-tech');
+  const sal = (_lire('salariesdata', []) || []).filter(x => x && !x.administratif);
+  const opts = ['<option value="">— Aucun —</option>'].concat(sal.map(x =>
+    `<option value="${_clEsc(x.id)}">${_clEsc([x.prenom, x.nom].filter(Boolean).join(' '))}</option>`));
+  if (e && e.technicienId && !sal.some(x => String(x.id) === String(e.technicienId)))
+    opts.push(`<option value="${_clEsc(e.technicienId)}">${_clEsc(e.technicienNom || 'Ancien salarié')}</option>`);
+  sel.innerHTML = opts.join('');
+}
 
 function editerEquipement(id) {
   const e = id ? _equipements.find(x => x._id === id) : null;
   _eqEdition = e ? e._id : null;
+  _eqRemplirTechniciens(e);
   Object.keys(_EQ_CHAMPS).forEach(k => {
     let v = e ? e[k] : '';
     if (k === 'chargeKg') v = (e && e.chargeKg != null) ? String(e.chargeKg).replace('.', ',') : '';
@@ -983,6 +1079,7 @@ function editerEquipement(id) {
   });
   document.getElementById('eq-form').style.display = '';
   document.getElementById('eq-btn-ajout').style.display = 'none';
+  document.getElementById('eq-form').scrollIntoView({ block: 'nearest' });
   document.getElementById('eq-type').focus();
 }
 function annulerEquipement() {
@@ -995,6 +1092,10 @@ async function enregistrerEquipement() {
   if (!_eqClient) return;
   const corps = { clientNom: _eqClient.nom };
   Object.keys(_EQ_CHAMPS).forEach(k => { corps[k] = document.getElementById(_EQ_CHAMPS[k]).value.trim(); });
+  const selTech = document.getElementById('eq-tech');
+  corps.technicienNom = corps.technicienId ? selTech.options[selTech.selectedIndex].textContent : '';
+  if (corps.fluide && /^\d/.test(corps.fluide)) corps.fluide = 'R' + corps.fluide;   // « 32 » → « R32 »
+  corps.fluide = corps.fluide.toUpperCase().replace(/^R\s*-\s*/, 'R');
   if (!corps.type && !corps.marque && !corps.modele && !corps.numeroSerie) {
     alert('Renseignez au moins le type, la marque, le modèle ou le n° de série.'); return;
   }
@@ -1111,7 +1212,15 @@ function _ogColonnes(entetes, lignes) {
     eqCharge:col('Charge totale (kg)', 'Charge totale', 'Charge (kg)', 'Charge'),
     eqMes:   col('Date d\'installation', 'Date de mise en service', 'Mise en service'),
     eqEmpl:  col('Localisation', 'Emplacement'),
-    eqDetect:col('Présence d\'un système de détection des fuites'),
+    eqDetect:col('Cerfa 15497 : Présence d\'un système de détection des fuites', 'Présence d\'un système de détection des fuites'),
+    // Fiche installation (export « Installations »)
+    eqCode:  installations ? col('Code') : -1,
+    eqAchat: col('Date d\'achat'),
+    eqIdent: col('Identification commerciale'),
+    eqDetNom:col('Nom du détenteur'),
+    eqDetQua:col('Qualité du détenteur'),
+    eqEmploye: installations ? col('Employé', 'Technicien') : -1,
+    eqComm:  installations ? col('Commentaire') : -1,
     titre:   col('Titre'), statut: col('Statut')
   };
 }
@@ -1127,6 +1236,15 @@ function _ogDate(v) {
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m && m[1] !== '0000') return `${m[1]}-${m[2]}-${m[3]}`;
   m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s); if (m) return `${m[3]}-${m[2]}-${m[1]}`;
   return '';
+}
+
+/* Technicien attitré Organilog (« Employé ») : retrouvé parmi les salariés par son nom. */
+function _ogTechnicien(nom) {
+  const n = _norm(nom);
+  if (!n || /^NON DEFINI|^AUCUN/.test(n)) return {};
+  const mots = n.split(' ').sort().join(' ');
+  const s = (_lire('salariesdata', []) || []).find(x => x && _norm([x.prenom, x.nom].join(' ')).split(' ').sort().join(' ') === mots);
+  return s ? { technicienId: String(s.id), technicienNom: [s.prenom, s.nom].filter(Boolean).join(' ') } : {};
 }
 
 /* Type d'équipement déduit du libellé Organilog (« RICHARD - Pac Atlantic »). */
@@ -1208,8 +1326,16 @@ function _ogAnalyser(t, nomFichier) {
         marque, modele, numeroSerie: v(r, c.eqSerie),
         emplacement: v(r, c.eqEmpl), miseEnService: _ogDate(v(r, c.eqMes)),
         fluide, chargeKg: charge,
-        notes: lib ? 'Organilog : ' + lib : '',
-        refExterne: v(r, c.eqId) ? 'organilog:' + v(r, c.eqId) : ''
+        notes: [lib ? 'Organilog : ' + lib : '', v(r, c.eqComm)].filter(Boolean).join('\n'),
+        refExterne: v(r, c.eqId) ? 'organilog:' + v(r, c.eqId) : '',
+        // Fiche installation
+        code: v(r, c.eqCode),
+        dateAchat: _ogDate(v(r, c.eqAchat)),
+        identificationCommerciale: c.eqIdent !== c.eqModele ? v(r, c.eqIdent) : '',
+        detectionPermanente: /^oui$/i.test(v(r, c.eqDetect)) ? 'oui' : /^non$/i.test(v(r, c.eqDetect)) ? 'non' : '',
+        detenteurNom: v(r, c.eqDetNom),
+        detenteurQualite: v(r, c.eqDetQua),
+        ..._ogTechnicien(v(r, c.eqEmploye))
       };
       if (!e.type && !e.marque && !e.modele && !e.numeroSerie) return;
       equipements.push(e);
@@ -1271,7 +1397,7 @@ async function _ogImporter() {
          <div><b>${rc.misAJour}</b>fiche${rc.misAJour > 1 ? 's' : ''} mise${rc.misAJour > 1 ? 's' : ''} à jour</div>
          <div><b>${rc.ignores}</b>déjà présente${rc.ignores > 1 ? 's' : ''} (inchangée${rc.ignores > 1 ? 's' : ''})</div>
          ${rc.invalides ? `<div><b>${rc.invalides}</b>sans coordonnées (non créée${rc.invalides > 1 ? 's' : ''})</div>` : ''}
-         ${re ? `<div><b>${re.crees}</b>équipement${re.crees > 1 ? 's' : ''} ajouté${re.crees > 1 ? 's' : ''}</div><div><b>${re.ignores}</b>équipement${re.ignores > 1 ? 's' : ''} déjà connu${re.ignores > 1 ? 's' : ''}</div>` : ''}
+         ${re ? `<div><b>${re.crees}</b>équipement${re.crees > 1 ? 's' : ''} ajouté${re.crees > 1 ? 's' : ''}</div>${re.completes ? `<div><b>${re.completes}</b>fiche${re.completes > 1 ? 's' : ''} installation complétée${re.completes > 1 ? 's' : ''}</div>` : ''}<div><b>${re.ignores}</b>équipement${re.ignores > 1 ? 's' : ''} déjà connu${re.ignores > 1 ? 's' : ''}</div>` : ''}
        </div>
        <div class="og-bts"><button type="button" class="og-an" onclick="_ogDepot('')">Importer un autre fichier</button><button type="button" class="og-ok" onclick="fermerOrganilog()">Fermer</button></div>`;
     construireBase(); filtrerClients();

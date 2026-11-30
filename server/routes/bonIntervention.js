@@ -240,6 +240,8 @@ function copieEquipement(e) {
   return {
     type: e.type || "", marque: e.marque || "", modele: e.modele || "", numeroSerie: e.numeroSerie || "",
     emplacement: e.emplacement || "", fluide: e.fluide || "", chargeKg: e.chargeKg ?? null,
+    detectionPermanente: e.detectionPermanente || "", code: e.code || "",
+    detenteurNom: e.detenteurNom || "", detenteurQualite: e.detenteurQualite || "", detenteurSiret: e.detenteurSiret || "",
     libelle: libelleEquipement(e)
   };
 }
@@ -361,24 +363,37 @@ async function joindreCerfaMobile(bon, code, brut, clientId) {
       equipement: { fluide: valeurs.Equipement_Fluide, chargeKg: String(valeurs.Equipement_Charge || "").replace(",", ".") } });
     for (const k of Object.keys(valeurs)) if (/^Case_(HCFC|HFC|HFO|Sans|Avec)_/.test(k)) delete valeurs[k];
     for (const [k, v] of Object.entries(recalc)) if (/^Case_(HCFC|HFC|HFO|Sans|Avec)_|^Equipement_teqCO2$/.test(k)) valeurs[k] = v;
-    if (saisie.Bouton_Oui === "1") {   // détection permanente : fréquences « avec »
-      const m = { Case_Sans_12m: "Case_Avec_24m", Case_Sans_6m: "Case_Avec_12m", Case_Sans_3m: "Case_Avec_6m" };
-      for (const [a, z] of Object.entries(m)) if (valeurs[a]) { delete valeurs[a]; valeurs[z] = true; }
-    }
   }
+  alignerFrequences(valeurs);   // « Avec / sans détection permanente » d'après la réponse du technicien
   const finales = assainirValeurs(code, valeurs);
   await BonIntervention.updateOne({ _id: b._id }, { $set: { cerfas: [{ code, valeurs: finales, modifieLe: new Date(), origine: "mobile" }] } });
   if (saisie.Detecteur_ID) await ReglageCerfa.updateOne({ clientId }, { $set: { "valeurs.detecteur": saisie.Detecteur_ID, maj: new Date() } }, { upsert: true });
-  // Fluide / charge reportés dans la fiche équipement s'ils y manquent
-  if (b.equipementId && (saisie.Equipement_Fluide || saisie.Equipement_Charge)) {
-    const e = await Equipement.findById(b.equipementId).catch(() => null);
-    if (e) {
-      let modif = false;
-      if (!e.fluide && saisie.Equipement_Fluide) { e.fluide = "R" + String(saisie.Equipement_Fluide).replace(/^R\s*-?\s*/i, ""); modif = true; }
-      const ch = Number(String(saisie.Equipement_Charge || "").replace(",", "."));
-      if (e.chargeKg == null && Number.isFinite(ch) && ch > 0) { e.chargeKg = ch; modif = true; }
-      if (modif) { e.modifieLe = new Date(); await e.save(); }
-    }
+  // Fluide / charge / détection constatés sur place : reportés dans la fiche installation s'ils y manquent
+  await completerFicheInstallation(b.equipementId, clientId, saisie);
+}
+
+/* Fiche installation complétée par un CERFA 15497 (mobile ou bureau) : seules
+   les rubriques VIDES de la fiche sont remplies, jamais écrasées. */
+async function completerFicheInstallation(equipementId, clientId, v) {
+  if (!equipementId || !v) return;
+  const e = await Equipement.findById(equipementId).catch(() => null);
+  if (!e || U(e.clientId) !== U(clientId)) return;
+  let modif = false;
+  if (!e.fluide && v.Equipement_Fluide) { e.fluide = "R" + String(v.Equipement_Fluide).replace(/^R\s*-?\s*/i, ""); modif = true; }
+  const ch = Number(String(v.Equipement_Charge || "").replace(",", "."));
+  if (e.chargeKg == null && String(v.Equipement_Charge || "").trim() && Number.isFinite(ch) && ch > 0) { e.chargeKg = ch; modif = true; }
+  if (!e.detectionPermanente && (v.Bouton_Oui === "1" || v.Bouton_Oui === "2")) { e.detectionPermanente = v.Bouton_Oui === "1" ? "oui" : "non"; modif = true; }
+  if (!e.detenteurQualite && String(v.Sign_Detenteur_Qualite || "").trim()) { e.detenteurQualite = String(v.Sign_Detenteur_Qualite).trim().slice(0, 120); modif = true; }
+  if (modif) { e.modifieLe = new Date(); await e.save(); }
+}
+
+/* Fréquences [8] [9] mises en cohérence avec la réponse « détection permanente ». */
+function alignerFrequences(valeurs) {
+  const paires = [["Case_Sans_12m", "Case_Avec_24m"], ["Case_Sans_6m", "Case_Avec_12m"], ["Case_Sans_3m", "Case_Avec_6m"]];
+  const avec = valeurs.Bouton_Oui === "1", sans = valeurs.Bouton_Oui === "2";
+  for (const [a, z] of paires) {
+    if (avec && valeurs[a]) { delete valeurs[a]; valeurs[z] = true; }
+    if (sans && valeurs[z]) { delete valeurs[z]; valeurs[a] = true; }
   }
 }
 
@@ -615,17 +630,9 @@ router.put("/pc/:id/cerfa/:code", verifyToken, async (req, res) => {
     cerfas.push({ code, valeurs, modifieLe: new Date() });
     await BonIntervention.updateOne({ _id: bon._id }, { $set: { cerfas } });
     await memoriserReglages(ctx.clientId, code, valeurs);
-    // Fluide / charge saisis sur le CERFA : reportés dans la fiche de l'équipement s'ils y manquent
-    if (bon.equipementId && (valeurs.Equipement_Fluide || valeurs.Equipement_Charge)) {
-      const e = await Equipement.findById(bon.equipementId).catch(() => null);
-      if (e && U(e.clientId) === ctx.clientId) {
-        let modif = false;
-        if (!e.fluide && valeurs.Equipement_Fluide) { e.fluide = "R" + String(valeurs.Equipement_Fluide).replace(/^R\s*-?\s*/i, ""); modif = true; }
-        const ch = Number(String(valeurs.Equipement_Charge || "").replace(",", "."));
-        if (e.chargeKg == null && Number.isFinite(ch) && ch > 0) { e.chargeKg = ch; modif = true; }
-        if (modif) { e.modifieLe = new Date(); await e.save(); }
-      }
-    }
+    // Fluide / charge / détection / qualité du détenteur saisis sur le CERFA :
+    // reportés dans la fiche installation s'ils y manquent
+    if (code === "15497") await completerFicheInstallation(bon.equipementId, ctx.clientId, valeurs);
     res.json({ ok: true, cerfas: cerfas.map(c => ({ code: c.code, modifieLe: c.modifieLe })) });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
 });

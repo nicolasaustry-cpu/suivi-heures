@@ -160,15 +160,79 @@ const FLUIDES = {
   "454C":  { prg: 148,  famille: "HFC",  inflammable: true },
   "1234YF":{ prg: 4,    famille: "HFO",  inflammable: true },
   "1234ZE":{ prg: 7,    famille: "HFO",  inflammable: true },
-  "22":    { prg: 1810, famille: "HCFC", inflammable: false }
+  "22":    { prg: 1810, famille: "HCFC", inflammable: false },
+  // Fluides naturels (non fluorés) : hors champ des contrôles d'étanchéité réglementaires
+  "290":   { prg: 3,    famille: "naturel", inflammable: true },    // propane
+  "600A":  { prg: 3,    famille: "naturel", inflammable: true },    // isobutane
+  "1270":  { prg: 2,    famille: "naturel", inflammable: true },    // propylène
+  "744":   { prg: 1,    famille: "naturel", inflammable: false },   // CO2
+  "717":   { prg: 0,    famille: "naturel", inflammable: false }    // ammoniac
 };
 export function infoFluide(nom) {
   const k = String(nom || "").toUpperCase().replace(/^R\s*-?\s*/, "").replace(/\s+/g, "");
   return FLUIDES[k] ? { code: k, ...FLUIDES[k] } : null;
 }
 
+/* Seuil réglementaire [7] et fréquence minimale du contrôle d'étanchéité [8] [9].
+   null = sous le premier seuil (pas de contrôle périodique obligatoire). */
+const SEUILS = {
+  HFC:  { val: (c, t) => t, unite: "t éq. CO2", paliers: [[500, "Case_HFC_500", 3], [50, "Case_HFC_50", 6], [5, "Case_HFC_5", 12]] },
+  HFO:  { val: c => c, unite: "kg", paliers: [[100, "Case_HFO_100", 3], [10, "Case_HFO_10", 6], [1, "Case_HFO_1", 12]] },
+  HCFC: { val: c => c, unite: "kg", paliers: [[300, "Case_HCFC_300", 3], [30, "Case_HCFC_30", 6], [2, "Case_HCFC_2", 12]] }
+};
+const AVEC = { 12: "Case_Avec_24m", 6: "Case_Avec_12m", 3: "Case_Avec_6m" };
+function seuil(fl, charge, teq) {
+  const d = SEUILS[fl?.famille]; if (!d || charge == null) return null;
+  const x = d.val(charge, teq); if (x == null) return null;
+  const p = d.paliers.find(([min]) => x >= min); if (!p) return null;
+  return { case: p[1], mini: p[0], unite: d.unite, moisSans: p[2], moisAvec: p[2] * 2, caseSans: "Case_Sans_" + p[2] + "m", caseAvec: AVEC[p[2]] };
+}
+
+const ajouterMois = (iso, n) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ""); if (!m) return "";
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1 + n, 1));
+  const fin = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(+m[3], fin));
+  return d.toISOString().slice(0, 10);
+};
+
+/* Situation réglementaire d'une installation (fiche installation) :
+   famille du fluide, tonnage éq. CO2, seuil, fréquence de contrôle et échéance
+   du prochain contrôle d'étanchéité à partir du dernier contrôle enregistré. */
+export function situation(eq = {}, dernierControle = "", aujourdhui = new Date().toISOString().slice(0, 10)) {
+  const out = { fluide: String(eq.fluide || "").trim(), famille: "", teqCO2: null, seuil: "", frequenceMois: null,
+    dernierControle: dernierControle || "", prochainControle: "", etat: "", message: "", aCompleter: [] };
+  const charge = num(eq.chargeKg);
+  if (!out.fluide) out.aCompleter.push("fluide");
+  if (charge == null) out.aCompleter.push("charge");
+  if (!eq.detectionPermanente) out.aCompleter.push("détection permanente");
+  if (!eq.detenteurNom) out.aCompleter.push("détenteur");
+  if (!out.fluide) { out.etat = "inconnu"; out.message = "Fluide non renseigné"; return out; }
+  const fl = infoFluide(out.fluide);
+  if (!fl) { out.etat = "inconnu"; out.message = "Fluide non répertorié : seuil et fréquence à vérifier"; return out; }
+  out.famille = fl.famille;
+  if (fl.famille === "naturel") {
+    out.etat = "hors-champ"; out.message = "Fluide naturel (non fluoré) : pas de contrôle d'étanchéité périodique réglementaire";
+    out.aCompleter = out.aCompleter.filter(x => x !== "détection permanente");
+    return out;
+  }
+  if (charge == null) { out.etat = "inconnu"; out.message = "Charge non renseignée : seuil impossible à déterminer"; return out; }
+  out.teqCO2 = Math.round(charge * fl.prg) / 1000;
+  const s = seuil(fl, charge, out.teqCO2);
+  if (!s) { out.etat = "sous-seuil"; out.message = "Sous le seuil réglementaire : pas de contrôle d'étanchéité périodique obligatoire"; return out; }
+  const avec = eq.detectionPermanente === "oui";
+  out.seuil = `${fl.famille} ≥ ${s.mini} ${s.unite}`;
+  out.frequenceMois = avec ? s.moisAvec : s.moisSans;
+  if (!dernierControle) { out.etat = "a-faire"; out.message = `Contrôle d'étanchéité tous les ${out.frequenceMois} mois — aucun contrôle enregistré`; return out; }
+  out.prochainControle = ajouterMois(dernierControle, out.frequenceMois);
+  const dans30 = ajouterMois(aujourdhui, 1);
+  out.etat = out.prochainControle < aujourdhui ? "en-retard" : out.prochainControle <= dans30 ? "bientot" : "a-jour";
+  out.message = `Contrôle d'étanchéité tous les ${out.frequenceMois} mois`;
+  return out;
+}
+
 const fr = n => String(Math.round(n * 1000) / 1000).replace(".", ",");
-const num = v => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
+const num = v => { const t = String(v ?? "").trim(); if (!t) return null; const n = Number(t.replace(",", ".")); return Number.isFinite(n) ? n : null; };
 const jjmmaaaa = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ""); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
 
 /* Valeurs proposées. ctx = { bon, champs, equipement, coord, entreprise, reglages } */
@@ -181,7 +245,9 @@ export function preremplir(ctx) {
   v.Fiche_no = bon.numero || "";
   v.Operateur = reglages.operateur || entreprise.nom || "";
   v.Attestation_no = reglages.attestation || "";
-  v.Detenteur = [bon.chantier, coord.adresse, coord.ville].filter(Boolean).join("\n");
+  // [2] Détenteur : celui de la fiche installation s'il est renseigné, sinon le client du chantier
+  const detNom = eq.detenteurNom || String(bon.chantier || "").replace(/\s+\d{2}-\d{2}-\d+\s*$/, "").trim();
+  v.Detenteur = [detNom, coord.adresse, coord.ville, eq.detenteurSiret ? "SIRET " + eq.detenteurSiret : ""].filter(Boolean).join("\n");
 
   v.Equipement_ID = [
     [eq.type, eq.marque].filter(Boolean).join(" "),
@@ -206,22 +272,13 @@ export function preremplir(ctx) {
   }
   v.Detecteur_ID = reglages.detecteur || "";
 
-  // [7] [8] Seuils d'après le fluide et la charge (sans détection permanente par défaut)
+  // [7] [8] [9] Seuils d'après le fluide et la charge ; détection permanente
+  // d'après la fiche installation (« Non » par défaut quand elle n'est pas renseignée)
   if (fl && charge != null) {
-    v.Bouton_Oui = "2";
-    if (fl.famille === "HFC" && teq != null) {
-      if (teq >= 500) { v.Case_HFC_500 = true; v.Case_Sans_3m = true; }
-      else if (teq >= 50) { v.Case_HFC_50 = true; v.Case_Sans_6m = true; }
-      else if (teq >= 5) { v.Case_HFC_5 = true; v.Case_Sans_12m = true; }
-    } else if (fl.famille === "HFO") {
-      if (charge >= 100) { v.Case_HFO_100 = true; v.Case_Sans_3m = true; }
-      else if (charge >= 10) { v.Case_HFO_10 = true; v.Case_Sans_6m = true; }
-      else if (charge >= 1) { v.Case_HFO_1 = true; v.Case_Sans_12m = true; }
-    } else if (fl.famille === "HCFC") {
-      if (charge >= 300) { v.Case_HCFC_300 = true; v.Case_Sans_3m = true; }
-      else if (charge >= 30) { v.Case_HCFC_30 = true; v.Case_Sans_6m = true; }
-      else if (charge >= 2) { v.Case_HCFC_2 = true; v.Case_Sans_12m = true; }
-    }
+    const avec = eq.detectionPermanente === "oui";
+    v.Bouton_Oui = avec ? "1" : "2";
+    const s = seuil(fl, charge, teq);
+    if (s) { v[s.case] = true; v[avec ? s.caseAvec : s.caseSans] = true; }
   }
 
   v["13_Instal"] = reglages.installation || "";
@@ -237,7 +294,7 @@ export function preremplir(ctx) {
   v.Sign_Operateur_Qualite = reglages.qualiteOperateur || "Technicien";
   v.Sign_Operateur_Date = dateFr;
   v.Sign_Detenteur_Nom = signClient ? (rep[signClient.id + "__nom"] || "") : "";
-  v.Sign_Detenteur_Qualite = "";
+  v.Sign_Detenteur_Qualite = eq.detenteurQualite || "";
   v.Sign_Detenteur_Date = dateFr;
   return v;
 }

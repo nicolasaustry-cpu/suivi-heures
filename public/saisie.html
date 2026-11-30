@@ -1621,7 +1621,16 @@
         </datalist>
         <input id="bon-eq-marque" placeholder="Marque" style="margin-bottom:6px;">
         <input id="bon-eq-modele" placeholder="Modèle / référence" style="margin-bottom:6px;">
-        <input id="bon-eq-serie" placeholder="N° de série" style="margin-bottom:8px;">
+        <input id="bon-eq-serie" placeholder="N° de série" style="margin-bottom:6px;">
+        <input id="bon-eq-emplacement" placeholder="Emplacement (ex : garage, façade nord)" style="margin-bottom:6px;">
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <input id="bon-eq-fluide" placeholder="Fluide (ex : R32)" autocapitalize="characters" style="flex:1;min-width:0;">
+          <input id="bon-eq-charge" placeholder="Charge (kg)" inputmode="decimal" style="flex:1;min-width:0;">
+        </div>
+        <label for="bon-eq-detect" style="display:block;font-size:0.78rem;font-weight:600;color:#334155;margin-bottom:3px;">Détection permanente des fuites</label>
+        <select id="bon-eq-detect" style="width:100%;box-sizing:border-box;margin-bottom:8px;">
+          <option value="">Non renseigné</option><option value="non">Non</option><option value="oui">Oui</option>
+        </select>
         <button type="button" class="btn-valider-note" id="bon-eq-btn" onclick="enregistrerEquipementMobile(this)">＋ Ajouter cet équipement</button>
         <button type="button" class="btn-modal-cancel" onclick="annulerFormEquipement()" style="margin-top:6px;">Annuler</button>
       </div>
@@ -5609,18 +5618,48 @@ function _bonAfficherInfoEquipement() {
   const info = document.getElementById('bon-equip-info');
   const e = _bonEquipement;
   if (!e) { info.innerHTML = ''; return; }
-  const esc = function (t) { return String(t || '').replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
-  const j = e.derniereIntervention;
+  const esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  const fr = function (iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : ''; };
+  const j = e.derniereIntervention, db = e.dernierBon;
   const lignes = [
     '<strong>' + esc([e.type, e.marque].filter(Boolean).join(' · ') || 'Équipement') + '</strong>',
     e.modele ? 'Réf. ' + esc(e.modele) : '',
     e.numeroSerie ? 'N° de série ' + esc(e.numeroSerie) : '',
-    j ? 'Dernière intervention le ' + j.slice(8, 10) + '/' + j.slice(5, 7) + '/' + j.slice(0, 4) : 'Première intervention enregistrée'
+    j ? 'Dernière intervention le ' + fr(j) + (db && db.salarieNom ? ' par ' + esc(db.salarieNom) : '') + (db && db.masqueNom ? ' (' + esc(db.masqueNom) + ')' : '') : 'Première intervention enregistrée'
   ].filter(Boolean);
+  // Accès / consignes : toujours visibles, c'est ce dont le technicien a besoin en arrivant
+  const acces = e.acces ? '<div style="margin-top:6px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;border-radius:6px;padding:5px 8px;">🔑 ' + esc(e.acces).replace(/\n/g, '<br>') + '</div>' : '';
+  // Contrôle d'étanchéité (calculé par le serveur)
+  const r = e.reglementaire || null;
+  let regl = '';
+  if (r && ((r.etat && r.etat !== 'inconnu') || r.fluide)) {
+    const coul = { 'en-retard': ['#fef2f2', '#b91c1c', '⛔'], 'bientot': ['#fffbeb', '#92400e', '⏰'], 'a-faire': ['#fffbeb', '#92400e', '⚠️'] }[r.etat] || ['#f1f5f9', '#334155', 'ℹ️'];
+    let t = r.message;
+    if (r.prochainControle) t += ' · prochain ' + (r.etat === 'en-retard' ? 'dépassé depuis le ' : 'avant le ') + fr(r.prochainControle);
+    regl = '<div style="margin-top:6px;background:' + coul[0] + ';color:' + coul[1] + ';border-radius:6px;padding:5px 8px;font-weight:600;">' + coul[2] + ' ' + esc(t) + '</div>';
+  }
+  const manque = r && r.aCompleter && r.aCompleter.length
+    ? '<div style="margin-top:5px;color:#92400e;">✏️ À compléter (CERFA) : ' + esc(r.aCompleter.join(', ')) + '</div>' : '';
+  // Fiche installation détaillée (repliée)
+  const det = { oui: 'Oui', non: 'Non' }[e.detectionPermanente] || '';
+  const fiche = [
+    ['Emplacement', esc(e.emplacement)], ['Code', esc(e.code)], ['Catégorie', esc(e.categorie)],
+    ['Identification commerciale', esc(e.identificationCommerciale)], ['Technicien attitré', esc(e.technicienNom)],
+    ['Date d’installation', fr(e.miseEnService)], ['Date d’achat', fr(e.dateAchat)],
+    ['Fluide', esc(e.fluide)], ['Charge totale', e.chargeKg != null ? String(e.chargeKg).replace('.', ',') + ' kg' : ''],
+    ['Tonnage éq. CO2', r && r.teqCO2 != null ? String(r.teqCO2).replace('.', ',') + ' t' : ''],
+    ['Détection permanente', det], ['Fréquence du contrôle', r && r.frequenceMois ? r.frequenceMois + ' mois' : ''],
+    ['Dernier contrôle', r ? fr(r.dernierControle) : ''],
+    ['Détenteur', esc([e.detenteurNom, e.detenteurQualite].filter(Boolean).join(' — '))],
+    ['Commentaire', esc(e.notes).replace(/\n/g, '<br>')]
+  ].filter(function (x) { return x[1]; })
+   .map(function (x) { return '<div style="display:flex;gap:8px;border-bottom:1px solid #d1fae5;padding:2px 0;"><span style="color:#047857;min-width:42%;">' + x[0] + '</span><span>' + x[1] + '</span></div>'; }).join('');
   info.innerHTML =
     '<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:8px 10px;color:#065f46;line-height:1.45;">' + lignes.join('<br>') +
+    acces + regl + manque +
+    (fiche ? '<details style="margin-top:6px;"><summary style="font-weight:700;cursor:pointer;">📋 Fiche installation</summary><div style="margin-top:4px;">' + fiche + '</div></details>' : '') +
     '<div style="display:flex;gap:8px;margin-top:8px;">' +
-      '<button type="button" class="btn-note" onclick="_bonOuvrirFormEquip(_bonEquipement)">✏️ Modifier</button>' +
+      '<button type="button" class="btn-note" onclick="_bonOuvrirFormEquip(_bonEquipement)">✏️ Modifier / compléter</button>' +
       '<button type="button" class="btn-note" onclick="_bonRendreSelectEquipement(\'__nouveau\');choisirEquipement(\'__nouveau\')">＋ Autre équipement</button>' +
     '</div></div>';
 }
@@ -5632,6 +5671,10 @@ function _bonOuvrirFormEquip(e) {
   document.getElementById('bon-eq-marque').value = e ? (e.marque || '') : '';
   document.getElementById('bon-eq-modele').value = e ? (e.modele || '') : '';
   document.getElementById('bon-eq-serie').value  = e ? (e.numeroSerie || '') : '';
+  document.getElementById('bon-eq-emplacement').value = e ? (e.emplacement || '') : '';
+  document.getElementById('bon-eq-fluide').value = e ? (e.fluide || '') : '';
+  document.getElementById('bon-eq-charge').value = e && e.chargeKg != null ? String(e.chargeKg).replace('.', ',') : '';
+  document.getElementById('bon-eq-detect').value = e ? (e.detectionPermanente || '') : '';
   document.getElementById('bon-eq-btn').textContent = e ? '💾 Enregistrer les modifications' : '＋ Ajouter cet équipement';
   document.getElementById('bon-eq-titre').textContent = e ? 'Modifier l’équipement' : 'Nouvel équipement';
   document.getElementById('bon-equip-form').style.display = '';
@@ -5648,7 +5691,10 @@ function annulerFormEquipement() {
 
 function enregistrerEquipementMobile(btn) {
   const v = function (id) { return document.getElementById(id).value.trim(); };
-  const corps = { type: v('bon-eq-type'), marque: v('bon-eq-marque'), modele: v('bon-eq-modele'), numeroSerie: v('bon-eq-serie') };
+  const corps = { type: v('bon-eq-type'), marque: v('bon-eq-marque'), modele: v('bon-eq-modele'), numeroSerie: v('bon-eq-serie'),
+    emplacement: v('bon-eq-emplacement'), fluide: v('bon-eq-fluide').toUpperCase().replace(/^R\s*-\s*/, 'R'),
+    chargeKg: v('bon-eq-charge'), detectionPermanente: v('bon-eq-detect') };
+  if (/^\d/.test(corps.fluide)) corps.fluide = 'R' + corps.fluide;   // « 32 » → « R32 »
   if (!corps.type && !corps.marque && !corps.modele && !corps.numeroSerie) { alert('Renseignez au moins le type ou la marque.'); return; }
   const modif = _bonEqEdition;
   if (modif) corps.id = modif._id;
@@ -5930,6 +5976,7 @@ function _bonFormCerfa(corps, def) {
   if (e) {
     if (v.Equipement_Fluide === undefined && e.fluide) v.Equipement_Fluide = String(e.fluide).replace(/^R\s*-?\s*/i, '');
     if (v.Equipement_Charge === undefined && e.chargeKg != null) v.Equipement_Charge = String(e.chargeKg).replace('.', ',');
+    if (v.Bouton_Oui === undefined && e.detectionPermanente) v.Bouton_Oui = e.detectionPermanente === 'oui' ? '1' : '2';
   }
   corps.innerHTML = '';
   if (def.demarche && def.demarche.length) {
