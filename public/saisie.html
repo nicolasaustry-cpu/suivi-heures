@@ -1622,7 +1622,7 @@
       <label class="bon-lbl" style="display:block;font-size:0.85rem;font-weight:700;color:#0f172a;margin-bottom:6px;">🔧 Équipement</label>
       <select id="bon-select-equip" onchange="choisirEquipement(this.value)" style="width:100%;max-width:100%;box-sizing:border-box;"></select>
       <div id="bon-equip-info" style="font-size:0.8rem;margin-top:6px;"></div>
-      <style>#bon-equip-form input{width:100%;box-sizing:border-box;}</style>
+      <style>#bon-equip-form input, #bon-equip-form select{width:100%;box-sizing:border-box;}</style>
       <div id="bon-equip-form" style="display:none;box-sizing:border-box;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-top:8px;">
         <div id="bon-eq-titre" style="font-weight:700;font-size:0.82rem;color:#0f172a;margin-bottom:6px;">Nouvel équipement</div>
         <input id="bon-eq-type" list="bon-eq-types" placeholder="Type (ex : Pompe à Chaleur Air Eau)" style="margin-bottom:6px;">
@@ -1635,8 +1635,8 @@
         <input id="bon-eq-serie" placeholder="N° de série" style="margin-bottom:6px;">
         <input id="bon-eq-emplacement" placeholder="Emplacement (ex : garage, façade nord)" style="margin-bottom:6px;">
         <div style="display:flex;gap:6px;margin-bottom:6px;">
-          <input id="bon-eq-fluide" placeholder="Fluide (ex : R32)" autocapitalize="characters" style="flex:1;min-width:0;">
-          <input id="bon-eq-charge" placeholder="Charge (kg)" inputmode="decimal" style="flex:1;min-width:0;">
+          <div id="bon-eq-fluide-zone" style="flex:1;min-width:0;"></div>
+          <input id="bon-eq-charge" placeholder="Charge (kg)" inputmode="decimal" style="flex:1;min-width:0;align-self:flex-start;">
         </div>
         <label for="bon-eq-detect" style="display:block;font-size:0.78rem;font-weight:600;color:#334155;margin-bottom:3px;">Détection permanente des fuites</label>
         <select id="bon-eq-detect" style="width:100%;box-sizing:border-box;margin-bottom:8px;">
@@ -5708,6 +5708,38 @@ function _bonAjouterOptionFiche(sel) {
   sel.appendChild(o);
 }
 
+/* Fluides frigorigènes proposés (même catalogue que le CERFA 15497 côté serveur). */
+const _FLUIDES = [
+  ['HFC', ['R32', 'R410A', 'R407C', 'R404A', 'R134A', 'R407A', 'R407F', 'R422D', 'R448A', 'R449A', 'R452A', 'R513A', 'R454B', 'R454C']],
+  ['HFO', ['R1234YF', 'R1234ZE']],
+  ['HCFC', ['R22']],
+  ['Fluides naturels', ['R290', 'R600A', 'R1270', 'R744', 'R717']]
+];
+const _FLUIDES_NOMS = { R290: 'R290 (propane)', R600A: 'R600A (isobutane)', R1270: 'R1270 (propylène)', R744: 'R744 (CO2)', R717: 'R717 (ammoniac)' };
+/* Liste déroulante des fluides + saisie libre « Autre » ; valeur lue par _fluideLire(id). */
+function _fluideHtml(id, valeur) {
+  const v = String(valeur || '').toUpperCase().replace(/^R\s*-?\s*/, 'R');
+  const connu = _FLUIDES.some(function (g) { return g[1].indexOf(v) >= 0; });
+  const autre = v && !connu;
+  let h = '<select id="' + id + '" onchange="document.getElementById(\'' + id + '-autre\').style.display = this.value === \'__autre\' ? \'\' : \'none\'">' +
+    '<option value="">— Non renseigné —</option>';
+  _FLUIDES.forEach(function (g) {
+    h += '<optgroup label="' + g[0] + '">' + g[1].map(function (f) {
+      return '<option value="' + f + '"' + (f === v ? ' selected' : '') + '>' + (_FLUIDES_NOMS[f] || f) + '</option>';
+    }).join('') + '</optgroup>';
+  });
+  h += '<option value="__autre"' + (autre ? ' selected' : '') + '>Autre (préciser)…</option></select>' +
+    '<input id="' + id + '-autre" placeholder="Ex : R417A" autocapitalize="characters" value="' + (autre ? v.replace(/"/g, '') : '') + '" style="margin-top:6px;' + (autre ? '' : 'display:none;') + '">';
+  return h;
+}
+function _fluideLire(id) {
+  const sel = document.getElementById(id); if (!sel) return '';
+  let f = sel.value === '__autre' ? (document.getElementById(id + '-autre').value || '') : sel.value;
+  f = f.trim().toUpperCase().replace(/^R\s*-?\s*/, 'R');
+  if (/^\d/.test(f)) f = 'R' + f;   // « 32 » → « R32 »
+  return f;
+}
+
 const _FI_CHAMPS = [
   ['Identification'],
   ['type', 'Type d’équipement', 'texte', 'Ex : Pompe à Chaleur Air Eau', 'bon-eq-types'],
@@ -5717,18 +5749,19 @@ const _FI_CHAMPS = [
   ['Installation'],
   ['emplacement', 'Emplacement', 'texte', 'Ex : garage, façade nord'],
   ['dateAchat', 'Date d’achat', 'date', '', '', 'duo'], ['miseEnService', 'Date d’installation', 'date', '', '', 'duo'],
-  ['acces', 'Accès et consignes sur place', 'zone', 'Ex : code portail, clés chez le voisin, chien…'],
+  ['acces', 'Accès et consignes sur place', 'zone', 'Ex : code portail, clés chez le voisin, chien…', '', '', 'dicter'],
   ['Fluide frigorigène — CERFA 15497'],
-  ['fluide', 'Nature du fluide', 'texte', 'Ex : R32', '', 'duo'], ['chargeKg', 'Charge totale (kg)', 'nombre', 'Ex : 1,4', '', 'duo'],
+  ['fluide', 'Nature du fluide', 'fluide'], ['chargeKg', 'Charge totale (kg)', 'nombre', 'Ex : 1,4'],
   ['detectionPermanente', 'Système permanent de détection des fuites', 'oui-non'],
   ['Détenteur (si différent du client)'],
   ['detenteurNom', 'Nom du détenteur', 'texte', 'Par défaut : le client'],
   ['detenteurQualite', 'Qualité du détenteur', 'texte', 'Ex : Propriétaire', '', 'duo'], ['detenteurSiret', 'SIRET', 'nombre', '', '', 'duo'],
   ['Commentaire'],
-  ['notes', '', 'zone']
+  ['notes', '', 'zone', '', '', '', 'dicter']
 ];
 
 function _bonRendreFiche() {
+  _bonArreterDictee();
   const zone = document.getElementById('bon-fiche');
   const sel = document.getElementById('bon-select-equip');
   // Aucune installation connue chez ce client : on ouvre directement la création
@@ -5769,7 +5802,9 @@ function _bonRendreFiche() {
     if (k === 'chargeKg') v = e && e.chargeKg != null ? String(e.chargeKg).replace('.', ',') : '';
     v = v == null ? '' : v;
     let ctrl;
-    if (type === 'zone') ctrl = '<textarea id="' + id + '" rows="2" placeholder="' + esc(c[3] || '') + '">' + esc(v) + '</textarea>';
+    if (type === 'zone') ctrl = '<textarea id="' + id + '" rows="' + (c[6] ? 3 : 2) + '" placeholder="' + esc(c[3] || '') + '">' + esc(v) + '</textarea>' +
+      (c[6] === 'dicter' ? '<button type="button" class="btn-dicter" id="bon-dicter-__' + id + '" style="margin-top:6px;" onclick="_bonDicterChamp(\'__' + id + '\', this, \'' + id + '\')">🎤 Dicter</button>' : '');
+    else if (type === 'fluide') ctrl = _fluideHtml(id, v);
     else if (type === 'oui-non') ctrl = '<select id="' + id + '"><option value="">Non renseigné</option><option value="non"' + (v === 'non' ? ' selected' : '') + '>Non</option><option value="oui"' + (v === 'oui' ? ' selected' : '') + '>Oui</option></select>';
     else ctrl = '<input id="' + id + '" type="' + (type === 'date' ? 'date' : 'text') + '"' + (type === 'nombre' ? ' inputmode="decimal"' : '') +
       (c[4] ? ' list="' + c[4] + '"' : '') + ' placeholder="' + esc(c[3] || '') + '" value="' + esc(v) + '">';
@@ -5785,9 +5820,9 @@ function _bonRendreFiche() {
 
 function enregistrerFicheMobile(btn) {
   const corps = {};
+  _bonArreterDictee();
   _FI_CHAMPS.forEach(function (c) { if (c.length > 1) { const el = document.getElementById('fi-' + c[0]); if (el) corps[c[0]] = el.value.trim(); } });
-  corps.fluide = (corps.fluide || '').toUpperCase().replace(/^R\s*-\s*/, 'R');
-  if (/^\d/.test(corps.fluide)) corps.fluide = 'R' + corps.fluide;   // « 32 » → « R32 »
+  corps.fluide = _fluideLire('fi-fluide');
   if (!corps.type && !corps.marque && !corps.modele && !corps.numeroSerie) { alert('Renseignez au moins le type, la marque, le modèle ou le n° de série.'); return; }
   const e = _bonEquipement;
   if (e) corps.id = e._id;
@@ -5814,7 +5849,7 @@ function _bonOuvrirFormEquip(e) {
   document.getElementById('bon-eq-modele').value = e ? (e.modele || '') : '';
   document.getElementById('bon-eq-serie').value  = e ? (e.numeroSerie || '') : '';
   document.getElementById('bon-eq-emplacement').value = e ? (e.emplacement || '') : '';
-  document.getElementById('bon-eq-fluide').value = e ? (e.fluide || '') : '';
+  document.getElementById('bon-eq-fluide-zone').innerHTML = _fluideHtml('bon-eq-fluide', e ? e.fluide : '');
   document.getElementById('bon-eq-charge').value = e && e.chargeKg != null ? String(e.chargeKg).replace('.', ',') : '';
   document.getElementById('bon-eq-detect').value = e ? (e.detectionPermanente || '') : '';
   document.getElementById('bon-eq-btn').textContent = e ? '💾 Enregistrer les modifications' : '＋ Ajouter cet équipement';
@@ -5834,9 +5869,8 @@ function annulerFormEquipement() {
 function enregistrerEquipementMobile(btn) {
   const v = function (id) { return document.getElementById(id).value.trim(); };
   const corps = { type: v('bon-eq-type'), marque: v('bon-eq-marque'), modele: v('bon-eq-modele'), numeroSerie: v('bon-eq-serie'),
-    emplacement: v('bon-eq-emplacement'), fluide: v('bon-eq-fluide').toUpperCase().replace(/^R\s*-\s*/, 'R'),
+    emplacement: v('bon-eq-emplacement'), fluide: _fluideLire('bon-eq-fluide'),
     chargeKg: v('bon-eq-charge'), detectionPermanente: v('bon-eq-detect') };
-  if (/^\d/.test(corps.fluide)) corps.fluide = 'R' + corps.fluide;   // « 32 » → « R32 »
   if (!corps.type && !corps.marque && !corps.modele && !corps.numeroSerie) { alert('Renseignez au moins le type ou la marque.'); return; }
   const modif = _bonEqEdition;
   if (modif) corps.id = modif._id;
@@ -6177,7 +6211,7 @@ function _bonFormCerfa(corps, def) {
 /* Dictée par champ : CHAQUE clic sur « Dicter » ajoute une NOUVELLE LIGNE
    au texte existant (jamais à la suite sur la même ligne, contrairement à
    la note de chantier qui concatène avec un espace). */
-function _bonDicterChamp(idChamp, btn) {
+function _bonDicterChamp(idChamp, btn, cible) {   // cible : id d'une zone de texte hors masque (fiche installation)
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { alert('La dictée vocale n\'est pas disponible sur ce navigateur. Utilisez le micro du clavier de votre téléphone.'); return; }
   if (!navigator.onLine || window._reseauReel === false) {
@@ -6193,10 +6227,10 @@ function _bonDicterChamp(idChamp, btn) {
   _bonRecognition.onresult = function (e) {
     let t = '';
     for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-    const ta = document.getElementById('bon-in-' + idChamp);
+    const ta = document.getElementById(cible || ('bon-in-' + idChamp));
     if (!ta) return;
     ta.value = (ta.value ? ta.value.replace(/\n+$/, '') + '\n' : '') + t;
-    _bonReponses[idChamp] = ta.value;
+    if (!cible) _bonReponses[idChamp] = ta.value;
   };
   _bonRecognition.onend = _bonArreterDictee;
   _bonRecognition.onerror = function (e) {

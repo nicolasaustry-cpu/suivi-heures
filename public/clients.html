@@ -328,8 +328,9 @@
             <textarea id="eq-acces" rows="2" placeholder="Ex : code portail, clés chez le voisin, chien…"></textarea></div>
 
           <div class="eq-sec">Fluide frigorigène — CERFA 15497</div>
-          <div><label for="eq-fluide">Nature du fluide</label><input id="eq-fluide" list="eq-fluides" placeholder="Ex : R32">
-            <datalist id="eq-fluides"><option value="R32"><option value="R410A"><option value="R290"><option value="R407C"><option value="R134A"><option value="R404A"><option value="R1234YF"><option value="R744"></datalist></div>
+          <div><label for="eq-fluide">Nature du fluide</label>
+            <select id="eq-fluide" onchange="document.getElementById('eq-fluide-autre').style.display = this.value === '__autre' ? '' : 'none'"></select>
+            <input id="eq-fluide-autre" placeholder="Préciser, ex : R417A" style="display:none;margin-top:6px;"></div>
           <div><label for="eq-charge">Charge totale (kg)</label><input id="eq-charge" inputmode="decimal" placeholder="Ex : 1,4"></div>
           <div><label for="eq-detect">Système permanent de détection des fuites</label>
             <select id="eq-detect"><option value="">Non renseigné</option><option value="non">Non</option><option value="oui">Oui</option></select></div>
@@ -1051,6 +1052,27 @@ function _eqHtmlFiche(e) {
   return `<details class="eq-fiche"><summary>📋 Fiche installation</summary><table>${blocs}</table></details>`;
 }
 
+/* Fluides frigorigènes proposés (même catalogue que le CERFA 15497 côté serveur). */
+const _FLUIDES = [
+  ['HFC', ['R32', 'R410A', 'R407C', 'R404A', 'R134A', 'R407A', 'R407F', 'R422D', 'R448A', 'R449A', 'R452A', 'R513A', 'R454B', 'R454C']],
+  ['HFO', ['R1234YF', 'R1234ZE']],
+  ['HCFC', ['R22']],
+  ['Fluides naturels', ['R290', 'R600A', 'R1270', 'R744', 'R717']]
+];
+const _FLUIDES_NOMS = { R290: 'R290 (propane)', R600A: 'R600A (isobutane)', R1270: 'R1270 (propylène)', R744: 'R744 (CO2)', R717: 'R717 (ammoniac)' };
+function _eqRemplirFluides(valeur) {
+  const v = String(valeur || '').toUpperCase().replace(/^R\s*-?\s*/, 'R');
+  const connu = _FLUIDES.some(g => g[1].includes(v));
+  const sel = document.getElementById('eq-fluide');
+  sel.innerHTML = '<option value="">— Non renseigné —</option>' +
+    _FLUIDES.map(g => `<optgroup label="${g[0]}">${g[1].map(f => `<option value="${f}">${_FLUIDES_NOMS[f] || f}</option>`).join('')}</optgroup>`).join('') +
+    '<option value="__autre">Autre (préciser)…</option>';
+  sel.value = !v ? '' : connu ? v : '__autre';
+  const autre = document.getElementById('eq-fluide-autre');
+  autre.value = v && !connu ? v : '';
+  autre.style.display = v && !connu ? '' : 'none';
+}
+
 const _EQ_CHAMPS = { type: 'eq-type', marque: 'eq-marque', modele: 'eq-modele', numeroSerie: 'eq-serie',
   identificationCommerciale: 'eq-ident', code: 'eq-code', categorie: 'eq-categorie',
   emplacement: 'eq-emplacement', technicienId: 'eq-tech', dateAchat: 'eq-achat', miseEnService: 'eq-mes', acces: 'eq-acces',
@@ -1075,6 +1097,7 @@ function editerEquipement(id) {
   Object.keys(_EQ_CHAMPS).forEach(k => {
     let v = e ? e[k] : '';
     if (k === 'chargeKg') v = (e && e.chargeKg != null) ? String(e.chargeKg).replace('.', ',') : '';
+    if (k === 'fluide') { _eqRemplirFluides(v); return; }
     document.getElementById(_EQ_CHAMPS[k]).value = v == null ? '' : v;
   });
   document.getElementById('eq-form').style.display = '';
@@ -1094,6 +1117,7 @@ async function enregistrerEquipement() {
   Object.keys(_EQ_CHAMPS).forEach(k => { corps[k] = document.getElementById(_EQ_CHAMPS[k]).value.trim(); });
   const selTech = document.getElementById('eq-tech');
   corps.technicienNom = corps.technicienId ? selTech.options[selTech.selectedIndex].textContent : '';
+  if (corps.fluide === '__autre') corps.fluide = document.getElementById('eq-fluide-autre').value.trim();
   if (corps.fluide && /^\d/.test(corps.fluide)) corps.fluide = 'R' + corps.fluide;   // « 32 » → « R32 »
   corps.fluide = corps.fluide.toUpperCase().replace(/^R\s*-\s*/, 'R');
   if (!corps.type && !corps.marque && !corps.modele && !corps.numeroSerie) {
