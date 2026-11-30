@@ -181,6 +181,16 @@ const SEUILS = {
   HCFC: { val: c => c, unite: "kg", paliers: [[300, "Case_HCFC_300", 3], [30, "Case_HCFC_30", 6], [2, "Case_HCFC_2", 12]] }
 };
 const AVEC = { 12: "Case_Avec_24m", 6: "Case_Avec_12m", 3: "Case_Avec_6m" };
+
+/* Règles envoyées à la fenêtre CERFA du PC pour recalculer en direct les § 3, 7, 8 et 9
+   quand le fluide, la charge ou la détection permanente sont modifiés. */
+export function regles() {
+  return {
+    fluides: FLUIDES,
+    seuils: Object.fromEntries(Object.entries(SEUILS).map(([f, d]) => [f, { base: f === "HFC" ? "teq" : "kg", unite: d.unite, paliers: d.paliers }])),
+    avec: AVEC
+  };
+}
 function seuil(fl, charge, teq) {
   const d = SEUILS[fl?.famille]; if (!d || charge == null) return null;
   const x = d.val(charge, teq); if (x == null) return null;

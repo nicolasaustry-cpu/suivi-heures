@@ -625,6 +625,74 @@
       h += '</div></div>';
     });
     document.getElementById('cf-form').innerHTML = h;
+    _cfBrancherRecalcul();
+  }
+
+  /* ── CERFA 15497 : § 3 (tonnage), § 7 (quantité) et § 8-9 (fréquence) recalculés
+     en direct quand le fluide, la charge ou la détection permanente changent ;
+     message dans le § 7 quand aucune case ne s'applique (sous le seuil, fluide naturel…). ── */
+  function _cfBrancherRecalcul() {
+    var r = _cf.modele && _cf.modele.regles; if (!r) return;
+    var sec7 = document.getElementById(_cfId('Case_HFC_5'));
+    sec7 = sec7 && sec7.closest('.cf-section');
+    if (sec7 && !document.getElementById('cf-msg7')) {
+      var m = document.createElement('div'); m.id = 'cf-msg7';
+      m.style.cssText = 'margin-top:8px;border-radius:7px;padding:6px 9px;font-size:0.8rem;font-weight:600;';
+      sec7.appendChild(m);
+    }
+    var surChange = function () { _cfRecalculer(true); };
+    ['Equipement_Fluide', 'Equipement_Charge'].forEach(function (k) {
+      var el = document.getElementById(_cfId(k)); if (el) el.addEventListener('input', surChange);
+    });
+    document.querySelectorAll('input[name="' + _cfId('Bouton_Oui') + '"]').forEach(function (el) { el.addEventListener('change', surChange); });
+    _cfRecalculer(false);   // à l'ouverture : message seulement, les cases enregistrées restent telles quelles
+  }
+
+  function _cfRecalculer(appliquer) {
+    var r = _cf.modele.regles;
+    var val = function (k) { var el = document.getElementById(_cfId(k)); return el ? el.value : ''; };
+    var num = function (t) { t = String(t || '').trim().replace(',', '.'); if (!t) return null; var n = Number(t); return isFinite(n) ? n : null; };
+    var code = String(val('Equipement_Fluide')).toUpperCase().replace(/^R\s*-?\s*/, '').replace(/\s+/g, '');
+    var fl = r.fluides[code] || null, charge = num(val('Equipement_Charge'));
+    var det = document.querySelector('input[name="' + _cfId('Bouton_Oui') + '"]:checked');
+    var avec = det && det.value === '1';
+    var teq = fl && charge != null ? Math.round(charge * fl.prg) / 1000 : null;
+    var palier = null, s = fl ? r.seuils[fl.famille] : null;
+    if (s && charge != null) {
+      var x = s.base === 'teq' ? teq : charge;
+      palier = s.paliers.filter(function (p) { return x >= p[0]; })[0] || null;
+    }
+    if (appliquer) {
+      var teqEl = document.getElementById(_cfId('Equipement_teqCO2'));
+      if (teqEl && teq != null) teqEl.value = String(teq).replace('.', ',');
+      var cases = ['Case_HCFC_2', 'Case_HCFC_30', 'Case_HCFC_300', 'Case_HFC_5', 'Case_HFC_50', 'Case_HFC_500', 'Case_HFO_1', 'Case_HFO_10', 'Case_HFO_100',
+        'Case_Sans_12m', 'Case_Sans_6m', 'Case_Sans_3m', 'Case_Avec_24m', 'Case_Avec_12m', 'Case_Avec_6m'];
+      if (fl) {   // fluide reconnu : les cases suivent le calcul ; fluide inconnu : on ne touche à rien
+        cases.forEach(function (k) { var el = document.getElementById(_cfId(k)); if (el) el.checked = false; });
+        if (palier) {
+          var c1 = document.getElementById(_cfId(palier[1])); if (c1) c1.checked = true;
+          var c2 = document.getElementById(_cfId(avec ? r.avec[palier[2]] : 'Case_Sans_' + palier[2] + 'm')); if (c2) c2.checked = true;
+        }
+      }
+    }
+    var msg = document.getElementById('cf-msg7'); if (!msg) return;
+    var fr = function (n) { return String(n).replace('.', ','); };
+    var t, ok = true;
+    if (!code) { t = 'Fluide non renseigné : impossible de déterminer la ligne du § 7.'; ok = false; }
+    else if (!fl) { t = 'Fluide R' + code + ' non répertorié : cochez la ligne du § 7 à la main.'; ok = false; }
+    else if (fl.famille === 'naturel') t = 'Fluide naturel (non fluoré) : aucune ligne du § 7 ne s\'applique, pas de contrôle d\'étanchéité périodique réglementaire.';
+    else if (charge == null) { t = 'Charge totale non renseignée : impossible de déterminer la ligne du § 7.'; ok = false; }
+    else if (!palier) {
+      var prem = s.paliers[s.paliers.length - 1][0];
+      t = 'Sous le seuil (' + (s.base === 'teq' ? fr(teq) + ' t éq. CO2 < ' + prem + ' t' : fr(charge) + ' kg < ' + prem + ' kg') +
+        ') : aucune case du § 7 ne s\'applique, pas de contrôle d\'étanchéité périodique obligatoire.';
+    } else {
+      t = fl.famille + ' : ' + (s.base === 'teq' ? fr(teq) + ' t éq. CO2' : fr(charge) + ' kg') + ' → contrôle d\'étanchéité tous les ' +
+        (avec ? palier[2] * 2 : palier[2]) + ' mois' + (avec ? ' (avec détection permanente)' : '') + '.';
+    }
+    msg.textContent = 'ℹ️ ' + t;
+    msg.style.background = ok ? '#eff6ff' : '#fffbeb';
+    msg.style.color = ok ? '#1e3a8a' : '#92400e';
   }
 
   function valeursFormCerfa() {

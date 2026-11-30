@@ -610,7 +610,8 @@ router.get("/pc/:id/cerfa/:code", verifyToken, async (req, res) => {
     const proposees = await valeursCerfaProposees(m.CODE, await bonAvecPointage(bon, champs, ctx.doc), champs, ctx.doc);
     res.json({
       ok: true,
-      modele: { code: m.CODE, titre: m.TITRE, sections: m.SECTIONS, demarche: demarche(m.CODE) },
+      modele: { code: m.CODE, titre: m.TITRE, sections: m.SECTIONS, demarche: demarche(m.CODE),
+        regles: typeof m.regles === "function" ? m.regles() : null },   // recalcul en direct (15497)
       valeurs: joint ? joint.valeurs : proposees,
       proposees,
       joint: !!joint
