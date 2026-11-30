@@ -264,8 +264,12 @@
   <!-- Filtres uniques -->
   <div class="zone-filtres">
     <div class="filtre-item">
-      <label>Mois</label>
-      <div class="filtre-btn" id="btn-mois" onclick="ouvrirFiltreMois(event)">Tous ▼</div>
+      <label>Du</label>
+      <input type="date" id="periode-debut" onchange="changerPeriode()" style="padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.85rem;">
+    </div>
+    <div class="filtre-item">
+      <label>Au</label>
+      <input type="date" id="periode-fin" onchange="changerPeriode()" style="padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.85rem;">
     </div>
     <div class="filtre-item">
       <label>Salarié(s)</label>
@@ -281,7 +285,7 @@
     </div>
     <div class="filtre-item">
       <label>&nbsp;</label>
-      <div class="filtre-btn" id="btn-synth-ch" onclick="toggleSynthChantiers()" title="Tableau de synthèse par chantier : devis, planifié, réalisé et écart sur les mois sélectionnés">📋 Synthèse chantiers</div>
+      <div class="filtre-btn" id="btn-synth-ch" onclick="toggleSynthChantiers()" title="Tableau de synthèse par chantier : devis, planifié, réalisé et écart sur la période sélectionnée">📋 Synthèse chantiers</div>
     </div>
     <div class="filtre-item" style="margin-left:auto;">
       <label>&nbsp;</label>
@@ -297,17 +301,6 @@
     </div>
   </div>
 
-  <!-- Période personnalisée (cachée par défaut) -->
-  <div style="text-align:center;background:#fff;padding:4px 1rem 6px;border-bottom:1px solid #e5e7eb;">
-    <a href="#" onclick="togglePeriode(event)" id="lien-periode" style="font-size:0.76rem;color:#6b7280;text-decoration:underline;">Période personnalisée pour l'export ▾</a>
-    <div id="zone-periode" style="display:none;gap:0.6rem;justify-content:center;align-items:center;flex-wrap:wrap;">
-      <span style="font-size:0.82rem;color:#6b7280;">Du</span>
-      <input type="date" id="periode-debut" style="padding:4px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.85rem;">
-      <span style="font-size:0.82rem;color:#6b7280;">au</span>
-      <input type="date" id="periode-fin" style="padding:4px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.85rem;">
-      <button onclick="effacerPeriode()" style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:6px;padding:4px 10px;font-size:0.8rem;cursor:pointer;">Effacer</button>
-    </div>
-  </div>
 </div>
 
 <!-- Contenu défilant -->
@@ -530,10 +523,13 @@ window.addEventListener('DOMContentLoaded', () => {
     licEl.style.background = code ? 'rgba(134,239,172,0.25)' : 'rgba(252,165,165,0.25)';
   }
 
-  // Sélection par défaut = mois en cours
+  // Période par défaut = du 1er du mois en cours à aujourd'hui
   const now = new Date();
-  _moisSelection = new Set([`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`]);
-  majLibelleMois();
+  _periodeDeb = _isoJour(new Date(now.getFullYear(), now.getMonth(), 1));
+  _periodeFin = _isoJour(now);
+  document.getElementById('periode-debut').value = _periodeDeb;
+  document.getElementById('periode-fin').value   = _periodeFin;
+  _moisSelection = _moisDePeriode(_periodeDeb, _periodeFin);
 
   genererRapport();
   ajusterHauteur();
@@ -560,80 +556,51 @@ function libelleMoisCourt(yyyyMM) {
   return NOMS_MOIS_FR[parseInt(m)-1] + ' ' + a;
 }
 
-/* Retourne la liste triée chronologiquement des mois 'YYYY-MM' ayant au moins une donnée
-   (heures prévues dans heuresdata OU saisies réalisées récupérées depuis le serveur). */
-async function getMoisAvecDonnees() {
-  const mois = new Set();
-  // Mois ayant des heures prévues (localStorage)
-  const heures = JSON.parse(localStorage.getItem('heuresdata') || '{}');
-  for (const k in heures) {
-    const m = k.match(/(\d{4})_(\d{2})_\d{2}/);
-    if (m && heures[k] && (parseFloat(heures[k].heures) > 0 || heures[k].chantier)) {
-      mois.add(`${m[1]}-${m[2]}`);
-    }
-  }
-  // Mois ayant des saisies réalisées (serveur)
-  try {
-    const token = localStorage.getItem('syncToken');
-    if (token) {
-      const r = await fetch('/api/saisies/mois-list', { headers: { 'Authorization': 'Bearer ' + token } });
-      if (r.ok) {
-        const d = await r.json();
-        (d.mois || []).forEach(m => mois.add(m));
-      }
-    }
-  } catch (_) {}
-  // Toujours inclure le mois en cours pour permettre de saisir
-  const now = new Date();
-  mois.add(`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`);
-  // Liste CONTINUE, sans trou : du premier mois ayant des données jusqu'au plus
-  // tardif entre le dernier mois ayant des données et le mois en cours + 2.
-  // (Avant : seuls les mois ayant des données apparaissaient → un mois encore
-  // vide, ex. novembre entre octobre et un décembre déjà planifié, manquait.)
-  const fin = new Date(now.getFullYear(), now.getMonth() + 2, 1);
-  mois.add(`${fin.getFullYear()}-${String(fin.getMonth()+1).padStart(2,'0')}`);
-  const tries = [...mois].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
-  const continus = [];
-  let [a, mm] = tries[0].split('-').map(Number);
-  const [aFin, mFin] = tries[tries.length - 1].split('-').map(Number);
-  while (a < aFin || (a === aFin && mm <= mFin)) {
-    continus.push(`${a}-${String(mm).padStart(2,'0')}`);
-    if (++mm > 12) { mm = 1; a++; }
-    if (continus.length > 240) break;   // garde-fou (20 ans)
-  }
-  return continus;   // ordre chronologique
+/* ═══════════════════════════
+   PÉRIODE (Du / Au)
+   _moisSelection = mois couverts par la période : sert à interroger le serveur (un mois par appel)
+   et aux heures devis du Prévisionnel, qui sont mensuelles. Les lignes planifiées / réalisées,
+   elles, sont filtrées au jour près via _dansPeriode().
+═══════════════════════════ */
+let _periodeDeb = '', _periodeFin = '';   // 'YYYY-MM-DD'
+
+function _isoJour(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 
-function majLibelleMois() {
-  const btn = document.getElementById('btn-mois');
-  if (!btn) return;
-  if (_moisSelection.size === 0) {
-    btn.textContent = 'Aucun ▼';
-    btn.classList.remove('fexc-active');
-  } else {
-    const arr = [..._moisSelection].sort();
-    if (arr.length === 1) btn.textContent = libelleMoisCourt(arr[0]) + ' ▼';
-    else                  btn.textContent = arr.length + ' mois sélectionnés ▼';
-    btn.classList.add('fexc-active');
-  }
+function _dansPeriode(iso) {
+  iso = (iso || '').slice(0, 10);
+  if (!iso) return true;
+  return (!_periodeDeb || iso >= _periodeDeb) && (!_periodeFin || iso <= _periodeFin);
 }
 
-async function ouvrirFiltreMois(event) {
-  if (event && event.stopPropagation) event.stopPropagation();
-  const btn = document.getElementById('btn-mois');
-  if (!btn) return;
-  const moisDispo = await getMoisAvecDonnees();
-  const items = moisDispo.map(m => ({ value: m, label: libelleMoisCourt(m) }));
-  FiltreExcel.ouvrir({
-    button: btn,
-    items,
-    selected: new Set(_moisSelection),
-    onApply: (sel) => {
-      _moisSelection = new Set(sel);
-      majLibelleMois();
-      genererRapport();
-    }
-  });
+function _moisDePeriode(deb, fin) {
+  const res = new Set();
+  if (!deb || !fin) return res;
+  let [a, m] = deb.slice(0, 7).split('-').map(Number);
+  const [aF, mF] = fin.slice(0, 7).split('-').map(Number);
+  while (a < aF || (a === aF && m <= mF)) {
+    res.add(`${a}-${String(m).padStart(2,'0')}`);
+    if (++m > 12) { m = 1; a++; }
+    if (res.size > 240) break;   // garde-fou (20 ans)
+  }
+  return res;
+}
+
+function libellePeriodeRapport() {
+  if (!_periodeDeb || !_periodeFin) return 'Toutes périodes';
+  return `du ${formaterDateFR(_periodeDeb)} au ${formaterDateFR(_periodeFin)}`;
+}
+
+function changerPeriode() {
+  const iDeb = document.getElementById('periode-debut');
+  const iFin = document.getElementById('periode-fin');
+  let deb = iDeb.value, fin = iFin.value;
+  if (!deb || !fin) return;                       // on attend les deux dates
+  if (deb > fin) { [deb, fin] = [fin, deb]; iDeb.value = deb; iFin.value = fin; }
+  _periodeDeb = deb; _periodeFin = fin;
+  _moisSelection = _moisDePeriode(deb, fin);
+  genererRapport();
 }
 
 /* ═══════════════════════════
@@ -658,9 +625,7 @@ function extrairePrev() {
     const dateStr = m[2].replace(/_/g, '-');
     const d = new Date(dateStr);
     if (isNaN(d)) continue;
-    const annee   = d.getFullYear().toString();
-    const moisStr = `${annee}-${String(d.getMonth()+1).padStart(2,'0')}`;
-    if (_moisSelection.size > 0 && !_moisSelection.has(moisStr)) continue;
+    if (!_dansPeriode(dateStr)) continue;
     const nomSal = indexSal[m[1]];
     if (!nomSal) continue;
     // Temps Non Affecté : traité comme un motif, au même titre que les exclusions (SAV, etc.)
@@ -698,6 +663,7 @@ async function extraireReal() {
       const d = await r.json();
       if (!d.ok) continue;
       d.saisies.forEach(s => {
+        if (!_dansPeriode(s.date)) return;
         (s.chantiers || []).forEach(c => {
           if (!c.dureeMin && !c.deplacement) return;
           const dt = new Date(s.date + 'T00:00:00');
@@ -1093,9 +1059,7 @@ function afficherSynthChantiers() {
   const per   = document.getElementById('synth-ch-periode');
   if (!tbody) return;
 
-  if (per) per.textContent = _moisSelection.size
-    ? '— ' + [..._moisSelection].sort().map(libelleMoisCourt).join(', ')
-    : '— toutes périodes';
+  if (per) per.textContent = '— ' + libellePeriodeRapport();
 
   const res = calculerSynthChantiers();
   const lignes = res.chantiers;
@@ -1248,55 +1212,13 @@ function ouvrirFiltre(col, event) {
 /* ═══════════════════════════
    EXPORT EXCEL / PDF
 ═══════════════════════════ */
-function togglePeriode(ev) {
-  ev.preventDefault();
-  const z = document.getElementById('zone-periode');
-  const lien = document.getElementById('lien-periode');
-  if (z.style.display === 'none' || !z.style.display) {
-    z.style.display = 'flex';
-    lien.textContent = 'Période personnalisée pour l\'export ▴';
-  } else {
-    z.style.display = 'none';
-    lien.textContent = 'Période personnalisée pour l\'export ▾';
-  }
-}
-
-function effacerPeriode() {
-  document.getElementById('periode-debut').value = '';
-  document.getElementById('periode-fin').value   = '';
-}
-
-/* Détermine la période exportée :
-   - si periode-debut + periode-fin renseignés → on filtre lignesPrev/Real sur ces dates
-   - sinon → on prend le mois affiché (lignesPrev et lignesReal en l'état) */
+/* Période exportée = période Du / Au affichée (lignes déjà filtrées à l'écran). */
 function lignesAExporter() {
-  const dDeb = document.getElementById('periode-debut').value;
-  const dFin = document.getElementById('periode-fin').value;
-  let prev = prevVisible, real = realVisible;
-  let libelle;
-  // Helper pour obtenir une string YYYY-MM-DD à partir d'une Date OU d'une string
-  const isoOf = l => {
-    if (typeof l.date === 'string') return l.date;
-    const d = l.date;
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  };
-  if (dDeb && dFin) {
-    const filtreDate = l => { const s = isoOf(l); return s >= dDeb && s <= dFin; };
-    prev = prevVisible.filter(filtreDate);
-    real = realVisible.filter(filtreDate);
-    libelle = `Période du ${formaterDateFR(dDeb)} au ${formaterDateFR(dFin)}`;
-  } else if (_moisSelection.size === 0) {
-    libelle = 'Toutes périodes';
-  } else if (_moisSelection.size === 1) {
-    libelle = `Mois ${moisLibelle([..._moisSelection][0])}`;
-  } else {
-    const arr = [..._moisSelection].sort();
-    libelle = `${arr.length} mois (${moisLibelle(arr[0])} → ${moisLibelle(arr[arr.length-1])})`;
-  }
-  // Normaliser le champ date en YYYY-MM-DD pour les exports
-  prev = prev.map(l => ({ ...l, date: isoOf(l) }));
-  real = real.map(l => ({ ...l, date: isoOf(l) }));
-  return { prev, real, libelle };
+  const isoOf = l => (typeof l.date === 'string') ? l.date : _isoJour(l.date);
+  const prev = prevVisible.map(l => ({ ...l, date: isoOf(l) }));
+  const real = realVisible.map(l => ({ ...l, date: isoOf(l) }));
+  const lib = libellePeriodeRapport();
+  return { prev, real, libelle: lib === 'Toutes périodes' ? lib : 'Période ' + lib };
 }
 
 function formaterDateFR(d) {
@@ -1355,8 +1277,7 @@ function _interventionsPlanningFiche(nomChantier) {
       if (!m) continue;
       const e = heures[k];
       if (!e || _clefChantierFiche(e.chantier) !== cible) break;
-      const moisStr = m[1] + '-' + m[2];
-      if (_moisSelection.size > 0 && !_moisSelection.has(moisStr)) break;
+      if (!_dansPeriode(m[1] + '-' + m[2] + '-' + m[3])) break;
       const dateObj = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
       rows.push({
         date: dateObj,
@@ -1408,9 +1329,8 @@ async function _listerBonsFiche(noms) {
     const cles = new Set(noms.map(_clefChantierFiche));
     const bons = (d.bons || []).filter(b => {
       if (!cles.has(_clefChantierFiche(b.chantier))) return false;
-      if (_moisSelection.size === 0) return true;
-      const m = /^(\d{4}-\d{2})/.exec(b.dateIntervention || '') || /^(\d{4}-\d{2})/.exec(b.creeLe || '');
-      return m ? _moisSelection.has(m[1]) : true;
+      const m = /^(\d{4}-\d{2}-\d{2})/.exec(b.dateIntervention || '') || /^(\d{4}-\d{2}-\d{2})/.exec(b.creeLe || '');
+      return m ? _dansPeriode(m[1]) : true;
     }).sort((a, b) => (a.dateIntervention || '').localeCompare(b.dateIntervention || '') || (a.numero || '').localeCompare(b.numero || ''));
     // Titres des CERFA / fiches annexes
     const cerfas = {};
@@ -1562,7 +1482,7 @@ async function ouvrirFicheChantier() {
   // Bons d'intervention (avec CERFA / fiches annexes) — licence Plus, option activée
   const bonsInfo = estPlus ? await _listerBonsFiche(noms) : { actif: false, bons: [], cerfas: {} };
 
-  const libellePeriode = [..._moisSelection].sort().map(libelleMoisCourt).join(', ') || 'Toutes périodes';
+  const libellePeriode = libellePeriodeRapport();
   const html = construireFicheHTML(prefixe, noms, coord, estPlus, interventions, carnet, libellePeriode, documents, bonsInfo);
 
   const w = window.open('', '_blank');
