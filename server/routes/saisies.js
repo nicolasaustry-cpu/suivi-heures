@@ -106,6 +106,22 @@ router.post("/connect", async (req, res) => {
   }
 });
 
+/* ── Options du client (décidées par l'administrateur) — lecture légère pour le mobile ──
+   Interrogée à l'ouverture de la fenêtre de pause : l'option s'applique sans attendre
+   une reconnexion, quel que soit le mode de connexion du téléphone.
+   body : { codeEmploye } */
+router.post("/options", async (req, res) => {
+  try {
+    const Donnees = (await import("../models/donnees.js")).default;
+    const _r = await resoudreEntrepriseParCode(Donnees, req.body.codeEmploye);
+    if (_r.err) return res.status(_r.err[0]).json({ ok: false, message: _r.err[1] });
+    const licence = await Licence.findOne({ codeClient: _U(_r.doc.clientId) });
+    res.json({ ok: true, options: optionsLicence(licence) });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err.message });
+  }
+});
+
 /* ── Authentification PIN salarié (par code employé, sans token licence) ──
    Vérification serveur en clair. Les PIN restent en clair côté MongoDB
    mais ne sont jamais envoyés au navigateur (cf. route /connect). */

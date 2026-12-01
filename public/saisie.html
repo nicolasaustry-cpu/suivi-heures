@@ -3765,6 +3765,28 @@ function chargerPauseJour() {
 function optionRepasPause() {
   try { return localStorage.getItem('optRepasPause') === '1'; } catch (_) { return false; }
 }
+/* Relit l'option auprès du serveur (code employé mémorisé, sinon celui de l'entreprise
+   pour un patron connecté par licence). Hors ligne : on garde la dernière valeur connue. */
+async function rafraichirOptionRepasPause() {
+  let code = '';
+  try { code = localStorage.getItem('saisie_codeEmploye') || (JSON.parse(localStorage.getItem('entreprisedata') || '{}').codeEmploye || ''); } catch (_) {}
+  if (!code) return optionRepasPause();
+  try {
+    const r = await fetch('/api/saisies/options', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codeEmploye: String(code).trim().toUpperCase() })
+    });
+    const d = await r.json();
+    if (d && d.ok && d.options) localStorage.setItem('optRepasPause', d.options.repasPause ? '1' : '0');
+  } catch (_) {}
+  return optionRepasPause();
+}
+function _afficherCaseRepas() {
+  const bloc = document.getElementById('mp-repas'), c = document.getElementById('pause-repas');
+  if (!bloc || !c) return;
+  bloc.style.display = optionRepasPause() ? 'flex' : 'none';
+  bloc.classList.toggle('on', c.checked);
+}
 
 /* Un chantier est-il déjà envoyé ? (prévu ou ajouté) */
 function _estEnvoye(obj) { return !!(obj && (obj.envoye || obj.dejaEnvoye)); }
@@ -3835,10 +3857,9 @@ function _remplirSelectPause() {
 function ouvrirModalPause() {
   _remplirSelectPause();
   document.getElementById('pause-duree').value = _pauseJour || 0;
-  const blocRepas = document.getElementById('mp-repas'), caseRepas = document.getElementById('pause-repas');
-  blocRepas.style.display = optionRepasPause() ? 'flex' : 'none';
-  caseRepas.checked = !!_repasJour;
-  blocRepas.classList.toggle('on', caseRepas.checked);
+  document.getElementById('pause-repas').checked = !!_repasJour;
+  _afficherCaseRepas();                                        // valeur connue, tout de suite
+  rafraichirOptionRepasPause().then(_afficherCaseRepas);       // puis valeur à jour du serveur
   // Bouton « Supprimer » visible uniquement si une pause existe déjà
   document.getElementById('btn-pause-suppr').style.display = _pauseJour > 0 ? 'block' : 'none';
   document.getElementById('modal-pause').classList.add('open');
