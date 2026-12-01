@@ -1869,7 +1869,9 @@ function repasDeclare(date) {
   const ctx = _calCtx;
   if (!ctx || !ctx.sal || !date) return false;
   return (ctx.saisies || []).some(function (s) {
-    return String(s.salarieId) === String(ctx.sal.id) && s.date === date && s.repasPause === true && (parseInt(s.pauseJournee) || 0) > 0;
+    if (String(s.salarieId) !== String(ctx.sal.id) || s.date !== date) return false;
+    if (s.repasPause === true && (parseInt(s.pauseJournee) || 0) > 0) return true;          // pause déjeuner hors chantier
+    return (s.chantiers || []).some(function (c) { return c && c.repas === true; });     // case sous la pause d'un chantier (1 repas par jour au plus)
   });
 }
 /* Colonne « Repas » : 1 par jour travaillé passé, sauf demi-journée (aucun chantier réalisé après 13h00) */

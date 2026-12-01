@@ -587,6 +587,7 @@ router.post("/envoyer", async (req, res) => {
           note:           chantier.note           != null ? chantier.note           : (existant.note           || ""),
           photos:         chantier.photos         != null ? chantier.photos         : (existant.photos         || []),
           isPrevisionnel: chantier.isPrevisionnel != null ? chantier.isPrevisionnel : (existant.isPrevisionnel || false),
+          repas:          chantier.repas          != null ? !!chantier.repas        : !!existant.repas,
           occurrence:     chantier.occurrence
         };
         recalcDuree(saisie.chantiers[idx]);

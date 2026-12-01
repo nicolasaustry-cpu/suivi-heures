@@ -10,6 +10,7 @@ const saisieChantierSchema = new mongoose.Schema({
   note:         { type: String, default: "" },   // note libre du chantier (saisie/dictée mobile)
   photos:       { type: [String], default: [] }, // photos compressées (data URL JPEG, 3 max)
   noteFaite:    { type: Boolean, default: false }, // note marquée « réalisée »
+  repas:        { type: Boolean, default: false }, // « Indemnité repas » cochée sous la pause du chantier (option client repasPause)
   isPrevisionnel: { type: Boolean, default: false },
   // Rang du passage sur ce chantier CE JOUR-LÀ (1 = premier passage, 2 = deuxième…).
   // Permet de distinguer deux visites du même chantier séparées par un autre chantier
