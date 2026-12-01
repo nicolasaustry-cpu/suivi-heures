@@ -854,17 +854,16 @@
     cursor: pointer;
   }
 
-  /* Indemnité repas sur la carte chantier (option client repasPause) */
-  .repas-ligne { display: flex; margin: -2px 0 8px; }
-  .btn-repas-ch {
-    flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;
-    padding: 10px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff;
-    font-size: 0.9rem; font-weight: 700; color: #475569; cursor: pointer;
+  /* Indemnité sur la ligne Pause (option client repasPause) : pastille dans la durée.
+     Bouton posé PAR-DESSUS le menu : un appui sur la pastille n'ouvre pas la liste des durées. */
+  .pause-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
+  .pause-wrap .pause-select { flex: 1; width: 100%; min-width: 0; padding-left: 10px !important; padding-right: 100px !important; text-align: left; text-align-last: left; }
+  .btn-ind {
+    position: absolute; right: 24px; top: 50%; transform: translateY(-50%); z-index: 2;
+    padding: 3px 7px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff;
+    font-size: 0.68rem; font-weight: 600; color: #64748b; white-space: nowrap; cursor: pointer; line-height: 1.3;
   }
-  .btn-repas-ch .cc { width: 18px; height: 18px; border: 2px solid #94a3b8; border-radius: 4px;
-    display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; color: #fff; }
-  .btn-repas-ch.on { background: #f5f0ff; border-color: #a855f7; color: #6b21a8; }
-  .btn-repas-ch.on .cc { background: #7c3aed; border-color: #7c3aed; }
+  .btn-ind.on { background: #7c3aed; border-color: #7c3aed; color: #fff; }
 
   /* ── Durée calculée ── */
   .duree-badge {
@@ -3150,7 +3149,7 @@ function rendrePrev() {
       + '<select class="heure-input pause-select" id="pause-' + nomId + '" onchange="majPauseSelect(this)" data-type="pause-prev" data-cle="' + ch.cle + '"' + (s.pauseValidee ? ' disabled' : '') + '>' + optsP + '</select>'
       + '<button class="btn-valider-heure btn-valider-pause' + (s.pauseValidee ? ' valide' : '') + '" data-type="pause-prev" data-cle="' + ch.cle + '" onclick="validerPause(this)">✔ OK</button>';
     div.appendChild(pauseRow);
-    if (optionRepasPause()) div.appendChild(_ligneRepasChantier(pauseRow, !!s.repas, 'prev', ch.cle));
+    if (optionRepasPause()) _pastilleIndemnite(pauseRow, !!s.repas, 'prev', ch.cle);
 
     // Ligne 4 : départ + OK
     const depLigne = document.createElement('div');
@@ -3461,7 +3460,7 @@ function rendreAjout() {
       + '<select class="heure-input pause-select" id="pause-ajout-' + i + '" onchange="majPauseSelect(this)" data-type="pause-ajout" data-idx="' + i + '"' + (ch.pauseValidee ? ' disabled' : '') + '>' + optsPa + '</select>'
       + '<button class="btn-valider-heure btn-valider-pause' + (ch.pauseValidee ? ' valide' : '') + '" data-type="pause-ajout" data-idx="' + i + '" onclick="validerPause(this)">✔ OK</button>';
     div.appendChild(pauseRow);
-    if (optionRepasPause()) div.appendChild(_ligneRepasChantier(pauseRow, !!ch.repas, 'ajout', i));
+    if (optionRepasPause()) _pastilleIndemnite(pauseRow, !!ch.repas, 'ajout', i);
 
     // Ligne 4 : départ + OK
     const depLigne = document.createElement('div');
@@ -4541,8 +4540,6 @@ function majDeplData(btn) {
 function togglePause(pauseRow, btn) {
   const visible = pauseRow.style.display !== 'none';
   pauseRow.style.display = visible ? 'none' : 'flex';
-  const lr = pauseRow.nextElementSibling;
-  if (lr && lr.classList.contains('repas-ligne')) lr.style.display = visible ? 'none' : 'flex';
   btn.classList.toggle('actif', !visible);
   // Quand la ligne pause est affichée, masquer le bouton "Pause" du bas (redondant).
   // Quand on la masque, on le réaffiche.
@@ -4919,13 +4916,21 @@ async function envoyerUnChantierAjout(i) {
 /* ── Indemnité repas sur la carte chantier (option repasPause) ──
    Bouton sous la ligne Pause, visible avec elle. L'état est gardé avec la saisie
    du chantier (repas) et part au serveur avec le chantier. */
-function _ligneRepasChantier(pauseRow, coche, type, ref) {
-  const l = document.createElement('div');
-  l.className = 'repas-ligne';
-  l.style.display = pauseRow.style.display;
-  l.innerHTML = '<button type="button" class="btn-repas-ch' + (coche ? ' on' : '') + '" data-type="' + type + '" data-ref="' + String(ref).replace(/"/g, '&quot;') + '" onclick="basculerRepasChantier(this)">'
-    + '<span class="cc">' + (coche ? '✓' : '') + '</span>🍴 Indemnité repas</button>';
-  return l;
+function _pastilleIndemnite(pauseRow, coche, type, ref) {
+  const sel = pauseRow.querySelector('.pause-select');
+  if (!sel) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'pause-wrap';
+  sel.parentNode.insertBefore(wrap, sel);
+  wrap.appendChild(sel);
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn-ind' + (coche ? ' on' : '');
+  b.dataset.type = type; b.dataset.ref = String(ref);
+  b.title = 'Indemnité repas';
+  b.textContent = coche ? '✓ Indemnité' : '+ Indemnité';
+  b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); basculerRepasChantier(this); };
+  wrap.appendChild(b);
 }
 function _etatChantier(type, ref) {
   if (type === 'prev') { if (!_saisiesPrev[ref]) _saisiesPrev[ref] = { arrivee: '', depart: '', depl: 0, pause: 0 }; return _saisiesPrev[ref]; }
@@ -4936,7 +4941,7 @@ async function basculerRepasChantier(btn) {
   if (!s) return;
   s.repas = !s.repas;
   btn.classList.toggle('on', s.repas);
-  btn.querySelector('.cc').textContent = s.repas ? '✓' : '';
+  btn.textContent = s.repas ? '✓ Indemnité' : '+ Indemnité';
   sauverJourLocal();   // gardé sur le téléphone même sans réseau
   // Chantier déjà connu du serveur : on met à jour tout de suite (seul le repas change)
   if (s.arrivee && (s.synchronise || s.envoye || s.dejaEnvoye)) {
