@@ -159,7 +159,13 @@ router.get("/", verifyToken, async (req, res) => {
       data: doc,
       marquePartenaire: licence ? !!licence.marquePartenaire : false,
       logoPartenaire:   licence ? (licence.logoPartenaire || "") : "",
-      henrriActif: henrri ? !!henrri.actif : false
+      henrriActif: henrri ? !!henrri.actif : false,
+      // Options décidées par l'administrateur (admin.html) — lues par sync.js (SYNC.optionActive)
+      options: (() => {
+        const o = licence ? licence.get("options") : null;
+        const brut = o && typeof o === "object" ? (o.toObject ? o.toObject() : o) : {};
+        return { repasPause: !!brut.repasPause };
+      })()
     });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });

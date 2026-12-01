@@ -487,7 +487,7 @@ function rendreRecapIndemnites() {
   const nbRepas = _indemnites.repas ? nombreRepas() : 0;
   const tRep = document.getElementById('t-repas'); if (tRep) tRep.textContent = nbRepas || '';
   const htmlRepas = _indemnites.repas
-    ? '<table class="bev-recap"><thead><tr><th>Repas</th><th>Total</th></tr></thead><tbody><tr><td>Nombre de repas</td><td>' + (nbRepas || '0') + '</td></tr></tbody></table>'
+    ? '<table class="bev-recap"><thead><tr><th>Repas</th><th>Total</th></tr></thead><tbody><tr><td>' + (optionRepasPause() ? 'Repas déclarés avec la pause' : 'Nombre de repas') + '</td><td>' + (nbRepas || '0') + '</td></tr></tbody></table>'
     : '';
   if (!items.length) { wrap.innerHTML = htmlRepas; return; }
   const codes = ['IA','IB','II','III','IV','V','VI','VII'];
@@ -1174,7 +1174,16 @@ async function chargerMois() {
   document.getElementById('enc-reporte').addEventListener('input', majEncart);
   document.getElementById('enc-reporte').addEventListener('input', autoSave);
   document.querySelector('.ind-chk[value="trajet"]').checked    = !!_indemnites.trajet;
-  document.querySelector('.ind-chk[value="repas"]').checked     = !!_indemnites.repas;
+  const chkRepas = document.querySelector('.ind-chk[value="repas"]');
+  if (optionRepasPause()) {
+    // Repas déclarés par les salariés : la colonne s'affiche d'office
+    _indemnites.repas = true;
+    chkRepas.checked = true; chkRepas.disabled = true;
+    chkRepas.parentNode.title = 'Repas déclarés par les salariés avec leur pause (mobile)';
+  } else {
+    chkRepas.checked = !!_indemnites.repas; chkRepas.disabled = false;
+    chkRepas.parentNode.title = '';
+  }
   appliquerIndemnites();
   rendreRecapEvenements();
   rendreRecapFeries(lignes);
@@ -1848,11 +1857,30 @@ function celluleTranche(date) {
   return _celluleTrancheBase(date);
 }
 
+/* Option « Indemnisation repas à la déclaration » (décidée par l'administrateur pour ce client).
+   Active : le repas d'un jour = case « Indemnité repas » cochée par le salarié en déclarant sa
+   pause sur le mobile (saisie.repasPause). L'ancienne règle (jour travaillé, sauf demi-journée)
+   n'est alors plus utilisée. */
+function optionRepasPause() {
+  try { return !!(typeof SYNC !== 'undefined' && SYNC.optionActive && SYNC.optionActive('repasPause')); }
+  catch (e) { return false; }
+}
+function repasDeclare(date) {
+  const ctx = _calCtx;
+  if (!ctx || !ctx.sal || !date) return false;
+  return (ctx.saisies || []).some(function (s) {
+    return String(s.salarieId) === String(ctx.sal.id) && s.date === date && s.repasPause === true && (parseInt(s.pauseJournee) || 0) > 0;
+  });
+}
 /* Colonne « Repas » : 1 par jour travaillé passé, sauf demi-journée (aucun chantier réalisé après 13h00) */
 function repasDu(l) {
+  if (optionRepasPause()) return !!(l && !_trJourFutur(l.date) && repasDeclare(l.date));
   return !!(l && _mtEstTravaille(l) && !_trJourFutur(l.date) && !estDemiJourneeSansRepas(l.date));
 }
 function celluleRepas(l) {
+  if (optionRepasPause()) {
+    return repasDu(l) ? '<span title="Indemnité repas déclarée par le salarié avec sa pause (mobile)">1</span>' : '';
+  }
   if (!l || _trJourFutur(l.date) || !_mtEstTravaille(l)) return '';
   if (estDemiJourneeSansRepas(l.date)) return '<span class="repas-demi" title="Aucun chantier réalisé après 13h00 : demi-journée, pas de panier repas.">½ j</span>';
   return '1';

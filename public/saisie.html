@@ -1037,6 +1037,15 @@
     width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 9px;
     font-size: 1.2rem; font-weight: 700; color: #0f172a; background: #fff; margin-bottom: 1rem;
   }
+  /* Case « Indemnité repas » (option client repasPause, décidée par l'administrateur) */
+  .mp-repas {
+    display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
+    padding: 12px; margin-bottom: 1rem; border: 1px solid #cbd5e1; border-radius: 9px;
+    background: #fff; cursor: pointer; font-size: 0.95rem; font-weight: 700; color: #334155;
+  }
+  .mp-repas input { width: 22px; height: 22px; margin: 0; accent-color: #7c3aed; flex: none; }
+  .mp-repas.on { background: #f5f0ff; border-color: #a855f7; color: #6b21a8; }
+  .mp-repas small { display: block; font-weight: 500; font-size: 0.7rem; color: #64748b; }
   .btn-pause-ok {
     width: 100%; padding: 12px; background: #7c3aed; color: #fff; border: none;
     border-radius: 9px; font-size: 1rem; font-weight: 700; cursor: pointer; margin-bottom: 6px;
@@ -1549,6 +1558,10 @@
     <div class="mp-sub">Non comptée comme temps de travail</div>
     <label class="mp-lab" for="pause-duree">Durée de la pause</label>
     <select id="pause-duree"></select>
+    <label class="mp-repas" id="mp-repas" style="display:none;">
+      <input type="checkbox" id="pause-repas" onchange="this.parentNode.classList.toggle('on', this.checked)">
+      <span>🍴 Indemnité repas<small>À cocher si le repas de ce jour donne droit à l'indemnité</small></span>
+    </label>
     <button class="btn-pause-ok" onclick="validerPauseJour()">✔ Valider la pause</button>
     <button class="btn-pause-suppr" id="btn-pause-suppr" onclick="supprimerPauseJour()" style="display:none;">Supprimer la pause</button>
     <button class="btn-modal-cancel" onclick="fermerModalPause()">Annuler</button>
@@ -1743,6 +1756,7 @@ function _fetchDelai(url, opts, ms) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sauverJourLocal(); });
 window.addEventListener('pagehide', sauverJourLocal);
 let _pauseJour  = 0;    // pause déjeuner hors chantier, en minutes (0 = aucune)
+let _repasJour  = false; // case « Indemnité repas » cochée avec la pause (option repasPause)
 let _deplJournee = 0;  // Déplacement global de la journée
 let _selModal   = null; // chantier sélectionné dans la modal
 
@@ -1854,6 +1868,7 @@ async function reconnecterAuto(codeEmploye) {
       if (d.ordreMobile) localStorage.setItem('ordreMobiledata', JSON.stringify(d.ordreMobile));
       localStorage.setItem('agendaDirigeant', d.agendaDirigeant ? '1' : '0');
       localStorage.setItem('bonsInterventionMobile', d.bonsIntervention ? '1' : '0');
+      localStorage.setItem('optRepasPause', (d.options && d.options.repasPause) ? '1' : '0');   // option décidée par l'administrateur
       localStorage.setItem('syncMarquePartenaire', d.marquePartenaire ? '1' : '0');
       if (d.logoPartenaire) localStorage.setItem('syncLogoPartenaire', d.logoPartenaire);
       else localStorage.removeItem('syncLogoPartenaire');
@@ -1946,6 +1961,7 @@ async function validerCodeEntreprise() {
     if (d.ordreMobile) localStorage.setItem('ordreMobiledata', JSON.stringify(d.ordreMobile));
     localStorage.setItem('agendaDirigeant', d.agendaDirigeant ? '1' : '0');
     localStorage.setItem('bonsInterventionMobile', d.bonsIntervention ? '1' : '0');
+      localStorage.setItem('optRepasPause', (d.options && d.options.repasPause) ? '1' : '0');   // option décidée par l'administrateur
     localStorage.setItem('syncMarquePartenaire', d.marquePartenaire ? '1' : '0');
     if (d.logoPartenaire) localStorage.setItem('syncLogoPartenaire', d.logoPartenaire);
     else localStorage.removeItem('syncLogoPartenaire');
@@ -2025,6 +2041,7 @@ async function rafraichirDonneesServeur() {
     if (d.ordreMobile) localStorage.setItem('ordreMobiledata', JSON.stringify(d.ordreMobile));
     localStorage.setItem('agendaDirigeant', d.agendaDirigeant ? '1' : '0');
     localStorage.setItem('bonsInterventionMobile', d.bonsIntervention ? '1' : '0');
+      localStorage.setItem('optRepasPause', (d.options && d.options.repasPause) ? '1' : '0');   // option décidée par l'administrateur
   } catch (_) {
     // Hors ligne : on garde les données locales, pas grave
   }
@@ -3738,9 +3755,15 @@ function _clePauseJour() {
 
 /* Recharge la pause mémorisée localement pour le jour affiché (survit à un reload). */
 function chargerPauseJour() {
-  let v = 0;
+  let v = 0, r = false;
   try { v = parseInt(localStorage.getItem(_clePauseJour())) || 0; } catch (_) {}
+  try { r = localStorage.getItem(_clePauseJour() + '_repas') === '1'; } catch (_) {}
   _pauseJour = v;
+  _repasJour = v > 0 && r;
+}
+/* Option « Indemnisation repas à la déclaration » activée pour ce client par l'administrateur */
+function optionRepasPause() {
+  try { return localStorage.getItem('optRepasPause') === '1'; } catch (_) { return false; }
 }
 
 /* Un chantier est-il déjà envoyé ? (prévu ou ajouté) */
@@ -3766,7 +3789,7 @@ function rendrePauseJour() {
     chip.innerHTML =
       `<span class="ic">🍽️</span>` +
       `<span class="tx">Pause · ${h} h ${String(m).padStart(2,'0')}` +
-      `<small>Non comptée comme travail</small></span>` +
+      `<small>Non comptée comme travail${(_repasJour && optionRepasPause()) ? ' · 🍴 Indemnité repas' : ''}</small></span>` +
       `<span class="edit">Modifier</span>`;
     (listePrev.firstChild) ? listePrev.insertBefore(chip, listePrev.firstChild)
                            : listePrev.appendChild(chip);
@@ -3812,6 +3835,10 @@ function _remplirSelectPause() {
 function ouvrirModalPause() {
   _remplirSelectPause();
   document.getElementById('pause-duree').value = _pauseJour || 0;
+  const blocRepas = document.getElementById('mp-repas'), caseRepas = document.getElementById('pause-repas');
+  blocRepas.style.display = optionRepasPause() ? 'flex' : 'none';
+  caseRepas.checked = !!_repasJour;
+  blocRepas.classList.toggle('on', caseRepas.checked);
   // Bouton « Supprimer » visible uniquement si une pause existe déjà
   document.getElementById('btn-pause-suppr').style.display = _pauseJour > 0 ? 'block' : 'none';
   document.getElementById('modal-pause').classList.add('open');
@@ -3825,7 +3852,10 @@ function fermerModalPause() {
 async function validerPauseJour() {
   const min = parseInt(document.getElementById('pause-duree').value) || 0;
   _pauseJour = min;
+  // Indemnité repas : seulement avec l'option active et une pause réelle
+  _repasJour = optionRepasPause() && min > 0 && !!document.getElementById('pause-repas').checked;
   try { localStorage.setItem(_clePauseJour(), String(min)); } catch (_) {}
+  try { localStorage.setItem(_clePauseJour() + '_repas', _repasJour ? '1' : '0'); } catch (_) {}
   fermerModalPause();
   rendrePauseJour();
   majTotal();
@@ -3834,7 +3864,9 @@ async function validerPauseJour() {
 
 async function supprimerPauseJour() {
   _pauseJour = 0;
+  _repasJour = false;
   try { localStorage.removeItem(_clePauseJour()); } catch (_) {}
+  try { localStorage.removeItem(_clePauseJour() + '_repas'); } catch (_) {}
   fermerModalPause();
   rendrePauseJour();
   majTotal();
@@ -3855,6 +3887,8 @@ async function envoyerPauseJour(min) {
     date,
     pauseJournee: min
   };
+  // Indemnité repas transmise uniquement si l'option est active (sinon le serveur garde l'existant)
+  if (optionRepasPause()) payload.repasPause = min > 0 && !!_repasJour;
   const URL_PAUSE = '/api/saisies/pause';
   if (!navigator.onLine && window.outboxAdd) {
     window._reseauReel = false;

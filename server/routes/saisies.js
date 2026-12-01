@@ -22,6 +22,14 @@ const router = express.Router();
    Renvoie { doc } ou { err: [code, message] }.
    ═══════════════════════════════════════════════════════════════ */
 const _U = s => String(s == null ? "" : s).trim().toUpperCase();
+
+/* Options décidées par l'administrateur pour ce client (licence.options, admin.html).
+   Lecture tolérante : le champ peut ne pas être déclaré dans le modèle Licence. */
+function optionsLicence(licence) {
+  const o = licence ? (licence.get ? licence.get("options") : licence.options) : null;
+  const brut = o && typeof o === "object" ? (o.toObject ? o.toObject() : o) : {};
+  return { repasPause: !!brut.repasPause };
+}
 const NB_SLOTS = 60;                                 // créneaux chantier par salarié et par jour — miroir de NB_SLOTS (planning.html)
 
 async function resoudreEntrepriseParCode(Donnees, codeEmploye) {
@@ -90,7 +98,8 @@ router.post("/connect", async (req, res) => {
       // (le téléphone d'un salarié n'a pas les données Entreprise du PC)
       bonsIntervention: !!(doc.entreprise && doc.entreprise.bonsInterventionActifs) && licence?.type === "plus",
       marquePartenaire: licence ? !!licence.marquePartenaire : false,
-      logoPartenaire:   licence ? (licence.logoPartenaire || "") : ""
+      logoPartenaire:   licence ? (licence.logoPartenaire || "") : "",
+      options:          optionsLicence(licence)
     });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
@@ -589,6 +598,10 @@ router.post("/pause", async (req, res) => {
   try {
     const { codeEmploye, salarieId, salarieNom, date } = req.body;
     const pauseJournee = Math.max(0, parseInt(req.body.pauseJournee) || 0);
+    // Indemnité repas : n'existe qu'avec une pause. Champ absent (ancienne version
+    // de l'appli mobile) = valeur déjà enregistrée conservée.
+    const repasFourni = Object.prototype.hasOwnProperty.call(req.body, "repasPause");
+    const repasPause  = pauseJournee > 0 && req.body.repasPause === true;
     const codeEmp = (codeEmploye || "").trim().toUpperCase();
     if (!salarieId || !date) return res.status(400).json({ ok: false, message: "salarieId ou date manquant" });
 
@@ -602,14 +615,15 @@ router.post("/pause", async (req, res) => {
       // Pause posée avant tout chantier : on crée une saisie du jour « vide » côté chantiers.
       saisie = new Saisie({
         clientId: doc.clientId, salarieId, salarieNom, date,
-        chantiers: [], totalMin: 0, pauseJournee, statut: "envoyee"
+        chantiers: [], totalMin: 0, pauseJournee, repasPause, statut: "envoyee"
       });
     } else {
       saisie.pauseJournee = pauseJournee; // 0 = pause supprimée
+      if (repasFourni || pauseJournee === 0) saisie.repasPause = repasPause;   // pas de pause = pas de repas
       saisie.updatedAt = new Date();
     }
     await saisie.save();
-    res.json({ ok: true, pauseJournee: saisie.pauseJournee });
+    res.json({ ok: true, pauseJournee: saisie.pauseJournee, repasPause: !!saisie.repasPause });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }

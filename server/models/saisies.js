@@ -27,6 +27,7 @@ const saisieJournaliereSchema = new mongoose.Schema({
   chantiers:  [saisieChantierSchema],
   totalMin:   { type: Number, default: 0 },
   pauseJournee: { type: Number, default: 0 }, // pause déjeuner hors chantier, en minutes — JAMAIS comptée comme travail
+  repasPause:   { type: Boolean, default: false }, // case « Indemnité repas » cochée en déclarant la pause (option client repasPause)
   statut:     { type: String, enum: ["envoyee", "validee"], default: "envoyee" },
   createdAt:  { type: Date, default: Date.now },
   updatedAt:  { type: Date, default: Date.now }
