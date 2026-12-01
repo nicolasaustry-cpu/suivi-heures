@@ -9,6 +9,24 @@ import { construireMailCommunication, envoyerMailsCommunication } from "../servi
 
 const router = express.Router();
 
+/* ── Options activables client par client (décidées ici, jamais par le client) ──
+   Liste fermée : toute clé inconnue envoyée par la console est ignorée.
+   Ajouter une option = ajouter sa clé ici + sa ligne dans OPTIONS_LICENCE d'admin.html.
+   Écriture avec { strict: false } : le champ fonctionne même s'il n'est pas
+   (encore) déclaré dans models/licence.js. */
+const OPTIONS_LICENCE = ["repasPause"];   // repasPause = indemnisation repas à la déclaration de pause (mobile)
+
+function lireOptions(src) {
+  const o = {};
+  if (!src || typeof src !== "object") return o;
+  OPTIONS_LICENCE.forEach(k => { if (k in src) o[k] = !!src[k]; });
+  return o;
+}
+function optionsDe(licence) {
+  const brut = licence ? (licence.get ? licence.get("options") : licence.options) : null;
+  return Object.assign({}, brut && typeof brut === "object" ? (brut.toObject ? brut.toObject() : brut) : {});
+}
+
 /* ── Ouvrir un client en consultation ──────────────────────────────────
    Jusqu'ici la console appelait /api/auth/login avec le seul code client et
    recevait un jeton client ORDINAIRE : un administrateur en consultation
@@ -48,6 +66,7 @@ router.get("/licences", verifyToken, verifyAdmin, async (req, res) => {
   const out = licences.map(l => {
     const o = l.toObject();
     o.nbSalaries = nbByClient[(l.codeClient || "").toUpperCase()] || 0;
+    o.options = optionsDe(l);
     return o;
   });
   res.json({ ok: true, licences: out });
@@ -73,6 +92,7 @@ router.post("/licences", verifyToken, verifyAdmin, async (req, res) => {
       logoPartenaire: logoPartenaire || "",
       actif: true
     });
+    licence.set("options", lireOptions(req.body.options), { strict: false });
     await licence.save();
     res.status(201).json({ ok: true, licence });
   } catch (err) {
@@ -99,6 +119,10 @@ router.put("/licences/:code", verifyToken, verifyAdmin, async (req, res) => {
     if (prescripteur !== undefined) licence.prescripteur = (prescripteur || "").toUpperCase().trim();
     if (marquePartenaire !== undefined) licence.marquePartenaire = !!marquePartenaire;
     if (logoPartenaire !== undefined)   licence.logoPartenaire   = logoPartenaire || "";
+    if (req.body.options !== undefined) {
+      licence.set("options", Object.assign(optionsDe(licence), lireOptions(req.body.options)), { strict: false });
+      licence.markModified("options");
+    }
     await licence.save();
     res.json({ ok: true, licence });
   } catch (err) {
@@ -168,7 +192,8 @@ router.get("/export/:code", verifyToken, verifyAdmin, async (req, res) => {
         email: licence.email,
         type: licence.type,
         dateExpiration: licence.dateExpiration,
-        actif: licence.actif
+        actif: licence.actif,
+        options: optionsDe(licence)
       } : null,
       entreprise:   donnees?.entreprise   || {},
       salaries:     donnees?.salaries     || [],

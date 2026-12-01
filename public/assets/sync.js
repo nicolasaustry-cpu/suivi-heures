@@ -14,7 +14,7 @@
 const SYNC = (() => {
 
   // Version visible (pour savoir ce qui tourne réellement en ligne)
-  const VERSION = 'v2026.10.05-sync10';
+  const VERSION = 'v2026.12.01-sync11';
 
   const API = '';
   let _token    = null;
@@ -234,6 +234,7 @@ const SYNC = (() => {
         localStorage.removeItem('syncNomClient');
         localStorage.removeItem('syncMarquePartenaire');
         localStorage.removeItem('syncLogoPartenaire');
+        localStorage.removeItem('syncOptions');
         _pendingSave = false;
       }
 
@@ -287,6 +288,11 @@ const SYNC = (() => {
         // « Clients » du menu (tous les éléments Henrri restent masqués tant
         // que l'API n'est pas liée). Le menu est reconstruit juste après.
         localStorage.setItem('syncHenrriActif', d.henrriActif ? '1' : '0');
+        // Options activées par l'administrateur pour CE client (admin.html).
+        // N'écrase que si le serveur les transmet : tant que /api/data ne les
+        // envoie pas, rien ne change. Clé hors CLES → aucune sauvegarde.
+        if (d.options && typeof d.options === 'object')
+          localStorage.setItem('syncOptions', JSON.stringify(d.options));
       } catch (e) {}
       if (typeof majMarqueBlanche === 'function') majMarqueBlanche();
       construireMenuLateral();
@@ -1026,8 +1032,15 @@ const SYNC = (() => {
 
   // Un item de menu masqué tant que l'API Henrri n'est pas connectée (statut
   // serveur, mis en cache par chargerDonnees() → localStorage 'syncHenrriActif').
+  /* Option décidée par l'administrateur pour ce client (licence.options). */
+  function _optionActive(cle) {
+    try { return !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {})[cle]; }
+    catch (e) { return false; }
+  }
+
   function _entreeMasquee(it) {
     if (it.requiert && !_featureActive(it.requiert)) return true;
+    if (it.requiertOption && !_optionActive(it.requiertOption)) return true;
     if (it.requiertHenrri && localStorage.getItem('syncHenrriActif') !== '1') return true;
     return false;
   }
@@ -1400,7 +1413,8 @@ const SYNC = (() => {
     getClientId: () => _clientId,
     getType:     () => _type,
     getToken:    () => _token,
-    estPlus:     () => _type === 'plus'
+    estPlus:     () => _type === 'plus',
+    optionActive: (cle) => _optionActive(cle)
   };
 
 })();

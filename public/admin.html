@@ -566,6 +566,10 @@
           <input type="checkbox" id="modif-marque" onchange="majZoneLogo('modif')"> Marque partenaire (marque blanche)
         </label>
       </div>
+      <div id="modif-options-zone" style="border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;background:#f8fafc;">
+        <div style="font-size:0.82rem;font-weight:700;color:#374151;margin-bottom:4px;">⚙ Options du client <span style="font-weight:400;color:#9ca3af;">(décidées ici, invisibles pour le client)</span></div>
+        <div id="modif-options"></div>
+      </div>
       <div id="modif-logo-zone" style="display:none;">
         <label style="font-size:0.82rem;font-weight:600;color:#6b7280;display:block;margin-bottom:3px;">Logo partenaire</label>
         <div style="display:flex;align-items:center;gap:8px;">
@@ -831,7 +835,7 @@ function afficherLicences(liste) {
         <span style="background:${l.type==='plus'?'#fef9c3':'#f3f4f6'};color:${l.type==='plus'?'#92400e':'#6b7280'};
           border-radius:999px;padding:2px 10px;font-size:0.78rem;font-weight:700;">
           ${l.type === 'plus' ? 'Plus ★' : 'Standard'}
-        </span>
+        </span>${(() => { const on = OPTIONS_LICENCE.filter(o => l.options && l.options[o.cle]); return on.length ? ` <span title="Options : ${escAdmin(on.map(o => o.lib).join(' · '))}" style="cursor:help;">⚙</span>` : ''; })()}
       </td>
       <td style="text-align:center;font-weight:700;color:#0f3a8a;">${nbSal}</td>
       <td style="color:${expire ? '#dc2626' : '#374151'}">${expStr}</td>
@@ -952,7 +956,8 @@ async function dupliquerLicence(sourceCode) {
       body: JSON.stringify({
         codeClient: nouveauCode, nomClient: nouveauNom, email: lic.email || '',
         dateExpiration: expiration, notes: 'Copie de ' + sourceCode, type: lic.type || 'standard',
-        prescripteur: '', marquePartenaire: false, logoPartenaire: ''
+        prescripteur: '', marquePartenaire: false, logoPartenaire: '',
+        options: lic.options || {}
       })
     });
     const dc = await rc.json();
@@ -1121,6 +1126,28 @@ document.addEventListener('keydown', e => {
     seConnecter();
 });
 
+/* ── Options activables client par client ──
+   Même liste de clés que OPTIONS_LICENCE dans server/routes/admin.js. */
+const OPTIONS_LICENCE = [
+  { cle: 'repasPause', lib: 'Indemnisation repas à la déclaration (pause mobile)',
+    aide: 'Le salarié coche « Indemnité repas » en déclarant sa pause ; le repas du jour suit cette case (remplace le décompte automatique).' }
+];
+function rendreOptionsModif(opts) {
+  opts = opts || {};
+  const zone = document.getElementById('modif-options');
+  if (!zone) return;
+  zone.innerHTML = OPTIONS_LICENCE.map(o =>
+    `<label style="display:flex;align-items:flex-start;gap:6px;font-size:0.85rem;cursor:pointer;margin:3px 0;" title="${escAdmin(o.aide || '')}">
+       <input type="checkbox" class="modif-opt" data-cle="${o.cle}" ${opts[o.cle] ? 'checked' : ''} style="margin-top:2px;">
+       <span>${escAdmin(o.lib)}<br><span style="font-size:0.75rem;color:#6b7280;">${escAdmin(o.aide || '')}</span></span>
+     </label>`).join('');
+}
+function lireOptionsModif() {
+  const o = {};
+  document.querySelectorAll('#modif-options .modif-opt').forEach(c => { o[c.dataset.cle] = c.checked; });
+  return o;
+}
+
 /* ── Modifier une licence ── */
 function ouvrirModifLicence(code, nom, email, expiration, type, prescripteur) {
   document.getElementById('modif-code').value         = code;
@@ -1133,6 +1160,7 @@ function ouvrirModifLicence(code, nom, email, expiration, type, prescripteur) {
   const selStatut = document.getElementById('modif-statut'); if (selStatut) selStatut.value = lic.statut || 'client';
   const inpPaie = document.getElementById('modif-paiement'); if (inpPaie) inpPaie.value = lic.datePaiement ? String(lic.datePaiement).split('T')[0] : '';
   document.getElementById('modif-marque').checked = !!lic.marquePartenaire;
+  rendreOptionsModif(lic.options);
   _logoModif = lic.logoPartenaire || '';
   majApercuLogo('modif');
   majZoneLogo('modif');
@@ -1159,7 +1187,7 @@ async function sauverModifLicence() {
     const r = await fetch(API + '/api/admin/licences/' + code, {
       method: 'PUT',
       headers: { ...auth(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nomClient, email, dateExpiration: expiration, type, statut, datePaiement, prescripteur, marquePartenaire, logoPartenaire })
+      body: JSON.stringify({ nomClient, email, dateExpiration: expiration, type, statut, datePaiement, prescripteur, marquePartenaire, logoPartenaire, options: lireOptionsModif() })
     });
     const d = await r.json();
     if (!d.ok) { alert(d.message); return; }
