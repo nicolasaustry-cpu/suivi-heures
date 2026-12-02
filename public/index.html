@@ -274,8 +274,10 @@
   </div>
 </section>
 
-<!-- Connexion Reservio : import automatique des RDV pris en ligne dans le planning -->
-<section class="ent-tuile" style="background:#eff6ff;border-left-color:#2563eb;">
+<!-- Connexion Reservio : import automatique des RDV pris en ligne dans le planning.
+     Rubrique visible seulement si l'option « Connexion Reservio » est cochée pour ce client
+     dans l'administration (licence.options.reservio, lue via SYNC.optionActive). -->
+<section class="ent-tuile" id="section-reservio" style="display:none;background:#eff6ff;border-left-color:#2563eb;">
   <h2 style="color:#1d4ed8;">Connexion Reservio</h2>
   <p style="font-size:0.85rem;color:#475569;margin:0 0 0.8rem;">
     Importe automatiquement dans le planning les rendez-vous pris en ligne sur Reservio (toutes les 15 minutes).
@@ -957,6 +959,22 @@ window.addEventListener('donnees-chargees', () => setTimeout(majResumesVolets, 5
 window.addEventListener('load', () => setTimeout(majResumesVolets, 300));
 window.addEventListener('DOMContentLoaded', chargerReservio);
 window.addEventListener('donnees-chargees', chargerReservio);
+
+/* Rubrique Reservio : affichée uniquement si l'administrateur a activé l'option pour ce client.
+   Dernière valeur connue au chargement, puis valeur à jour du serveur (donnees-chargees). */
+function majVisibiliteReservio() {
+  const sec = document.getElementById('section-reservio');
+  if (!sec) return;
+  let actif = false;
+  try {
+    actif = (window.SYNC && typeof SYNC.optionActive === 'function')
+      ? SYNC.optionActive('reservio')
+      : !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).reservio;
+  } catch (_) {}
+  sec.style.display = actif ? '' : 'none';
+}
+window.addEventListener('DOMContentLoaded', majVisibiliteReservio);
+window.addEventListener('donnees-chargees', majVisibiliteReservio);
 </script>
 
 <script>
