@@ -157,7 +157,15 @@ const SYNC = (() => {
     afficherVersion();
 
     if (PAGES_LIBRES_TOTAL.includes(pageActuelle())) {
-      if (_token && _type) { majStatutLicence(true); majNav(); revendiquerOngletActif(); }
+      if (_token && _type) {
+        majStatutLicence(true); majNav(); revendiquerOngletActif();
+        // Page Entreprise : relire le SERVEUR (référence). Sans cet appel, la page
+        // n'affichait que le localStorage — VIDE en consultation admin (purgé à
+        // l'entrée) et périmé si les réglages avaient changé sur un autre poste.
+        // chargerDonnees() déclenche 'donnees-chargees', que tous les blocs de
+        // index.html écoutent déjà. saisie.html / planning-equipe.html : inchangés.
+        if (['index.html', '/', ''].includes(pageActuelle())) await chargerDonnees();
+      }
       else if (['index.html', '/', ''].includes(pageActuelle())) {
         // Page Entreprise (accueil) sans licence active : on affiche quand même
         // la barre latérale, pour la cohérence visuelle avec les autres pages,
