@@ -75,6 +75,14 @@
   .tdb-cote-chiffres { flex:0 0 210px; display:flex; flex-direction:column; gap:16px; }
   .tdb-cote-graph { flex:1 1 auto; min-width:0; }
   .tdb-cote-graph .tdb-legende { margin-top:10px; }
+  /* Détail des heures exclues sous le graphique : colonnes de 4 lignes. */
+  .vq-motifs-bloc { margin-top:16px; padding-top:12px; border-top:1px solid #eef0f3; }
+  .vq-motifs-titre { font-size:13px; color:#6b7684; margin-bottom:4px; }
+  .tdb-liste.vq-motifs { display:grid; grid-auto-flow:column; grid-template-rows:repeat(4, auto);
+    grid-auto-columns:minmax(150px, 200px); column-gap:36px; line-height:1.75; }
+  @media (max-width:820px) {
+    .tdb-liste.vq-motifs { grid-auto-flow:row; grid-template-rows:none; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:22px; }
+  }
   /* Infobulle unique, partagée par tous les graphiques du tableau de bord (position fixe : suit le curseur sans dépendre du conteneur survolé). */
   .tdb-tooltip {
     display:none; position:fixed; z-index:9999; pointer-events:none;
@@ -262,7 +270,6 @@
         <div><div class="tdb-val" id="vq-vend">0<u>h</u></div><div class="tdb-lbl">vendables sur l'année</div></div>
         <div><div class="tdb-val" id="vq-vendu">0<u>h</u></div><div class="tdb-lbl" id="vq-vendu-lbl">vendues à ce jour</div></div>
         <div><div class="tdb-val alerte" id="vq-exclu">0<u>h</u></div><div class="tdb-lbl" id="vq-exclu-lbl">exclues à ce jour</div></div>
-        <div class="tdb-liste" id="vq-detail-motifs" style="margin-top:2px;"></div>
       </div>
       <div class="tdb-cote-graph">
         <div id="vq-graph"></div>
@@ -275,6 +282,10 @@
           <span><i class="tdb-pastille" style="background:#64748b"></i>Temps non affecté</span>
           <span><i class="tdb-pastille" style="background:#e6f4f1;outline:2px solid #0d9488;outline-offset:-2px"></i>Mois en cours</span>
           <span>% affiché = part des vendables</span>
+        </div>
+        <div class="vq-motifs-bloc" id="vq-motifs-bloc" hidden>
+          <div class="vq-motifs-titre">Détail des heures exclues</div>
+          <div class="tdb-liste vq-motifs" id="vq-detail-motifs"></div>
         </div>
       </div>
     </div>
@@ -1463,6 +1474,8 @@ async function tdbChargerVenteQualite() {
     detailEl.innerHTML = motifs.map(function (mo) {
       return '<div><span>' + tdbEsc(mo) + '</span><b>' + tdbNb(parMotifAnnee[mo], 0) + ' h</b></div>';
     }).join('');
+    const blocEl = document.getElementById('vq-motifs-bloc');
+    if (blocEl) blocEl.hidden = motifs.length === 0;
   }
 }
 
