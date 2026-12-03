@@ -848,7 +848,7 @@ function afficherLicences(liste) {
       </td>
       <td class="col-admin" style="text-align:center;">
         <button class="btn btn-warning" style="padding:4px 8px;font-size:0.76rem;white-space:nowrap;"
-          onclick="ouvrirModifLicence('${l.codeClient}','${l.nomClient}','${l.email}','${l.dateExpiration?.split('T')[0]}','${l.type || 'standard'}','${l.prescripteur || ''}')">✏ Modifier</button>
+          onclick="ouvrirModifLicenceCode('${escAdmin(l.codeClient)}')">✏ Modifier</button>
       </td>
       <td class="col-admin" style="text-align:center;"><div class="act-grid">
         <button class="btn btn-success"
@@ -1153,6 +1153,15 @@ function lireOptionsModif() {
 }
 
 /* ── Modifier une licence ── */
+/* Ouverture par le seul code client : nom, e-mail… sont relus dans _licences.
+   Avant, ils étaient recopiés dans l'onclick entre apostrophes → un nom contenant
+   une apostrophe (ex. DYL'AUTO72) cassait le JavaScript et le bouton ne faisait rien ;
+   un e-mail absent s'affichait « undefined ». */
+function ouvrirModifLicenceCode(code) {
+  const l = _licences.find(x => x.codeClient === code) || { codeClient: code };
+  ouvrirModifLicence(l.codeClient, l.nomClient || '', l.email || '',
+    l.dateExpiration ? String(l.dateExpiration).split('T')[0] : '', l.type || 'standard', l.prescripteur || '');
+}
 function ouvrirModifLicence(code, nom, email, expiration, type, prescripteur) {
   document.getElementById('modif-code').value         = code;
   document.getElementById('modif-nom').value          = nom || '';
