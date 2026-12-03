@@ -481,6 +481,21 @@
   .pl2-toolbtn.actif { background:#0f3a8a; color:#fff; border-color:#0f3a8a; }
     /* Motif d'exclusion affiché sur le pavé du planning */
   .chip .exclu-motif { margin-top:4px; display:inline-block; font-size:0.74rem; font-weight:700; color:#991b1b; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; padding:1px 7px; }
+  /* Type d'opération (option « Client garagiste ») : remplace le bouton d'exclusion */
+  .btn-oper-ch { width:24px;height:30px;padding:0;border:1px solid #e5e7eb;background:#fff;border-radius:4px;cursor:pointer;line-height:1;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;font-size:0.8rem;filter:grayscale(1);opacity:0.6; }
+  .btn-oper-ch:hover { border-color:#f59e0b;opacity:1; }
+  .btn-oper-ch.actif { border-color:#fcd34d;background:#fffbeb;filter:none;opacity:1; }
+  .btn-oper-ch.masque { display:none; }
+  .chip .oper-lbl { margin-top:4px; display:inline-block; font-size:0.74rem; font-weight:700; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:6px; padding:1px 7px; }
+  #oper-pop { position:fixed;z-index:2000;display:none;background:#fff;border:1px solid #cbd5e1;
+    border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.18);padding:10px;min-width:190px; }
+  #oper-pop .excl-pop-titre { font-size:0.78rem;color:#475569;font-weight:600;margin-bottom:6px; }
+  #oper-pop select { width:100%;box-sizing:border-box;padding:5px 7px;border:1px solid #cbd5e1;border-radius:5px;font-size:0.85rem;margin-bottom:7px; }
+  #oper-pop .excl-pop-actions { display:flex;gap:6px;flex-wrap:wrap; }
+  #oper-pop .excl-pop-actions button { flex:1 1 auto;padding:6px 4px;border:none;border-radius:5px;cursor:pointer;font-size:0.76rem;font-weight:600;white-space:nowrap; }
+  #oper-pop .excl-pop-ok { background:#2563eb;color:#fff; }
+  #oper-pop .excl-pop-clear { background:#f1f5f9;color:#475569; }
+  #oper-pop .excl-pop-cancel { background:#fee2e2;color:#b91c1c; }
 </style>
   <link rel="stylesheet" href="assets/theme-volitis.css">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
@@ -1182,11 +1197,14 @@ function pl2ChipHTML(sl){
       <select id="${sl.k}h" class="h" title="${estTNA?'Temps non affecté (calculé automatiquement)':'Durée prévue (heures)'}"${estTNA?' disabled tabindex="-1"':''} onchange="saveHeure('${sl.k}',document.getElementById('${sl.k}chantier').value.toUpperCase(),this.value);onLigneRecalc('${sl.k}')">${genOptionsHeures(data.heures)}</select>
       <button type="button" id="${sl.k}note-btn" class="btn-note-ch no-print${(noteG||noteJour)?' has-note':''}" title="Note de chantier" onclick="ouvrirNoteChantier('${sl.k}')">🗒</button>
       ${data.rdv ? '' : `<button type="button" id="${sl.k}rdv-btn" class="btn-rdv-ch no-print" title="Définir une heure de RDV (alerte salarié)" onclick="ouvrirRdv('${sl.k}')">🕐</button>`}
-      ${estTNA?'':`<button type="button" id="${sl.k}exclu-btn" class="btn-exclu-ch no-print${(sl.rempli && !estTNA)?'':' masque'}${data.exclu?' actif':''}" title="${data.exclu?'Temps EXCLU du calcul ('+escapeHtml(motifExcluAffiche(data.motifExclu)||'SAV')+') — cliquer pour modifier':'Exclure ce temps du calcul'}" onclick="ouvrirExclu('${sl.k}')"></button>`}
+      ${estTNA?'':(_modeGarage()
+        ? `<button type="button" id="${sl.k}oper-btn" class="btn-oper-ch no-print${sl.rempli?'':' masque'}${data.operation?' actif':''}" title="${data.operation?'Type d\'opération : '+escapeHtml(data.operation)+' — cliquer pour modifier':'Type d\'opération'}" onclick="ouvrirOperation('${sl.k}')">🔧</button>`
+        : `<button type="button" id="${sl.k}exclu-btn" class="btn-exclu-ch no-print${(sl.rempli && !estTNA)?'':' masque'}${data.exclu?' actif':''}" title="${data.exclu?'Temps EXCLU du calcul ('+escapeHtml(motifExcluAffiche(data.motifExclu)||'SAV')+') — cliquer pour modifier':'Exclure ce temps du calcul'}" onclick="ouvrirExclu('${sl.k}')"></button>`)}
       ${estTNA?'':`<button type="button" class="vider no-print" title="Supprimer ce pavé" onclick="pl2ViderPave(this,'${sl.k}')">✕</button>`}
     </div>
     ${alerteReservio}
     <div id="${sl.k}exclu-motif" class="exclu-motif"${(data.exclu && !estTNA)?'':' style="display:none"'}>${escapeHtml(motifExcluAffiche(data.motifExclu)||'SAV')}</div>
+    ${_modeGarage() && !estTNA ? `<div id="${sl.k}oper-lbl" class="oper-lbl"${data.operation?'':' style="display:none"'}>🔧 ${escapeHtml(data.operation||'')}</div>` : ''}
     <div id="${sl.k}note-print" class="note-print">${noteImp?'📝 '+escapeHtml(noteImp):''}</div>
     ${(typeof Coord!=='undefined' && nom) ? Coord.html(nom) : ''}
   </div>`;
@@ -1850,6 +1868,7 @@ function saveHeure(k, ch, h) {
   const motifAv = (heures[k] && heures[k].motif) ? heures[k].motif : '';
   const excluAv = !!(heures[k] && heures[k].exclu);
   const motifExcluAv = (heures[k] && heures[k].motifExclu) ? heures[k].motifExclu : '';
+  const operationAv = (heures[k] && heures[k].operation) ? heures[k].operation : '';
   // Lien avec l'agenda du dirigeant : conservé quand on modifie le nom ou les heures,
   // pour que l'agenda retrouve (et mette à jour / retire) sa case au planning.
   const agendaIdAv = (heures[k] && heures[k].agendaId) ? heures[k].agendaId : '';
@@ -1864,6 +1883,7 @@ function saveHeure(k, ch, h) {
   if (motifAv) heures[k].motif = motifAv;
   if (excluAv) heures[k].exclu = true;   // le marquage « exclu du calcul » survit aux modifs de nom/heures
   if (motifExcluAv) heures[k].motifExclu = motifExcluAv;
+  if (operationAv && ch) heures[k].operation = operationAv;   // le type d'opération (garagiste) suit le créneau
   if (agendaIdAv && ch) { heures[k].agendaId = agendaIdAv; if (agendaTypeAv) heures[k].agendaType = agendaTypeAv; }
   if (noteAv) heures[k].note = noteAv;
   if (rdvAv)  heures[k].rdv  = rdvAv;          // l'heure de RDV suit le chantier
@@ -2011,6 +2031,119 @@ function appliquerExclu(k, actif, motif) {
     lm.style.display = heures[k].exclu ? '' : 'none';
   }
   if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
+}
+
+/* ── Type d'opération (option administrateur « Client garagiste ») ──
+   Pour un client garagiste, le bouton rond « Exclure ce temps du calcul » est remplacé
+   par un bouton 🔧 qui classe le créneau par type d'opération (entretien, vidange…).
+   Stockage : heures[k].operation = libellé. Le temps reste compté normalement (aucune
+   exclusion). La liste vient de la page Entreprise (entreprisedata.typesOperation),
+   avec une liste par défaut tant que le client n'a rien enregistré (même liste que
+   TYPES_OPERATION_DEFAUT dans index.html). Les rapports lisent heures[k].operation. */
+const TYPES_OPERATION_DEFAUT = ['Entretien', 'Vidange', 'Amortisseurs', 'Freinage', 'Pneumatiques',
+  'Distribution', 'Embrayage', 'Climatisation', 'Diagnostic', 'Carrosserie'];
+function _modeGarage() {
+  try {
+    return (window.SYNC && typeof SYNC.optionActive === 'function')
+      ? SYNC.optionActive('garage')
+      : !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage;
+  } catch (e) { return false; }
+}
+function _typesOperation() {
+  try {
+    const l = JSON.parse(localStorage.getItem('entreprisedata') || '{}').typesOperation;
+    if (Array.isArray(l)) return l.filter(v => String(v || '').trim());
+  } catch (e) {}
+  return TYPES_OPERATION_DEFAUT.slice();
+}
+/* Options de la liste : types de l'entreprise + valeur actuelle si elle n'y est plus
+   (type renommé ou retiré depuis : on la garde sélectionnable, sans la perdre). */
+function _optionsOperationHTML(actuelle) {
+  const liste = _typesOperation();
+  if (actuelle && !liste.includes(actuelle)) liste.push(actuelle);
+  return '<option value="">— Aucun type —</option>' +
+    liste.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+}
+let _operPopK = null;
+function ouvrirOperation(k) {
+  const btn = document.getElementById(k + 'oper-btn');
+  if (!btn || !heures[k]) return;
+  const nom = (heures[k].chantier || '').trim();
+  if (!nom || nom.toUpperCase() === TNA) return;
+  let pop = document.getElementById('oper-pop');
+  if (!pop) {
+    pop = document.createElement('div');
+    pop.id = 'oper-pop';
+    pop.className = 'no-print';
+    pop.innerHTML =
+      '<div class="excl-pop-titre">Type d\'opération</div>' +
+      '<select id="oper-pop-type" onkeydown="if(event.key===\'Enter\')validerOperPop();if(event.key===\'Escape\')fermerOperPop();"></select>' +
+      '<div class="excl-pop-actions">' +
+        '<button type="button" class="excl-pop-ok" onclick="validerOperPop()">Valider</button>' +
+        '<button type="button" class="excl-pop-cancel" onclick="fermerOperPop()">Annuler</button>' +
+      '</div>';
+    document.body.appendChild(pop);
+  }
+  _operPopK = k;
+  const actuelle = heures[k].operation || '';
+  const sel = document.getElementById('oper-pop-type');
+  sel.innerHTML = _optionsOperationHTML(actuelle);
+  sel.value = actuelle;
+  pop.style.display = 'block';
+  const r  = btn.getBoundingClientRect();
+  const pw = pop.offsetWidth  || 190;
+  const ph = pop.offsetHeight || 100;
+  let left = r.right + 6;
+  if (left + pw > window.innerWidth - 8) left = r.left - pw - 6;
+  if (left < 8) left = 8;
+  let top = r.top;
+  if (top + ph > window.innerHeight - 8) top = window.innerHeight - ph - 8;
+  if (top < 8) top = 8;
+  pop.style.left = left + 'px';
+  pop.style.top  = top  + 'px';
+  setTimeout(() => { sel.focus(); }, 20);
+}
+function validerOperPop() {
+  if (_operPopK == null) return;
+  const sel = document.getElementById('oper-pop-type');
+  appliquerOperation(_operPopK, sel ? sel.value : '');
+  fermerOperPop();
+}
+function fermerOperPop() {
+  const pop = document.getElementById('oper-pop');
+  if (pop) pop.style.display = 'none';
+  _operPopK = null;
+}
+document.addEventListener('mousedown', (e) => {
+  const pop = document.getElementById('oper-pop');
+  if (!pop || pop.style.display === 'none') return;
+  if (pop.contains(e.target)) return;
+  if (e.target.classList && e.target.classList.contains('btn-oper-ch')) return;
+  fermerOperPop();
+});
+function appliquerOperation(k, type) {
+  if (!heures[k]) return;
+  const nom = (heures[k].chantier || '').trim();
+  if (!nom || nom.toUpperCase() === TNA) return;
+  const v = String(type || '').trim();
+  if (v) heures[k].operation = v; else delete heures[k].operation;
+  localStorage.setItem('heuresdata', JSON.stringify(heures));
+  majOperationVisuel(k);
+  if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
+}
+function majOperationVisuel(k) {
+  const e = heures[k] || {};
+  const op = e.operation || '';
+  const btn = document.getElementById(k + 'oper-btn');
+  if (btn) {
+    btn.classList.toggle('actif', !!op);
+    btn.title = op ? 'Type d\'opération : ' + op + ' — cliquer pour modifier' : 'Type d\'opération';
+  }
+  const lbl = document.getElementById(k + 'oper-lbl');
+  if (lbl) {
+    lbl.textContent = op ? '🔧 ' + op : '';
+    lbl.style.display = op ? '' : 'none';
+  }
 }
 
 /* ── Heure de RDV par chantier (préparation alerte mobile du salarié) ── */
@@ -2294,6 +2427,12 @@ function rafraichirLigne(salarieId, dateStr) {
       bex.classList.toggle('actif', !!e.exclu);
       bex.title = e.exclu ? 'Temps EXCLU du calcul (' + (motifExcluAffiche(e.motifExclu) || 'SAV') + ') — cliquer pour modifier' : 'Exclure ce temps du calcul';
     }
+    const bop = document.getElementById(k + 'oper-btn');
+    if (bop) {
+      const nomOk = (e.chantier || '').trim() !== '' && (e.chantier || '').toUpperCase() !== TNA;
+      bop.classList.toggle('masque', !nomOk);          // apparaît dès qu'un chantier est nommé
+    }
+    majOperationVisuel(k);
   }
   majTotalLigne(salarieId, dateStr);
   majCouleursChantiers();
@@ -2564,6 +2703,14 @@ function ouvrirNoteChantier(k, modeCreation) {
     if (autre) { autre.style.display = 'none'; autre.value = ''; }
     const blocMotif = document.getElementById('note-modal-exclu-bloc');
     if (blocMotif) blocMotif.style.display = 'none';
+    // Client garagiste : le type d'opération remplace la case « Exclure ce temps du calcul »
+    const garage = _modeGarage();
+    const exLbl = document.getElementById('note-modal-exclu-lbl');
+    if (exLbl) exLbl.style.display = garage ? 'none' : 'flex';
+    const opBloc = document.getElementById('note-modal-oper-bloc');
+    if (opBloc) opBloc.style.display = garage ? 'block' : 'none';
+    const opSel = document.getElementById('note-modal-oper');
+    if (opSel) { opSel.innerHTML = garage ? _optionsOperationHTML('') : ''; opSel.value = ''; }
   }
   const chk = document.getElementById('note-modal-jour');
   // Pré-coche « pour cette journée » si une note du jour existe déjà sur ce pavé (notamment
@@ -2720,6 +2867,11 @@ function _appliquerChampsCreation(k, nom) {
   }
   const rdvInp = document.getElementById('note-modal-rdv');
   saveRdv(k, rdvInp ? rdvInp.value : '');
+  if (_modeGarage()) {
+    const opSel = document.getElementById('note-modal-oper');
+    if (opSel && opSel.value) appliquerOperation(k, opSel.value);
+    return;   // pas d'exclusion pour un client garagiste
+  }
   const chkExclu = document.getElementById('note-modal-exclu');
   if (chkExclu && chkExclu.checked) {
     const selMotif = document.getElementById('note-modal-exclu-motif');
@@ -3498,7 +3650,11 @@ document.addEventListener('DOMContentLoaded', () => {
       <select id="note-modal-heures" class="h" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Horaire de RDV (optionnel)</label>
       <input type="time" id="note-modal-rdv" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
-      <label style="display:flex;align-items:center;gap:7px;font-size:0.82rem;color:#374151;margin-bottom:6px;cursor:pointer;user-select:none;">
+      <div id="note-modal-oper-bloc" style="display:none;">
+        <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">🔧 Type d'opération</label>
+        <select id="note-modal-oper" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:4px;"></select>
+      </div>
+      <label id="note-modal-exclu-lbl" style="display:flex;align-items:center;gap:7px;font-size:0.82rem;color:#374151;margin-bottom:6px;cursor:pointer;user-select:none;">
         <input type="checkbox" id="note-modal-exclu" onchange="toggleNoteModalExclu()" style="width:16px;height:16px;"> Exclure ce temps du calcul
       </label>
       <div id="note-modal-exclu-bloc" style="display:none;">

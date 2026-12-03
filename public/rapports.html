@@ -219,6 +219,7 @@
   .sc-table td.sc-ecart { font-weight:700; border-radius:0; }
   .sc-table tfoot td { font-weight:800; background:#e0e7ff; color:#3730a3; border-top:2px solid #4f46e5; }
   .sc-table tfoot tr.sc-tot-exclu td { font-weight:500; font-size:0.76rem; font-style:italic; background:#f8fafc; color:#64748b; border-top:1px dashed #cbd5e1; }
+  .badge-op { font-size:0.68rem; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fcd34d; border-radius:999px; padding:0 7px; white-space:nowrap; }
   .sc-badge-exclu { font-size:0.68rem; font-weight:700; color:#dc2626; background:#fee2e2; border-radius:999px; padding:1px 7px; font-style:normal; }
   .sc-legende { display:flex; flex-wrap:wrap; gap:1rem; justify-content:center; font-size:0.74rem; padding:0.6rem 0 0.2rem; }
   .sc-legende i { display:inline-block; width:12px; height:12px; border:1px solid; border-radius:3px; vertical-align:-2px; margin-right:4px; }
@@ -278,6 +279,10 @@
     <div class="filtre-item">
       <label>Chantier(s)</label>
       <div class="filtre-btn" id="btn-chantier" onclick="ouvrirFiltre('chantier',event)">Tous ▼</div>
+    </div>
+    <div class="filtre-item" id="filtre-item-operation" style="display:none;">
+      <label>Type(s) d'opération</label>
+      <div class="filtre-btn" id="btn-operation" onclick="ouvrirFiltre('operation',event)">Tous ▼</div>
     </div>
     <div class="filtre-item">
       <label>Affichage</label>
@@ -501,7 +506,37 @@ function escapeHtmlRapport(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 }
 
-const filtresActifs = { salarie: null, chantier: null, motif: null };
+const filtresActifs = { salarie: null, chantier: null, motif: null, operation: null };
+
+/* ── Types d'opération (option administrateur « Client garagiste ») ──
+   Le planning prévu classe chaque créneau par type d'opération (heures[k].operation).
+   Ici : badge sur chaque ligne, regroupement chantier × type dans « Situation par
+   chantier », filtre « Type(s) d'opération », colonne dans les exports.
+   Valeur '' = créneau sans type (libellé « (Sans type) » dans le filtre). */
+const SANS_TYPE_OP = '(Sans type)';
+function _modeGarageRapport() {
+  try {
+    return (window.SYNC && typeof SYNC.optionActive === 'function')
+      ? SYNC.optionActive('garage')
+      : !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage;
+  } catch (_) { return false; }
+}
+function _libOp(l) { return (l && l.operation) ? l.operation : SANS_TYPE_OP; }
+function _badgeOpHTML(op) {
+  return (op && _modeGarageRapport()) ? ' <span class="badge-op" title="Type d\'opération">🔧 ' + escapeHtmlRapport(op) + '</span>' : '';
+}
+function majVisibiliteFiltreOperation() {
+  const el = document.getElementById('filtre-item-operation');
+  const actif = _modeGarageRapport();
+  if (el) el.style.display = actif ? '' : 'none';
+  if (!actif && filtresActifs.operation) { filtresActifs.operation = null; if (typeof appliquerEtAfficher === 'function') appliquerEtAfficher(); }
+}
+window.addEventListener('DOMContentLoaded', majVisibiliteFiltreOperation);
+window.addEventListener('donnees-chargees', () => {
+  majVisibiliteFiltreOperation();
+  // Données fraîches du serveur : les types d'opération du planning sont relus
+  if (_modeGarageRapport() && typeof genererRapport === 'function') genererRapport();
+});
 let _vueChantier = false;
 
 const triEtat = {
@@ -631,7 +666,8 @@ function extrairePrev() {
     // Temps Non Affecté : traité comme un motif, au même titre que les exclusions (SAV, etc.)
     const estTNA = chantier.trim().toUpperCase() === 'TEMPS NON AFFECTE';
     const motif = estTNA ? 'Temps non affecté' : (data.exclu ? (data.motifExclu || 'SAV') : null);
-    lignes.push({ date: d, dateStr: d.toLocaleDateString('fr-FR'), salarie: nomSal, salarieId: m[1], chantier, heures: h, motif });
+    const operation = (!estTNA && data.operation) ? String(data.operation).trim() : '';
+    lignes.push({ date: d, dateStr: d.toLocaleDateString('fr-FR'), salarie: nomSal, salarieId: m[1], chantier, heures: h, motif, operation });
   }
   return lignes;
 }
@@ -654,6 +690,17 @@ async function extraireReal() {
       if (!mm) return;
       motifsExclus.set(`${mm[1]}|${mm[2]}-${mm[3]}-${mm[4]}|${e.chantier.trim().toUpperCase()}`, e.motifExclu || 'SAV');
     });
+    // Type d'opération (garagiste) du créneau planifié, repris sur la ligne réalisée
+    // correspondante (même salarié, même jour, même chantier — 1er créneau trouvé).
+    const operations = new Map(); // clé "salId|date|NOM" -> type d'opération
+    Object.keys(heures).forEach(k => {
+      const e = heures[k];
+      if (!e || !e.operation || !e.chantier) return;
+      const mm = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
+      if (!mm) return;
+      const cle = `${mm[1]}|${mm[2]}-${mm[3]}-${mm[4]}|${e.chantier.trim().toUpperCase()}`;
+      if (!operations.has(cle)) operations.set(cle, String(e.operation).trim());
+    });
     const lignes = [];
     // Boucle sur chaque mois sélectionné, l'API ne renvoie qu'un mois à la fois
     for (const mois of _moisSelection) {
@@ -667,7 +714,9 @@ async function extraireReal() {
         (s.chantiers || []).forEach(c => {
           if (!c.dureeMin && !c.deplacement) return;
           const dt = new Date(s.date + 'T00:00:00');
-          const motif = motifsExclus.get(`${String(s.salarieId)}|${s.date}|${String(c.nom || '').trim().toUpperCase()}`) || null;
+          const cleCr = `${String(s.salarieId)}|${s.date}|${String(c.nom || '').trim().toUpperCase()}`;
+          const motif = motifsExclus.get(cleCr) || null;
+          const operation = operations.get(cleCr) || '';
           lignes.push({
             date:      dt,
             dateStr:   dt.toLocaleDateString('fr-FR'),
@@ -678,7 +727,8 @@ async function extraireReal() {
             deplMin:   c.deplacement || 0,
             note:      c.note || '',
             photos:    c.photos || [],
-            motif
+            motif,
+            operation
           });
         });
       });
@@ -801,12 +851,13 @@ function _passeFiltreChantier(l) {
 function filtrer(lignes) {
   return lignes.filter(l => {
     if (filtresActifs.salarie  && filtresActifs.salarie.size  && !filtresActifs.salarie.has(l.salarie))   return false;
+    if (filtresActifs.operation && filtresActifs.operation.size && !filtresActifs.operation.has(_libOp(l))) return false;
     return _passeFiltreChantier(l);
   });
 }
 
 function majBoutons() {
-  ['salarie','chantier'].forEach(col => {
+  ['salarie','chantier','operation'].forEach(col => {
     const btn = document.getElementById('btn-' + col);
     if (!btn) return;
     const n = (filtresActifs[col] ? filtresActifs[col].size : 0)
@@ -884,7 +935,7 @@ function afficherDetail(type, lignes) {
     return `<tr${l.motif ? ' style="background:#fef2f2;"' : ''}>
       <td>${l.dateStr}</td>
       <td>${l.salarie}</td>
-      <td>${l.chantier}${l.motif ? ' <span style="font-size:0.68rem;font-weight:700;color:#dc2626;background:#fee2e2;border-radius:999px;padding:1px 7px;">' + escapeHtmlRapport(l.motif) + '</span>' : ''}</td>
+      <td>${l.chantier}${l.motif ? ' <span style="font-size:0.68rem;font-weight:700;color:#dc2626;background:#fee2e2;border-radius:999px;padding:1px 7px;">' + escapeHtmlRapport(l.motif) + '</span>' : ''}${_badgeOpHTML(l.operation)}</td>
       <td style="text-align:right;font-weight:600;">${l.heures.toFixed(2)} h</td>
     </tr>`;
   }).join('');
@@ -928,9 +979,27 @@ function afficherRegroupeChantier(type, lignes) {
   const noms  = Object.keys(parChantier).sort((a, b) => parChantier[b] - parChantier[a]);
   const grand = noms.reduce((s, n) => s + parChantier[n], 0);
 
-  tbody.innerHTML = noms.map(n =>
-    `<tr><td>${n}</td><td style="text-align:right;font-weight:600;">${parChantier[n].toFixed(2)} h</td></tr>`
-  ).join('');
+  if (_modeGarageRapport()) {
+    // Client garagiste : une ligne par chantier, détaillée par type d'opération dessous
+    const parOp = {};   // chantier -> { type -> heures }
+    (lignes || []).forEach(l => {
+      const nom = (l.chantier || '').trim() || '(sans chantier)';
+      const op = l.operation || '';
+      if (!parOp[nom]) parOp[nom] = {};
+      parOp[nom][op] = (parOp[nom][op] || 0) + (parseFloat(l.heures) || 0);
+    });
+    tbody.innerHTML = noms.map(n => {
+      const ops = Object.keys(parOp[n] || {}).sort((a, b) => (a ? a : '\uffff').localeCompare(b ? b : '\uffff', 'fr'));
+      const detail = (ops.length === 1 && !ops[0]) ? '' : ops.map(op =>
+        `<tr><td style="padding-left:22px;color:#64748b;font-size:0.82rem;">${op ? _badgeOpHTML(op) : '<span style="color:#94a3b8;">' + SANS_TYPE_OP + '</span>'}</td>
+          <td style="text-align:right;color:#64748b;font-size:0.82rem;">${parOp[n][op].toFixed(2)} h</td></tr>`).join('');
+      return `<tr><td>${n}</td><td style="text-align:right;font-weight:600;">${parChantier[n].toFixed(2)} h</td></tr>` + detail;
+    }).join('');
+  } else {
+    tbody.innerHTML = noms.map(n =>
+      `<tr><td>${n}</td><td style="text-align:right;font-weight:600;">${parChantier[n].toFixed(2)} h</td></tr>`
+    ).join('');
+  }
   total.textContent = grand.toFixed(2) + ' h';
   badge.textContent = noms.length + ' chantier' + (noms.length > 1 ? 's' : '');
   vide.style.display = noms.length ? 'none' : '';
@@ -1180,6 +1249,26 @@ function ouvrirFiltre(col, event) {
         filtresActifs.chUniquement = !mo.size && ch.size > 1 && ch.size === chantiers.length;
         if (tout) { btn.textContent = 'Tous ▼'; btn.classList.remove('fexc-active'); }
         else { btn.textContent = FiltreExcel.libelle(sel, items.length, items) + ' ▼'; btn.classList.add('fexc-active'); }
+        appliquerEtAfficher();
+      }
+    });
+    return;
+  }
+
+  if (col === 'operation') {
+    // Valeurs croisées avec les filtres Salarié et Chantier en cours ; « (Sans type) » en dernier
+    const lo = toutesLignes.filter(l => (!(filtresActifs.salarie && filtresActifs.salarie.size) || filtresActifs.salarie.has(l.salarie)) && _passeFiltreChantier(l));
+    const types = tri(lo.filter(l => l.operation).map(l => l.operation));
+    const avecSans = lo.some(l => !l.operation);
+    const its = types.map(v => ({ value: v, label: '🔧 ' + v })).concat(avecSans ? [{ value: SANS_TYPE_OP, label: SANS_TYPE_OP }] : []);
+    FiltreExcel.ouvrir({
+      button: btn, items: its,
+      selected: filtresActifs.operation ? new Set(filtresActifs.operation) : new Set(),
+      onApply: (sel) => {
+        const toutes = [...new Set([...lignesPrev, ...lignesReal].map(_libOp))];
+        filtresActifs.operation = (sel.size && !toutes.every(v => sel.has(v))) ? sel : null;
+        if (!filtresActifs.operation) { btn.textContent = 'Tous ▼'; btn.classList.remove('fexc-active'); }
+        else { btn.textContent = FiltreExcel.libelle(filtresActifs.operation, its.length, its) + ' ▼'; btn.classList.add('fexc-active'); }
         appliquerEtAfficher();
       }
     });
@@ -1669,17 +1758,24 @@ function exporterExcel() {
   XLSX.utils.book_append_sheet(wb, wsSynth, 'Synthèse');
 
   // Feuille 2 : Détail prévu
-  const detailPrevRows = [['Date', 'Salarié', 'Chantier', 'Heures']];
-  prev.forEach(l => detailPrevRows.push([l.date, l.salarie, l.chantier, Number(l.heures.toFixed(2))]));
+  // Client garagiste : colonne « Type d'opération » en plus dans les détails
+  const garage = _modeGarageRapport();
+  const enteteDet = garage ? ['Date', 'Salarié', 'Chantier', "Type d'opération", 'Heures'] : ['Date', 'Salarié', 'Chantier', 'Heures'];
+  const ligneDet  = l => garage
+    ? [l.date, l.salarie, l.chantier, l.operation || '', Number(l.heures.toFixed(2))]
+    : [l.date, l.salarie, l.chantier, Number(l.heures.toFixed(2))];
+  const colsDet = garage ? [{wch:12},{wch:22},{wch:28},{wch:18},{wch:10}] : [{wch:12},{wch:22},{wch:28},{wch:10}];
+  const detailPrevRows = [enteteDet];
+  prev.forEach(l => detailPrevRows.push(ligneDet(l)));
   const wsP = XLSX.utils.aoa_to_sheet(detailPrevRows);
-  wsP['!cols'] = [{wch:12},{wch:22},{wch:28},{wch:10}];
+  wsP['!cols'] = colsDet;
   XLSX.utils.book_append_sheet(wb, wsP, 'Détail Heures Planifiées');
 
   // Feuille 3 : Détail réalisé
-  const detailRealRows = [['Date', 'Salarié', 'Chantier', 'Heures']];
-  real.forEach(l => detailRealRows.push([l.date, l.salarie, l.chantier, Number(l.heures.toFixed(2))]));
+  const detailRealRows = [enteteDet];
+  real.forEach(l => detailRealRows.push(ligneDet(l)));
   const wsR = XLSX.utils.aoa_to_sheet(detailRealRows);
-  wsR['!cols'] = [{wch:12},{wch:22},{wch:28},{wch:10}];
+  wsR['!cols'] = colsDet;
   XLSX.utils.book_append_sheet(wb, wsR, 'Détail Heures Réalisées');
 
   const nomFichier = `Rapport_${libelle.replace(/[^a-zA-Z0-9_\-]/g,'_')}.xlsx`;
@@ -1741,14 +1837,21 @@ function exporterPDF() {
   });
   const yEnd2 = doc.lastAutoTable.finalY;
 
+  // Client garagiste : colonne « Type d'opération » en plus dans les détails
+  const garagePdf = _modeGarageRapport();
+  const enteteDetPdf = garagePdf ? [['Date', 'Salarié', 'Chantier', "Type d'opération", 'Heures']] : [['Date', 'Salarié', 'Chantier', 'Heures']];
+  const ligneDetPdf  = l => garagePdf
+    ? [formaterDateFR(l.date), l.salarie, l.chantier, l.operation || '', l.heures.toFixed(2)]
+    : [formaterDateFR(l.date), l.salarie, l.chantier, l.heures.toFixed(2)];
+
   // Détail prévu (nouvelle page si peu de place)
   doc.addPage();
   doc.setFont('helvetica','bold'); doc.setFontSize(13);
   doc.text("Détail Heures Planifiées", 14, 16);
   doc.autoTable({
     startY: 22,
-    head: [['Date', 'Salarié', 'Chantier', 'Heures']],
-    body: prev.map(l => [formaterDateFR(l.date), l.salarie, l.chantier, l.heures.toFixed(2)]),
+    head: enteteDetPdf,
+    body: prev.map(ligneDetPdf),
     headStyles: { fillColor: [29, 78, 216] },
     styles: { fontSize: 9 }
   });
@@ -1758,8 +1861,8 @@ function exporterPDF() {
   doc.text("Détail Heures Réalisées", 14, 16);
   doc.autoTable({
     startY: 22,
-    head: [['Date', 'Salarié', 'Chantier', 'Heures']],
-    body: real.map(l => [formaterDateFR(l.date), l.salarie, l.chantier, l.heures.toFixed(2)]),
+    head: enteteDetPdf,
+    body: real.map(ligneDetPdf),
     headStyles: { fillColor: [21, 128, 61] },
     styles: { fontSize: 9 }
   });

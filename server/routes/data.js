@@ -164,7 +164,7 @@ router.get("/", verifyToken, async (req, res) => {
       options: (() => {
         const o = licence ? licence.get("options") : null;
         const brut = o && typeof o === "object" ? (o.toObject ? o.toObject() : o) : {};
-        return { repasPause: !!brut.repasPause, reservio: !!brut.reservio };
+        return { repasPause: !!brut.repasPause, reservio: !!brut.reservio, garage: !!brut.garage };
       })()
     });
   } catch (err) {

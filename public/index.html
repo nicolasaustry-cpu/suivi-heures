@@ -304,6 +304,30 @@
   </div>
 </section>
 
+<!-- Types d'opération (clients garagistes) : liste proposée au planning prévu à la place du
+     bouton « Exclure du temps de travail », puis reprise dans les rapports (affichage + filtre).
+     Rubrique visible seulement si l'option « Client garagiste » est cochée pour ce client
+     dans l'administration (licence.options.garage, lue via SYNC.optionActive).
+     Stockage : entreprisedata.typesOperation = ['Entretien', 'Vidange', …]. -->
+<section class="ent-tuile" id="section-operations" style="display:none;background:#fffbeb;border-left-color:#f59e0b;">
+  <h2 style="color:#b45309;">Types d'opération</h2>
+  <p style="font-size:0.85rem;color:#475569;margin:0 0 0.8rem;">
+    Liste proposée sur chaque intervention du <strong>planning prévu</strong> (bouton 🔧), puis retrouvée dans les <strong>rapports</strong>
+    pour voir et sélectionner les heures par type d'opération.
+  </p>
+  <details class="volet" data-volet="operations"><summary>🔧 Liste des types d'opération <span class="volet-resume" id="resume-operations"></span></summary><div class="volet-corps">
+    <div id="operations-liste" style="display:flex;flex-direction:column;gap:6px;margin-bottom:0.7rem;"></div>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+      <button type="button" class="btn" onclick="ajouterTypeOperation()">➕ Ajouter un type</button>
+      <button type="button" id="btn-valider-operations" class="btn btn-success" onclick="validerTypesOperation()">💾 Enregistrer</button>
+      <span id="operations-msg" style="font-size:0.85rem;color:#16a34a;"></span>
+    </div>
+    <p style="font-size:0.78rem;color:#64748b;margin:0.6rem 0 0;">
+      Renommer ou supprimer un type ne modifie pas les interventions déjà classées : elles gardent leur libellé d'origine.
+    </p>
+  </div></details>
+</section>
+
 <!-- Henrri (logiciel de facturation, version pilotage) : liaison par API OU par import des devis validés -->
 <section class="ent-tuile" style="background:#f0f9ff;border-left-color:#0284c7;">
   <h2 style="color:#0369a1;">Henrri — logiciel de facturation</h2>
@@ -975,6 +999,82 @@ function majVisibiliteReservio() {
 }
 window.addEventListener('DOMContentLoaded', majVisibiliteReservio);
 window.addEventListener('donnees-chargees', majVisibiliteReservio);
+
+/* ── Types d'opération (option administrateur « Client garagiste ») ──
+   Liste par défaut proposée tant que le client n'a rien enregistré
+   (même liste que TYPES_OPERATION_DEFAUT dans planning.html). */
+const TYPES_OPERATION_DEFAUT = ['Entretien', 'Vidange', 'Amortisseurs', 'Freinage', 'Pneumatiques',
+  'Distribution', 'Embrayage', 'Climatisation', 'Diagnostic', 'Carrosserie'];
+function _optionGarageActive() {
+  try {
+    return (window.SYNC && typeof SYNC.optionActive === 'function')
+      ? SYNC.optionActive('garage')
+      : !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage;
+  } catch (_) { return false; }
+}
+function majVisibiliteOperations() {
+  const sec = document.getElementById('section-operations');
+  if (!sec) return;
+  const actif = _optionGarageActive();
+  sec.style.display = actif ? '' : 'none';
+  if (actif) chargerTypesOperation();
+}
+function _typesOperationEnregistres() {
+  const ent = _entLire();
+  return Array.isArray(ent.typesOperation) ? ent.typesOperation : null;
+}
+function _escAttrOp(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+function _ligneTypeOperationHTML(v) {
+  return `<div class="op-ligne" style="display:flex;gap:6px;align-items:center;">
+    <input type="text" class="op-nom" maxlength="40" value="${_escAttrOp(v)}" placeholder="Ex. Vidange"
+      style="flex:1 1 auto;min-width:0;padding:6px 9px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;">
+    <button type="button" class="btn" title="Retirer ce type" onclick="this.closest('.op-ligne').remove()" style="flex:0 0 auto;padding:4px 10px;">✕</button>
+  </div>`;
+}
+function chargerTypesOperation() {
+  const zone = document.getElementById('operations-liste');
+  if (!zone) return;
+  if (zone.contains(document.activeElement)) return;   // ne pas effacer une saisie en cours
+  const liste = _typesOperationEnregistres() || TYPES_OPERATION_DEFAUT;
+  zone.innerHTML = liste.map(_ligneTypeOperationHTML).join('');
+  const res = document.getElementById('resume-operations');
+  if (res) res.textContent = _typesOperationEnregistres()
+    ? '— ' + liste.length + ' type' + (liste.length > 1 ? 's' : '')
+    : '— liste proposée, à valider';
+}
+function ajouterTypeOperation() {
+  const zone = document.getElementById('operations-liste');
+  if (!zone) return;
+  zone.insertAdjacentHTML('beforeend', _ligneTypeOperationHTML(''));
+  const inp = zone.querySelector('.op-ligne:last-child .op-nom');
+  if (inp) inp.focus();
+}
+async function validerTypesOperation() {
+  const vus = new Set();
+  const liste = [];
+  document.querySelectorAll('#operations-liste .op-nom').forEach(i => {
+    const v = (i.value || '').trim().replace(/\s+/g, ' ');
+    if (!v || vus.has(v.toLowerCase())) return;   // vides et doublons ignorés
+    vus.add(v.toLowerCase());
+    liste.push(v);
+  });
+  const ent = _entLire();
+  ent.typesOperation = liste;
+  localStorage.setItem('entreprisedata', JSON.stringify(ent));
+  const btn = document.getElementById('btn-valider-operations');
+  const msg = document.getElementById('operations-msg');
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  if (window.SYNC && typeof SYNC.sauvegarderTout === 'function') {
+    try { await SYNC.sauvegarderTout(); } catch (_) {}
+  }
+  if (btn) { btn.disabled = false; btn.textContent = '💾 Enregistrer'; }
+  chargerTypesOperation();
+  if (msg) { msg.textContent = '✔ Enregistré'; setTimeout(() => { msg.textContent = ''; }, 2500); }
+}
+window.addEventListener('DOMContentLoaded', majVisibiliteOperations);
+window.addEventListener('donnees-chargees', majVisibiliteOperations);
 </script>
 
 <script>
