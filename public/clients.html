@@ -214,7 +214,9 @@
       background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b;
       padding: 0.7rem 1rem; border-radius: 6px; margin: 1rem 0; font-size: 0.88rem;
     }
-  </style>
+    .cl-immat { letter-spacing:.5px; font-size:0.98rem; }
+  .cl-op { font-size:0.74rem; font-weight:700; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:999px; padding:0 7px; white-space:nowrap; }
+</style>
 </head>
 <body>
 
@@ -275,7 +277,7 @@
 
   <div class="clients-scroll">
     <table class="clients-table" id="table-clients">
-      <thead>
+      <thead id="thead-clients">
         <tr>
           <th class="col-sel"><input type="checkbox" id="sel-tous" onclick="selectionnerTousVisibles(this.checked)" title="Sélectionner toutes les lignes affichées (selon la recherche et le filtre)"></th>
           <th>Nom</th>
@@ -654,11 +656,63 @@ function construireBase() {
   _majBandeauDoublons();
 }
 
+/* ── Client garagiste (option administrateur « garage ») ──
+   Le « nom » d'un client issu du planning est l'immatriculation du véhicule. On affiche
+   à côté ce qui a été saisi dans la fenêtre du véhicule au planning (heuresdata) :
+   client (nom prénom), marque/modèle, kilométrage, VIN, et la dernière opération
+   (type + date ; la plus récente passée, à défaut la prochaine prévue). */
+function _modeGarageClients() {
+  try {
+    return (window.SYNC && typeof SYNC.optionActive === 'function') ? SYNC.optionActive('garage')
+      : !!(_lire('syncOptions', {}) || {}).garage;
+  } catch (_) { return false; }
+}
+function _infosVehicules() {
+  const h = _lire('heuresdata', {}) || {};
+  const auj = new Date().toISOString().slice(0, 10);
+  const res = {};   // IMMAT -> { client, marque, km, vin, dClient…, derniereDate, derniereOp, prochaineDate, prochaineOp }
+  Object.keys(h).forEach(k => {
+    const e = h[k];
+    const m = k.match(/(\d{4})_(\d{2})_(\d{2})ch\d+$/);
+    if (!m || !e || typeof e.chantier !== 'string') return;
+    const n = e.chantier.trim().toUpperCase();
+    if (!n) return;
+    const d = `${m[1]}-${m[2]}-${m[3]}`;
+    const r = res[n] || (res[n] = {});
+    [['clientNom', 'client'], ['vehMarque', 'marque'], ['vehKm', 'km'], ['vehVin', 'vin']].forEach(([src, dst]) => {
+      if (e[src] && (!r['d_' + dst] || d >= r['d_' + dst])) { r[dst] = e[src]; r['d_' + dst] = d; }
+    });
+    if (d <= auj) { if (!r.derniereDate || d > r.derniereDate || (d === r.derniereDate && e.operation)) { r.derniereDate = d; r.derniereOp = e.operation || r.derniereOp || ''; } }
+    else if (!r.prochaineDate || d < r.prochaineDate) { r.prochaineDate = d; r.prochaineOp = e.operation || ''; }
+  });
+  return res;
+}
+/* Infos véhicule d'une ligne client : premier véhicule (chantier) connu du groupe */
+function _vehDe(c, infos) {
+  for (const ch of (c.chantiers || [])) { const v = infos[String(ch).trim().toUpperCase()]; if (v) return v; }
+  return infos[String(c.nom || '').trim().toUpperCase()] || null;
+}
+let _infosVeh = {};
+function _majEnteteClients(garage) {
+  const tr = document.querySelector('#thead-clients tr');
+  if (!tr || tr.dataset.garage === String(garage)) return;
+  tr.dataset.garage = String(garage);
+  const rech = document.getElementById('recherche-client');
+  if (rech) rech.placeholder = garage ? '🔍 Immatriculation, client, véhicule…' : '🔍 Rechercher un client…';
+  const sel = tr.querySelector('.col-sel').outerHTML;
+  tr.innerHTML = sel + (garage
+    ? '<th>Immatriculation</th><th>Client</th><th>Véhicule</th><th>Adresse</th><th>Téléphone</th><th>Email</th><th>Dernière opération</th><th></th>'
+    : '<th>Nom</th><th>Adresse</th><th>Ville</th><th>Téléphone</th><th>Email</th><th>Dernière intervention</th><th></th>');
+}
+
 /* ── Affichage ── */
 function rendreClients(liste) {
   const tbody = document.getElementById('tbody-clients');
+  const garage = _modeGarageClients();
+  _majEnteteClients(garage);
+  if (garage) _infosVeh = _infosVehicules();
   if (!liste.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="clients-vide">' + (_clients.length
+    tbody.innerHTML = '<tr><td colspan="' + (garage ? 9 : 8) + '" class="clients-vide">' + (_clients.length
       ? 'Aucun client ne correspond à la recherche.'
       : 'Aucun client pour l’instant. Ils apparaîtront ici dès qu’un chantier sera saisi dans le planning ou le prévisionnel' + (_henrriActif ? ', ou après « Actualiser depuis Henrri ».' : '.')) + '</td></tr>';
     return;
@@ -686,6 +740,25 @@ function rendreClients(liste) {
     const actionFin = c.masque
       ? `<button type="button" class="btn-reafficher" onclick="reafficherClients([${_jsArg(c.k)}])" title="Remettre ce client dans la liste">↺ Réafficher</button>`
       : `<button type="button" class="btn-suppr-cl" onclick="supprimerClients([${_jsArg(c.k)}])" title="Supprimer ce client de la liste">🗑</button>`;
+    const actions = `<td style="white-space:nowrap;">${c.masque ? '' : `<button type="button" class="btn-planifier" onclick="ouvrirPlanifier(${i})" title="Programmer une intervention chez ce client">📅 Planifier</button>${completer}${equip}`}${actionFin}</td>`;
+    if (garage) {
+      const v = _vehDe(c, _infosVeh) || {};
+      const veh = [v.marque, v.km ? Number(v.km).toLocaleString('fr-FR') + ' km' : '', v.vin ? 'VIN ' + v.vin : ''].filter(Boolean);
+      const op = v.derniereDate
+        ? `${v.derniereOp ? '<span class="cl-op">🔧 ' + _clEsc(v.derniereOp) + '</span><br>' : ''}${_isoFr(v.derniereDate)}`
+        : (v.prochaineDate ? `${v.prochaineOp ? '<span class="cl-op">🔧 ' + _clEsc(v.prochaineOp) + '</span><br>' : ''}<span style="color:#2563eb;">prévue le ${_isoFr(v.prochaineDate)}</span>` : _isoFr(_derniereClient(c)));
+      return `<tr class="${coche ? 'cl-selection' : ''}${c.masque ? ' cl-masque' : ''}">
+      <td class="col-sel"><input type="checkbox" ${coche ? 'checked' : ''} onclick="basculerSelection(${_jsArg(c.k)}, this.checked)"></td>
+      <td><b class="cl-immat">${_clEsc(c.nom)}</b>${msq}${dbl}${inc}</td>
+      <td>${v.client ? '<b>' + _clEsc(v.client) + '</b>' : '<span style="color:#94a3b8;">—</span>'}</td>
+      <td style="font-size:0.85rem;">${veh.length ? veh.map((x, j) => j ? '<span style="color:#64748b;">' + _clEsc(x) + '</span>' : _clEsc(x)).join('<br>') : '<span style="color:#94a3b8;">—</span>'}</td>
+      <td>${_clEsc(c.adresse).replace(/\n/g, '<br>')}${c.ville ? (c.adresse ? '<br>' : '') + _clEsc(c.ville) : ''}</td>
+      <td>${_clEsc(c.telephone)}</td>
+      <td>${_clEsc(c.email)}</td>
+      <td style="font-size:0.85rem;">${op}</td>
+      ${actions}
+    </tr>`;
+    }
     return `<tr class="${coche ? 'cl-selection' : ''}${c.masque ? ' cl-masque' : ''}">
       <td class="col-sel"><input type="checkbox" ${coche ? 'checked' : ''} onclick="basculerSelection(${_jsArg(c.k)}, this.checked)"></td>
       <td><b>${_clEsc(c.nom)}</b>${badge}${msq}${dbl}${inc}${sous}</td>
@@ -694,12 +767,13 @@ function rendreClients(liste) {
       <td>${_clEsc(c.telephone)}</td>
       <td>${_clEsc(c.email)}</td>
       <td>${_isoFr(_derniereClient(c))}</td>
-      <td style="white-space:nowrap;">${c.masque ? '' : `<button type="button" class="btn-planifier" onclick="ouvrirPlanifier(${i})" title="Programmer une intervention chez ce client">📅 Planifier</button>${completer}${equip}`}${actionFin}</td>
+      ${actions}
     </tr>`;
   }).join('');
 }
 
 function filtrerClients() {
+  if (_modeGarageClients()) _infosVeh = _infosVehicules();   // recherche sur client / véhicule
   const terme = _norm(document.getElementById('recherche-client').value || '');
   const f = (document.getElementById('filtre-source') || {}).value || '';
   _visibles = _clients.filter(c => {
@@ -711,8 +785,10 @@ function filtrerClients() {
     if (f === 'incomplet' && !c.incomplet) return false;
     if (f === 'doublon'   && !c.doublon) return false;
     if (!terme) return true;
+    const v = _modeGarageClients() ? (_vehDe(c, _infosVeh) || {}) : {};
     return _norm(c.nom).includes(terme) || _norm(c.ville).includes(terme) || _norm(c.email).includes(terme)
-        || c.chantiers.some(ch => _norm(ch).includes(terme));
+        || c.chantiers.some(ch => _norm(ch).includes(terme))
+        || _norm(v.client).includes(terme) || _norm(v.marque).includes(terme) || _norm(v.vin).includes(terme) || _norm(c.telephone).includes(terme);
   });
   rendreClients(_visibles);
   _majInfo();
