@@ -758,7 +758,7 @@ function genOptionsHeures(v) {
   return opt;
 }
 /* ── Durée prévue en saisie directe (pavés du planning et fenêtre « Nouveau chantier ») ──
-   Champ texte (input.h) avec suggestions 0 à 10 h (datalist #dl-heures), sans limite :
+   Champ texte (input.h), saisie du nombre au clavier, sans liste ni limite à 10 h :
    « 12 », « 12,5 », « 12h30 », « 12:30 » acceptés (jusqu'à 24 h). La valeur est
    normalisée (nombre décimal) AVANT les traitements habituels du changement. */
 function _lireDureeSaisie(t) {
@@ -797,14 +797,7 @@ document.addEventListener('keydown', e => {
   const t = e.target;
   if (e.key === 'Enter' && t && t.tagName === 'INPUT' && t.classList.contains('h') && t.id !== 'note-modal-heures') t.blur();
 }, true);
-(function () {   // suggestions communes 0 à 10 h
-  const dl = document.createElement('datalist');
-  dl.id = 'dl-heures';
-  let html = '';
-  for (let i = 0; i <= 10; i += 0.25) html += `<option value="${_valDuree(i)}">${_libDuree(i)}</option>`;
-  dl.innerHTML = html;
-  (document.body || document.documentElement).appendChild(dl);
-})();
+
 
 /* Récupère les noms de chantiers du prévisionnel pour le mois précédent,
    le mois en cours et les 3 mois suivants (gère le passage d'année dans
@@ -1257,7 +1250,7 @@ function pl2ChipHTML(sl){
       ${(!estTNA && _modeGarage()) ? `<button type="button" class="vider no-print" title="Supprimer ce pavé" onclick="pl2ViderPave(this,'${sl.k}')">✕</button>` : ''}
     </div>
     <div class="ligne2">
-      <input id="${sl.k}h" class="h" type="text" inputmode="decimal" list="dl-heures" autocomplete="off" value="${_valDuree(data.heures)}" title="${estTNA?'Temps non affecté (calculé automatiquement)':'Durée prévue (heures) — saisie libre, ex. 7,5 ou 12h30'}"${estTNA?' disabled tabindex="-1"':''} onchange="saveHeure('${sl.k}',document.getElementById('${sl.k}chantier').value.toUpperCase(),this.value);onLigneRecalc('${sl.k}');verifDepassementGarage('${sl.k}')"><span class="h-unite">h</span>
+      <input id="${sl.k}h" class="h" type="text" inputmode="decimal" autocomplete="off" value="${_valDuree(data.heures)}" title="${estTNA?'Temps non affecté (calculé automatiquement)':'Durée prévue (heures) — saisie libre, ex. 7,5 ou 12h30'}"${estTNA?' disabled tabindex="-1"':''} onchange="saveHeure('${sl.k}',document.getElementById('${sl.k}chantier').value.toUpperCase(),this.value);onLigneRecalc('${sl.k}');verifDepassementGarage('${sl.k}')"><span class="h-unite">h</span>
       <button type="button" id="${sl.k}note-btn" class="btn-note-ch no-print${(noteG||noteJour)?' has-note':''}" title="Note de chantier" onclick="ouvrirNoteChantier('${sl.k}')">🗒</button>
       ${data.rdv ? '' : `<button type="button" id="${sl.k}rdv-btn" class="btn-rdv-ch no-print" title="Définir une heure de RDV (alerte salarié)" onclick="ouvrirRdv('${sl.k}')">🕐</button>`}
       ${estTNA?'':(_modeGarage()
@@ -4684,7 +4677,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="note-modal-oper-info" style="display:none;margin:-6px 0 10px;font-size:0.78rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;padding:6px 8px;"></div>
       </div>
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Heures prévues</label>
-      <input id="note-modal-heures" class="h" type="text" inputmode="decimal" list="dl-heures" autocomplete="off" placeholder="ex. 7,5 ou 12h30" onchange="majAlerteReport()" oninput="if(isFinite(_lireDureeSaisie(this.value)))majAlerteReport()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
+      <input id="note-modal-heures" class="h" type="text" inputmode="decimal" autocomplete="off" placeholder="ex. 7,5 ou 12h30" onchange="majAlerteReport()" oninput="if(isFinite(_lireDureeSaisie(this.value)))majAlerteReport()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
       <!-- Dépassement du temps contractuel du jour (client garagiste) : report du surplus sur un autre créneau -->
       <div id="note-modal-report" style="display:none;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 10px;margin:-4px 0 10px;font-size:0.8rem;color:#9a3412;">
         <div id="note-modal-report-txt" style="margin-bottom:6px;"></div>
