@@ -2780,6 +2780,9 @@ function ouvrirNoteChantier(k, modeCreation) {
     if (chkRep) chkRep.checked = false;   // rien n'est reporté sans le demander
     const hRep = document.getElementById('note-modal-report-h');
     if (hRep) { hRep.innerHTML = ''; hRep.dataset.manuel = ''; hRep.dataset.total = ''; }
+    const sRep = document.getElementById('note-modal-report-sal');
+    const pK = _kParts(k);
+    if (sRep && pK) sRep.innerHTML = garage ? _optionsSalariesReport(pK.salId, pK.dateStr) : '';
     majAlerteReport();
   }
   _remplirVehiculeModal(k);
@@ -3099,7 +3102,7 @@ function imprimerOR(k, exemplaire) {
   }).filter(n => n.texte);
   // Exemplaire client : demandes du client seulement (pas les lignes d'entretien ni « Suite du … » automatiques)
   const notesClient = notesGen.filter(n => !n.entretien).map(n => n.texte)
-    .concat(paves.map(c => String(heures[c].note || '').trim()).filter(t => t && !/^Suite du \d/.test(t)));
+    .concat(paves.map(c => String(heures[c].note || '').trim()).filter(t => t && !/^(Suite du \d|Report de .* du \d)/.test(t)));
   const notesClientHTML = notesClient.length ? `<ul>${notesClient.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
   const notesGenHTML = notesGen.length ? `<ul>${notesGen.map(n => `<li>${n.date ? `<strong>${esc(n.date)} :</strong> ` : ''}${esc(n.texte)}</li>`).join('')}</ul>` : '';
   const vide = (n, cols) => Array.from({ length: n }, () => '<tr>' + '<td>&nbsp;</td>'.repeat(cols) + '</tr>').join('');
@@ -3400,19 +3403,26 @@ function sauverVehiculeOR() {
 
 /* Jour proposé pour un report : premier jour travaillé suivant où le salarié a assez de
    temps libre pour le surplus ; à défaut, le premier avec du temps libre ; sinon le lendemain travaillé */
-function _jourPourReport(k, surplus) {
+function _jourPourReport(k, surplus, salIdCible) {
   const p = _kParts(k);
   if (!p) return '';
+  const sal = salIdCible != null && salIdCible !== '' ? String(salIdCible) : String(p.salId);
+  const autre = sal !== String(p.salId);   // autre salarié : le jour même est possible
   const [a, m, j] = p.dateStr.split('-').map(Number);
   let premierLibre = '';
-  for (let n = 1; n <= 60; n++) {
+  for (let n = autre ? 0 : 1; n <= 60; n++) {
     const iso = _isoLocal(new Date(a, m - 1, j + n));
-    const dj = _dispoJour(p.salId, iso, null);
+    const dj = _dispoJour(sal, iso, autre ? null : null);
     if (!dj) continue;
     if (dj.libre + 0.001 >= surplus) return iso;
     if (!premierLibre && dj.libre > 0) premierLibre = iso;
   }
   return premierLibre || _prochainJourTravaille(k);
+}
+/* Salariés proposés pour recevoir un report (présents à la date du pavé, hors administratifs) */
+function _optionsSalariesReport(salSel, dateStr) {
+  return salaries.filter(x => x && !x.administratif && !(x.dateSortie && dateStr && x.dateSortie < dateStr))
+    .map(x => `<option value="${escapeHtml(x.id)}"${String(x.id) === String(salSel) ? ' selected' : ''}>${escapeHtml(((x.prenom || '') + ' ' + (x.nom || '')).trim())}</option>`).join('');
 }
 /* Dernier client connu pour ce véhicule (créneaux existants portant la même immatriculation) */
 function _clientConnuGarage(nom, kExclu) {
@@ -3466,8 +3476,10 @@ function _calculReport() {
   if (choisi > 0 && choisi < hTotal) { res.hReport = Math.round(choisi * 100) / 100; res.hJour = Math.round((hTotal - choisi) * 100) / 100; }
   const chk = document.getElementById('note-modal-report-chk');
   const dInp = document.getElementById('note-modal-report-date');
+  const sSel = document.getElementById('note-modal-report-sal');
+  res.sal = (sSel && sSel.value) ? sSel.value : String(p.salId);
   res.date = dInp ? dInp.value : '';
-  res.reporter = !!(chk && chk.checked && res.date && res.date !== p.dateStr);
+  res.reporter = !!(chk && chk.checked && res.date && (res.date !== p.dateStr || res.sal !== String(p.salId)));
   return res;
 }
 function majAlerteReport(ev) {
@@ -3478,7 +3490,7 @@ function majAlerteReport(ev) {
   let r = _calculReport();
   // Date proposée tant qu'elle n'a pas été choisie à la main : premier jour où le surplus tient
   if (r.depasse && dInp && dInp.dataset.auto === '1') {
-    const d = _jourPourReport(_noteCleCourante, r.hReport);
+    const d = _jourPourReport(_noteCleCourante, r.hReport, r.sal);
     if (d && d !== dInp.value) { dInp.value = d; r = _calculReport(); }
   }
   box.style.display = r.depasse ? 'block' : 'none';
@@ -3511,9 +3523,9 @@ function majAlerteReport(ev) {
     const chk = document.getElementById('note-modal-report-chk');
     if (!(chk && chk.checked)) info.textContent = 'Sans report, les ' + _libDuree(r.hTotal) + ' restent sur ce jour (dépassement du contrat). Cochez pour choisir le temps à reporter et le jour.';
     else if (!r.date) info.textContent = 'Choisissez la date du créneau de report.';
-    else if (r.date === p.dateStr) info.textContent = 'Choisissez une autre date que celle de ce créneau.';
+    else if (r.date === p.dateStr && r.sal === String(p.salId)) info.textContent = 'Choisissez une autre date que celle de ce créneau, ou un autre salarié.';
     else {
-      const dj = _dispoJour(p.salId, r.date, null);
+      const dj = _dispoJour(r.sal, r.date, null);
       info.textContent = dj ? ('Temps libre ce jour-là : ' + _libDuree(dj.libre) + (dj.libre + 0.001 < r.hReport ? ' — insuffisant, à ajuster au planning.' : '.'))
                             : 'Attention : pas de temps contractuel ce jour-là pour ce salarié.';
     }
@@ -3546,8 +3558,10 @@ function verifDepassementGarage(k) {
       <div id="rep-sub" style="font-size:0.84rem;color:#475569;margin-bottom:12px;"></div>
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Temps à reporter</label>
       <select id="rep-h" onchange="majRepModal()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>
+      <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Salarié</label>
+      <select id="rep-sal" onchange="majRepModal('sal')" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Jour du nouveau créneau</label>
-      <input type="date" id="rep-date" onchange="majRepModal()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:6px;">
+      <input type="date" id="rep-date" onchange="this.dataset.auto='';majRepModal()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:6px;">
       <div id="rep-info" style="font-size:0.8rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:7px;padding:7px 9px;margin-bottom:14px;"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
         <button type="button" onclick="fermerRepModal()" style="border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:7px;padding:8px 12px;font-weight:600;cursor:pointer;">Laisser le dépassement</button>
@@ -3568,16 +3582,23 @@ function verifDepassementGarage(k) {
   const uniq = [...new Set(opts.map(v => Math.round(v * 100) / 100))].sort((x, y) => x - y);
   document.getElementById('rep-h').innerHTML = uniq.map(v =>
     `<option value="${v}"${Math.abs(v - surplus) < 0.001 ? ' selected' : ''}>${_libDuree(v)}${Math.abs(v - h) < 0.001 ? ' (tout le pavé : déplacer)' : Math.abs(v - surplus) < 0.001 ? ' (le dépassement)' : ''}</option>`).join('');
-  document.getElementById('rep-date').value = _jourPourReport(k, surplus);
+  document.getElementById('rep-sal').innerHTML = _optionsSalariesReport(p.salId, p.dateStr);
+  const dRep = document.getElementById('rep-date');
+  dRep.value = _jourPourReport(k, surplus); dRep.dataset.auto = '1';
   m.style.display = 'flex';
   majRepModal();
 }
-function majRepModal() {
+function majRepModal(source) {
   const k = _repK; if (!k || !heures[k]) return;
   const p = _kParts(k);
   const h = parseFloat(heures[k].heures) || 0;
   const rep = parseFloat(document.getElementById('rep-h').value) || 0;
-  const date = document.getElementById('rep-date').value;
+  const sal = document.getElementById('rep-sal').value || String(p.salId);
+  const autreSal = sal !== String(p.salId);
+  const dInp = document.getElementById('rep-date');
+  // Jour proposé (tant qu'il n'a pas été choisi à la main) recalculé pour le salarié choisi
+  if (dInp.dataset.auto === '1' && (source === 'sal' || !dInp.value)) dInp.value = _jourPourReport(k, rep, sal);
+  const date = dInp.value;
   const info = document.getElementById('rep-info');
   const ok = document.getElementById('rep-ok');
   const lignes = [];
@@ -3586,9 +3607,9 @@ function majRepModal() {
     : 'Il restera ' + _libDuree(Math.round((h - rep) * 100) / 100) + ' ce jour-là ; ' + _libDuree(rep) + ' sur un nouveau créneau « Suite du … ».');
   let bloquant = !date;
   if (!date) lignes.push('Choisissez le jour du nouveau créneau.');
-  else if (date === p.dateStr) { lignes.push('Choisissez un autre jour que celui du pavé.'); bloquant = true; }
+  else if (date === p.dateStr && !autreSal) { lignes.push('Choisissez un autre jour que celui du pavé, ou un autre salarié.'); bloquant = true; }
   else {
-    const dj = _dispoJour(p.salId, date, null);
+    const dj = _dispoJour(sal, date, null);
     lignes.push(dj ? ('Temps libre ce jour-là : ' + _libDuree(dj.libre) + (dj.libre + 0.001 < rep ? ' — insuffisant, il y aura aussi un dépassement.' : '.'))
                    : 'Attention : pas de temps contractuel ce jour-là pour ce salarié.');
   }
@@ -3608,11 +3629,12 @@ function validerRepModal() {
   const h = parseFloat(heures[k].heures) || 0;
   const rep = Math.round((parseFloat(document.getElementById('rep-h').value) || 0) * 100) / 100;
   const date = document.getElementById('rep-date').value;
-  if (!date || date === p.dateStr || !(rep > 0)) return;
+  const sal = document.getElementById('rep-sal').value || String(p.salId);
+  if (!date || (date === p.dateStr && sal === String(p.salId)) || !(rep > 0)) return;
   const op = heures[k].operation || '', client = heures[k].clientNom || '';
   fermerRepModal();
   if (rep >= h - 0.001) {
-    const kNv = _creerCreneauReport(k, nom, h, date, op, client);
+    const kNv = _creerCreneauReport(k, nom, h, date, op, client, sal);
     if (kNv) {
       if (heures[kNv]) delete heures[kNv].note;   // pavé déplacé (pas une suite) : pas de « Suite du … »
       ['orNum', 'rdv'].forEach(c => { if (heures[k][c]) heures[kNv][c] = heures[k][c]; });
@@ -3627,20 +3649,21 @@ function validerRepModal() {
     const hSel = document.getElementById(k + 'h');
     if (hSel) { hSel.innerHTML = genOptionsHeures(reste); hSel.value = String(reste); }
     onLigneRecalc(k);
-    _creerCreneauReport(k, nom, rep, date, op, client);
+    _creerCreneauReport(k, nom, rep, date, op, client, sal);
   }
   genererPlanning();
   if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
 }
 
 /* Crée le créneau de report (même salarié, date choisie) avec le même véhicule, client et opération */
-function _creerCreneauReport(kSource, nom, h, dateStr, op, client) {
+function _creerCreneauReport(kSource, nom, h, dateStr, op, client, salIdCible) {
   const p = _kParts(kSource);
   if (!p) return null;
+  const sal = salIdCible != null && salIdCible !== '' ? String(salIdCible) : String(p.salId);   // report possible sur un autre salarié
   const safe = dateStr.replace(/-/g, '_');
   let kNv = null;
   for (let i = 1; i <= NB_SLOTS; i++) {
-    const cle = `${p.salId}${safe}ch${i}`;
+    const cle = `${sal}${safe}ch${i}`;
     if (!String(heures[cle]?.chantier || '').trim()) { kNv = cle; break; }
   }
   if (!kNv) { alert('Aucun créneau libre le ' + dateStr.split('-').reverse().join('/') + ' : le report n\'a pas pu être créé.'); return null; }
@@ -3648,12 +3671,16 @@ function _creerCreneauReport(kSource, nom, h, dateStr, op, client) {
   if (op) heures[kNv].operation = op;
   if (client) heures[kNv].clientNom = client;
   ['vehMarque', 'vehKm', 'vehVin'].forEach(c => { if (heures[kSource] && heures[kSource][c]) heures[kNv][c] = heures[kSource][c]; });
-  heures[kNv].note = 'Suite du ' + p.dateStr.split('-').reverse().join('/');
+  const sSrc = salaries.find(x => String(x.id) === String(p.salId));
+  heures[kNv].note = sal !== String(p.salId)
+    ? 'Report de ' + (sSrc ? ((sSrc.prenom || '') + ' ' + (sSrc.nom || '')).trim() : 'un autre salarié') + ' du ' + p.dateStr.split('-').reverse().join('/')
+    : 'Suite du ' + p.dateStr.split('-').reverse().join('/');
   localStorage.setItem('heuresdata', JSON.stringify(heures));
-  const s = salaries.find(x => String(x.id) === String(p.salId));
-  if (s && (_eligibleTNA(s, dateStr) || (!s.sav && _ligneATNA(p.salId, dateStr)))) appliquerTempsNonAffecte(p.salId, dateStr);
+  const s = salaries.find(x => String(x.id) === sal);
+  if (s && (_eligibleTNA(s, dateStr) || (!s.sav && _ligneATNA(sal, dateStr)))) appliquerTempsNonAffecte(sal, dateStr);
   if (window.SYNC && typeof SYNC.afficherNotif === 'function')
-    SYNC.afficherNotif('✔ ' + _libDuree(h) + ' reportées le ' + dateStr.split('-').reverse().join('/'));
+    SYNC.afficherNotif('✔ ' + _libDuree(h) + ' reportées le ' + dateStr.split('-').reverse().join('/')
+      + (sal !== String(p.salId) && s ? ' pour ' + ((s.prenom || '') + ' ' + (s.nom || '')).trim() : ''));
   return kNv;
 }
 
@@ -3686,7 +3713,7 @@ function _appliquerChampsCreation(k, nom) {
       localStorage.setItem('heuresdata', JSON.stringify(heures));
     }
     sauverVehiculeOR();   // marque, km, VIN (et client) sur le pavé, avant la création du report
-    if (rep && rep.reporter && rep.hReport > 0 && rep.date) _creerCreneauReport(k, nom, rep.hReport, rep.date, op, client);
+    if (rep && rep.reporter && rep.hReport > 0 && rep.date) _creerCreneauReport(k, nom, rep.hReport, rep.date, op, client, rep.sal);
     genererPlanning();
     if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
     return;   // pas d'exclusion pour un client garagiste
@@ -4526,6 +4553,8 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="note-modal-report-choix" style="display:none;margin-top:6px;">
           <label style="display:block;font-size:0.74rem;font-weight:600;margin-bottom:2px;">Temps à reporter</label>
           <select id="note-modal-report-h" onchange="this.dataset.manuel='1';majAlerteReport()" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #fdba74;border-radius:6px;font:inherit;"></select>
+          <label style="display:block;font-size:0.74rem;font-weight:600;margin:6px 0 2px;">Salarié</label>
+          <select id="note-modal-report-sal" onchange="majAlerteReport({ target: this })" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #fdba74;border-radius:6px;font:inherit;"></select>
           <label style="display:block;font-size:0.74rem;font-weight:600;margin:6px 0 2px;">Jour du nouveau créneau</label>
         <input type="date" id="note-modal-report-date" onchange="majAlerteReport(event)" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #fdba74;border-radius:6px;font:inherit;">
         </div>
