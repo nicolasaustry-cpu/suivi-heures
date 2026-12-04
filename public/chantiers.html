@@ -653,6 +653,7 @@ let chantiersPlannifies = new Set(); // noms (en minuscules) des chantiers prés
 let planningParMois = {};            // { "YYYY_MM": { "NOM CHANTIER": heuresCumulées } }
 let planningTotal = {};              // { "NOM CHANTIER": heures planifiées cumulées, TOUS mois }
 let planningDetail = {};       // { 'YYYY_MM': { NOM: { 'Prénom Nom': { h, jours:{YYYY_MM_DD:h} } } } }
+let planningClientNom = {};         // { NOM: nom du client } (client garagiste : véhicule → client, saisi au planning)
 let planningOperation = {};         // { 'YYYY_MM': { NOM: type d'opération } } (client garagiste)
 let planningCharge = false;          // le planning contient des données (sinon aucune ligne n'est dite périmée)
 
@@ -667,6 +668,7 @@ function chargerChantiersPlannifies() {
   planningTotal = {};
   planningDetail = {};
   planningOperation = {};
+  planningClientNom = {};
   try {
     const heures = JSON.parse(localStorage.getItem('heuresdata') || '{}');
     const nomsSal = {};
@@ -697,6 +699,7 @@ function chargerChantiersPlannifies() {
       if (!planningParMois[ym]) planningParMois[ym] = {};
       planningParMois[ym][nomU] = (planningParMois[ym][nomU] || 0) + (parseFloat(entry.heures) || 0);
       planningTotal[nomU] = (planningTotal[nomU] || 0) + (parseFloat(entry.heures) || 0);
+      if (entry.clientNom) planningClientNom[nomU] = String(entry.clientNom).trim();
       if (entry.operation) {   // type d'opération posé au planning (1er trouvé), affiché sur les lignes jaunes
         if (!planningOperation[ym]) planningOperation[ym] = {};
         if (!planningOperation[ym][nomU]) planningOperation[ym][nomU] = String(entry.operation).trim();
@@ -1486,7 +1489,7 @@ function rendreChantiers() {
       html += `<tr class="${classes}" data-ttip="1" data-annee="${annee}" data-mi="${mi}" data-ci="${ci}"${depuisMob ? ' data-mobile="' + _henrriEscAttr(ch._mobileInfo || '') + '"' : ''}${perimee ? ' data-perime="1"' : ''}>
         <td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">
           <div style="display:flex;align-items:center;gap:2px;">
-            <input value="${ch.client||''}" placeholder="" title="${_henrriEscAttr(ch.client||'')}"
+            <input value="${ch.client||''}" placeholder="" title="${_henrriEscAttr((ch.client||'') + (planningClientNom[(ch.client||'').trim().toUpperCase()] ? ' — client : ' + planningClientNom[(ch.client||'').trim().toUpperCase()] : ''))}"
               style="flex:1;min-width:0;border:none;background:transparent;font-size:0.88rem;font-family:inherit;text-transform:uppercase;"
               data-annee="${annee}" data-mi="${mi}" data-ci="${ci}" data-champ="client" data-nav="client"
               onchange="majChantierInput(this)" oninput="majChantierInput(this)" onkeydown="navEnTree(event,this)">

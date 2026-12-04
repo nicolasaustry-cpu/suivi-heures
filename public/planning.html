@@ -486,6 +486,7 @@
   .btn-oper-ch:hover { border-color:#f59e0b;opacity:1; }
   .btn-oper-ch.actif { border-color:#fcd34d;background:#fffbeb;filter:none;opacity:1; }
   .btn-oper-ch.masque { display:none; }
+  .chip .client-lbl { margin-top:3px; font-size:0.74rem; font-weight:600; color:#334155; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .chip .oper-lbl { margin-top:4px; display:inline-block; font-size:0.74rem; font-weight:700; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:6px; padding:1px 7px; }
   #oper-pop { position:fixed;z-index:2000;display:none;background:#fff;border:1px solid #cbd5e1;
     border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.18);padding:10px;min-width:190px; }
@@ -1204,6 +1205,7 @@ function pl2ChipHTML(sl){
     </div>
     ${alerteReservio}
     <div id="${sl.k}exclu-motif" class="exclu-motif"${(data.exclu && !estTNA)?'':' style="display:none"'}>${escapeHtml(motifExcluAffiche(data.motifExclu)||'SAV')}</div>
+    ${_modeGarage() && !estTNA && data.clientNom ? `<div class="client-lbl" title="Client">👤 ${escapeHtml(data.clientNom)}</div>` : ''}
     ${_modeGarage() && !estTNA ? `<div id="${sl.k}oper-lbl" class="oper-lbl"${data.operation?'':' style="display:none"'}>🔧 ${escapeHtml(data.operation||'')}</div>` : ''}
     <div id="${sl.k}note-print" class="note-print">${noteImp?'📝 '+escapeHtml(noteImp):''}</div>
     ${(typeof Coord!=='undefined' && nom) ? Coord.html(nom) : ''}
@@ -1870,6 +1872,7 @@ function saveHeure(k, ch, h) {
   const motifExcluAv = (heures[k] && heures[k].motifExclu) ? heures[k].motifExclu : '';
   const operationAv = (heures[k] && heures[k].operation) ? heures[k].operation : '';
   const chantierAv = (heures[k] && heures[k].chantier) ? String(heures[k].chantier).trim().toUpperCase() : '';
+  const clientNomAv = (heures[k] && heures[k].clientNom) ? heures[k].clientNom : '';
   // Lien avec l'agenda du dirigeant : conservé quand on modifie le nom ou les heures,
   // pour que l'agenda retrouve (et mette à jour / retire) sa case au planning.
   const agendaIdAv = (heures[k] && heures[k].agendaId) ? heures[k].agendaId : '';
@@ -1890,6 +1893,7 @@ function saveHeure(k, ch, h) {
     const opPrev = _operationDuPrevisionnel(k, ch);
     if (opPrev) heures[k].operation = opPrev;
   }
+  if (clientNomAv && ch && String(ch).trim().toUpperCase() === chantierAv) heures[k].clientNom = clientNomAv;   // client (garagiste) : suit le véhicule
   if (agendaIdAv && ch) { heures[k].agendaId = agendaIdAv; if (agendaTypeAv) heures[k].agendaType = agendaTypeAv; }
   if (noteAv) heures[k].note = noteAv;
   if (rdvAv)  heures[k].rdv  = rdvAv;          // l'heure de RDV suit le chantier
@@ -2064,11 +2068,14 @@ function _typesOperation() {
 }
 /* Options de la liste : types de l'entreprise + valeur actuelle si elle n'y est plus
    (type renommé ou retiré depuis : on la garde sélectionnable, sans la perdre). */
-function _optionsOperationHTML(actuelle) {
+function _optionsOperationHTML(actuelle, avecTemps) {
   const liste = _typesOperation();
   if (actuelle && !liste.includes(actuelle)) liste.push(actuelle);
   return '<option value="">— Aucun type —</option>' +
-    liste.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+    liste.map(v => {
+      const h = (avecTemps && window.OpsGarage) ? OpsGarage.tempsPropose(v) : 0;
+      return `<option value="${escapeHtml(v)}">${escapeHtml(v)}${h ? ' · ' + _libDuree(h) : ''}</option>`;
+    }).join('');
 }
 /* Opération prévue au prévisionnel pour ce chantier, sur le mois du créneau k */
 function _operationDuPrevisionnel(k, ch) {
@@ -2484,7 +2491,8 @@ function onChantierCommit(k) {
 
   // Chantier absent du prévisionnel → confirmation courte (une seule fois par nom, par session)
   const nomChk = (heures[k]?.chantier || '').trim().toUpperCase();
-  if (nomChk && nomChk !== TNA && !_hpConfirmes.has(nomChk)) {
+  // Client garagiste : c'est le planning qui alimente le prévisionnel (véhicule planifié à son arrivée)
+  if (nomChk && nomChk !== TNA && !_hpConfirmes.has(nomChk) && !_modeGarage()) {
     const listePrev = getChantiersPrevisionnel(_dateRefPave(k)).map(n => n.toUpperCase());
     if (!listePrev.includes(nomChk)) {
       if (confirm('Chantier hors prévisionnel, confirmer ?')) {
@@ -2524,79 +2532,8 @@ function onChantierCommit(k) {
   // les modifications ciblées ultérieures).
   const nomFinal = (heures[k] && heures[k].chantier || '').trim();
   if (etaitVide && nomFinal && nomFinal.toUpperCase() !== TNA) {
-    // Chantier prévu au prévisionnel : ses données (heures, type d'opération) sont reprises
-    // directement, sans ouvrir la fenêtre « Nouveau chantier » (toujours accessible par 🗒).
-    if (_insererDepuisPrevisionnel(k, nomFinal, s, salarieId, safe, dateStr)) return;
     ouvrirNoteChantier(k, true);   // true = mode création : la fiche 🗒 s'enrichit des champs heures/RDV/exclusion
   }
-}
-
-/* Ligne du prévisionnel (devis) pour ce chantier : mois du pavé d'abord, puis mois suivant,
-   puis mois précédent (même fenêtre que la liste déroulante des chantiers). Les lignes
-   jaunes / bleues (remontées du planning ou du mobile) ne sont pas des données de devis. */
-function _lignePrevisionnelPour(nom, dateRef) {
-  const n = String(nom || '').trim().toUpperCase();
-  if (!n) return null;
-  let prev = {};
-  try { prev = JSON.parse(localStorage.getItem('previsionnel_data') || '{}') || {}; } catch (e) { return null; }
-  for (const dec of [0, 1, -1]) {
-    const d = new Date(dateRef.getFullYear(), dateRef.getMonth() + dec, 1);
-    const dm = prev[d.getFullYear()] && prev[d.getFullYear()][d.getMonth()];
-    if (!dm || !Array.isArray(dm.chantiers)) continue;
-    const l = dm.chantiers.find(c => c && !c._depuisPlanning && !c._depuisMobile
-      && String(c.client || '').trim().toUpperCase() === n);
-    if (l) return { ligne: l, annee: d.getFullYear(), mois: d.getMonth() };
-  }
-  return null;
-}
-
-/* Nouveau pavé d'un chantier prévu au prévisionnel : heures = heures prévues restant à
-   planifier sur le mois de la ligne (déduction des pavés déjà posés pour ce chantier),
-   limitées au temps encore libre ce jour-là ; type d'opération repris (client garagiste).
-   Renvoie false (→ fenêtre « Nouveau chantier » comme avant) si le chantier n'est pas au
-   prévisionnel ou s'il ne reste aucune heure à planifier. */
-function _insererDepuisPrevisionnel(k, nom, s, salarieId, safe, dateStr) {
-  const trouve = _lignePrevisionnelPour(nom, _dateRefPave(k));
-  if (!trouve) return false;
-  const nomU = String(nom).trim().toUpperCase();
-  const hDevis = parseFloat(String(trouve.ligne.hPrevues || '').replace(',', '.')) || 0;
-  // Heures déjà planifiées pour ce chantier sur le mois de la ligne (hors ce pavé)
-  const prefMois = trouve.annee + '_' + String(trouve.mois + 1).padStart(2, '0') + '_';
-  let dejaPlan = 0;
-  Object.keys(heures).forEach(cle => {
-    if (cle === k || !/ch\d+$/.test(cle)) return;
-    const e = heures[cle];
-    if (!e || String(e.chantier || '').trim().toUpperCase() !== nomU) return;
-    const mDate = cle.match(/(\d{4}_\d{2}_)\d{2}ch\d+$/);
-    if (mDate && mDate[1] === prefMois) dejaPlan += parseFloat(e.heures) || 0;
-  });
-  let h = Math.max(0, hDevis - dejaPlan);
-  // Temps encore libre ce jour-là (contrat − absence − autres chantiers), s'il y a un contrat
-  const contrat = contratDuJour(s, dateStr) || 0;
-  if (contrat > 0) {
-    let autres = parseFloat(heures[`${salarieId}${safe}abs`]?.heures) || 0;
-    for (let i = 1; i <= NB_SLOTS; i++) {
-      const cle = `${salarieId}${safe}ch${i}`;
-      if (cle === k) continue;
-      const e = heures[cle];
-      const n = String(e?.chantier || '').trim().toUpperCase();
-      if (n && n !== TNA) autres += parseFloat(e.heures) || 0;
-    }
-    const libre = Math.max(0, contrat - autres);
-    if (libre > 0) h = Math.min(h, libre);
-  }
-  h = Math.round(h * 100) / 100;
-  if (!(h > 0)) return false;
-  saveHeure(k, nomU, h);
-  if (_modeGarage() && trouve.ligne.operation) appliquerOperation(k, String(trouve.ligne.operation).trim());
-  const hInline = document.getElementById(k + 'h');
-  if (hInline) hInline.innerHTML = genOptionsHeures(h);
-  onLigneRecalc(k);   // TNA + jauge suivent les heures reprises
-  if (window.SYNC && typeof SYNC.afficherNotif === 'function') {
-    SYNC.afficherNotif('✔ ' + nomU + ' : ' + _libDuree(h) + ' repris du prévisionnel'
-      + ((_modeGarage() && trouve.ligne.operation) ? ' (' + String(trouve.ligne.operation).trim() + ')' : ''));
-  }
-  return true;
 }
 
 /* Changement d'heures (chantier réel) ou d'absence : recalcul TNA. */
@@ -2800,7 +2737,19 @@ function ouvrirNoteChantier(k, modeCreation) {
     const opBloc = document.getElementById('note-modal-oper-bloc');
     if (opBloc) opBloc.style.display = garage ? 'block' : 'none';
     const opSel = document.getElementById('note-modal-oper');
-    if (opSel) { opSel.innerHTML = garage ? _optionsOperationHTML('') : ''; opSel.value = ''; }
+    if (opSel) { opSel.innerHTML = garage ? _optionsOperationHTML('', true) : ''; opSel.value = ''; }
+    const gBloc = document.getElementById('note-modal-garage-bloc');
+    if (gBloc) gBloc.style.display = garage ? 'block' : 'none';
+    const nomCree = _nomChantierCell(k);
+    const imm = document.getElementById('note-modal-immat');
+    if (imm) imm.value = garage ? nomCree : '';
+    const cli = document.getElementById('note-modal-client');
+    if (cli) cli.value = garage ? _clientConnuGarage(nomCree, k) : '';
+    const dRep = document.getElementById('note-modal-report-date');
+    if (dRep) dRep.value = garage ? _prochainJourTravaille(k) : '';
+    const chkRep = document.getElementById('note-modal-report-chk');
+    if (chkRep) chkRep.checked = true;
+    majAlerteReport();
   }
   const chk = document.getElementById('note-modal-jour');
   // Pré-coche « pour cette journée » si une note du jour existe déjà sur ce pavé (notamment
@@ -2947,19 +2896,165 @@ function majNoteModalMotifAutre() {
 /* Applique les champs propres au mode création (heures / RDV / exclusion) sur le pavé k.
    Appelée en tout premier dans enregistrerNoteChantier, avant toute logique de note,
    pour qu'ils soient bien enregistrés même si l'utilisateur ne saisit aucune note. */
+/* ── Création d'un véhicule au planning (option « Client garagiste ») ──
+   Fenêtre « Nouveau chantier » : immatriculation (= nom du chantier affiché au planning),
+   client (nom prénom, heures[k].clientNom), type d'opération → heures prévues reprises du
+   temps de référence (constructeur, à défaut constaté — page Temps de référence).
+   Si ces heures dépassent le temps contractuel restant du jour (contrat − absence −
+   autres chantiers), le surplus peut être reporté sur un nouveau créneau (même salarié,
+   date au choix, par défaut le prochain jour travaillé) ; le créneau du jour est ramené
+   au temps disponible. Le prévisionnel est ensuite alimenté par le planning (lignes jaunes). */
+function _kParts(k) {
+  const m = String(k || '').match(/^(\d+?)(\d{4})_(\d{2})_(\d{2})(?:ch\d+|abs)$/);
+  return m ? { salId: m[1], safe: `${m[2]}_${m[3]}_${m[4]}`, dateStr: `${m[2]}-${m[3]}-${m[4]}` } : null;
+}
+/* Temps encore libre un jour donné pour un salarié (hors créneau `exclure`) ; null si pas de contrat ce jour-là */
+function _dispoJour(salId, dateStr, exclure) {
+  const s = salaries.find(x => String(x.id) === String(salId));
+  if (!s) return null;
+  const contrat = contratDuJour(s, dateStr) || 0;
+  if (!(contrat > 0)) return null;
+  const safe = dateStr.replace(/-/g, '_');
+  let pris = parseFloat(heures[`${salId}${safe}abs`]?.heures) || 0;
+  for (let i = 1; i <= NB_SLOTS; i++) {
+    const cle = `${salId}${safe}ch${i}`;
+    if (cle === exclure) continue;
+    const e = heures[cle];
+    const n = String(e?.chantier || '').trim().toUpperCase();
+    if (n && n !== TNA) pris += parseFloat(e.heures) || 0;
+  }
+  return { contrat, libre: Math.max(0, Math.round((contrat - pris) * 100) / 100) };
+}
+function _isoLocal(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _prochainJourTravaille(k) {
+  const p = _kParts(k);
+  if (!p) return '';
+  const s = salaries.find(x => String(x.id) === String(p.salId));
+  const [a, m, j] = p.dateStr.split('-').map(Number);
+  for (let n = 1; n <= 60; n++) {
+    const iso = _isoLocal(new Date(a, m - 1, j + n));
+    if (s && (contratDuJour(s, iso) || 0) > 0) return iso;
+  }
+  return _isoLocal(new Date(a, m - 1, j + 1));
+}
+/* Dernier client connu pour ce véhicule (créneaux existants portant la même immatriculation) */
+function _clientConnuGarage(nom, kExclu) {
+  const n = String(nom || '').trim().toUpperCase();
+  if (!n) return '';
+  let meilleur = '', dateMax = '';
+  Object.keys(heures).forEach(cle => {
+    if (cle === kExclu) return;
+    const e = heures[cle];
+    if (!e || !e.clientNom || String(e.chantier || '').trim().toUpperCase() !== n) return;
+    const p = _kParts(cle);
+    const d = p ? p.dateStr : '';
+    if (d >= dateMax) { dateMax = d; meilleur = e.clientNom; }
+  });
+  return meilleur;
+}
+/* Type d'opération choisi → heures prévues = temps de référence */
+function majHeuresDepuisOperation() {
+  const opSel = document.getElementById('note-modal-oper');
+  const hSel = document.getElementById('note-modal-heures');
+  if (!opSel || !hSel || !opSel.value) { majAlerteReport(); return; }
+  const h = (window.OpsGarage ? OpsGarage.tempsPropose(opSel.value) : 0);
+  if (h > 0) { hSel.innerHTML = genOptionsHeures(h); hSel.value = String(h); }
+  majAlerteReport();
+}
+/* État du report pour la fenêtre ouverte : { depasse, reporter, hTotal, hJour, hReport, date } */
+function _calculReport() {
+  const k = _noteCleCourante;
+  const p = _kParts(k);
+  const hSel = document.getElementById('note-modal-heures');
+  const hTotal = parseFloat(hSel ? hSel.value : 0) || 0;
+  const res = { depasse: false, reporter: false, hTotal, hJour: hTotal, hReport: 0, date: '' };
+  if (!p || !_modeGarage() || !(hTotal > 0)) return res;
+  const dj = _dispoJour(p.salId, p.dateStr, k);
+  if (!dj || hTotal <= dj.libre + 0.001) return res;
+  res.depasse = true;
+  res.libre = dj.libre; res.contrat = dj.contrat;
+  res.hJour = dj.libre;
+  res.hReport = Math.round((hTotal - dj.libre) * 100) / 100;
+  const chk = document.getElementById('note-modal-report-chk');
+  const dInp = document.getElementById('note-modal-report-date');
+  res.date = dInp ? dInp.value : '';
+  res.reporter = !!(chk && chk.checked && res.date && res.date !== p.dateStr);
+  return res;
+}
+function majAlerteReport() {
+  const box = document.getElementById('note-modal-report');
+  if (!box) return;
+  const r = _calculReport();
+  box.style.display = r.depasse ? 'block' : 'none';
+  if (!r.depasse) return;
+  document.getElementById('note-modal-report-txt').innerHTML =
+    `⚠ <strong>${_libDuree(r.hTotal)}</strong> dépassent le temps contractuel restant ce jour-là `
+    + `(<strong>${_libDuree(r.libre)}</strong> libres sur ${_libDuree(r.contrat)}).`;
+  document.getElementById('note-modal-report-lbl').textContent =
+    `Garder ${_libDuree(r.libre)} ce jour et reporter ${_libDuree(r.hReport)} sur un nouveau créneau le`;
+  const info = document.getElementById('note-modal-report-info');
+  const p = _kParts(_noteCleCourante);
+  if (info && p) {
+    const chk = document.getElementById('note-modal-report-chk');
+    if (!(chk && chk.checked)) info.textContent = 'Sans report, les ' + _libDuree(r.hTotal) + ' restent sur ce jour (dépassement du contrat).';
+    else if (!r.date) info.textContent = 'Choisissez la date du créneau de report.';
+    else if (r.date === p.dateStr) info.textContent = 'Choisissez une autre date que celle de ce créneau.';
+    else {
+      const dj = _dispoJour(p.salId, r.date, null);
+      info.textContent = dj ? ('Temps libre ce jour-là : ' + _libDuree(dj.libre) + (dj.libre + 0.001 < r.hReport ? ' — insuffisant, à ajuster au planning.' : '.'))
+                            : 'Attention : pas de temps contractuel ce jour-là pour ce salarié.';
+    }
+  }
+}
+/* Crée le créneau de report (même salarié, date choisie) avec le même véhicule, client et opération */
+function _creerCreneauReport(kSource, nom, h, dateStr, op, client) {
+  const p = _kParts(kSource);
+  if (!p) return null;
+  const safe = dateStr.replace(/-/g, '_');
+  let kNv = null;
+  for (let i = 1; i <= NB_SLOTS; i++) {
+    const cle = `${p.salId}${safe}ch${i}`;
+    if (!String(heures[cle]?.chantier || '').trim()) { kNv = cle; break; }
+  }
+  if (!kNv) { alert('Aucun créneau libre le ' + dateStr.split('-').reverse().join('/') + ' : le report n\'a pas pu être créé.'); return null; }
+  saveHeure(kNv, nom, h);
+  if (op) heures[kNv].operation = op;
+  if (client) heures[kNv].clientNom = client;
+  heures[kNv].note = 'Suite du ' + p.dateStr.split('-').reverse().join('/');
+  localStorage.setItem('heuresdata', JSON.stringify(heures));
+  const s = salaries.find(x => String(x.id) === String(p.salId));
+  if (s && (_eligibleTNA(s, dateStr) || (!s.sav && _ligneATNA(p.salId, dateStr)))) appliquerTempsNonAffecte(p.salId, dateStr);
+  if (window.SYNC && typeof SYNC.afficherNotif === 'function')
+    SYNC.afficherNotif('✔ ' + _libDuree(h) + ' reportées le ' + dateStr.split('-').reverse().join('/'));
+  return kNv;
+}
+
 function _appliquerChampsCreation(k, nom) {
   const hSel = document.getElementById('note-modal-heures');
+  const garage = _modeGarage();
+  const rep = garage ? _calculReport() : null;   // dépassement du temps du jour à reporter
   if (hSel) {
-    saveHeure(k, nom, hSel.value);
+    const hJour = rep && rep.reporter ? rep.hJour : hSel.value;
+    saveHeure(k, nom, hJour);
     const hInline = document.getElementById(k + 'h');
-    if (hInline) hInline.value = hSel.value;
+    if (hInline) { hInline.innerHTML = genOptionsHeures(hJour); hInline.value = String(parseFloat(hJour) || 0); }
     onLigneRecalc(k);   // le TNA suit les heures choisies dans la fenêtre
   }
   const rdvInp = document.getElementById('note-modal-rdv');
   saveRdv(k, rdvInp ? rdvInp.value : '');
-  if (_modeGarage()) {
+  if (garage) {
     const opSel = document.getElementById('note-modal-oper');
-    if (opSel && opSel.value) appliquerOperation(k, opSel.value);
+    const op = opSel ? opSel.value : '';
+    if (op) appliquerOperation(k, op);
+    const cli = document.getElementById('note-modal-client');
+    const client = cli ? (cli.value || '').trim().replace(/\s+/g, ' ') : '';
+    if (heures[k]) {
+      if (client) heures[k].clientNom = client; else delete heures[k].clientNom;
+      localStorage.setItem('heuresdata', JSON.stringify(heures));
+    }
+    if (rep && rep.reporter && rep.hReport > 0 && rep.date) _creerCreneauReport(k, nom, rep.hReport, rep.date, op, client);
+    genererPlanning();
+    if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
     return;   // pas d'exclusion pour un client garagiste
   }
   const chkExclu = document.getElementById('note-modal-exclu');
@@ -2974,6 +3069,14 @@ function _appliquerChampsCreation(k, nom) {
 
 async function enregistrerNoteChantier() {
   if (!_noteCleCourante) return;
+  if (_noteModalCreation && _modeGarage()) {
+    // Immatriculation = nom du chantier au planning (corrigée dans la fenêtre si besoin)
+    const imm = document.getElementById('note-modal-immat');
+    const v = imm ? (imm.value || '').trim().toUpperCase().replace(/\s+/g, ' ') : '';
+    if (!v) { alert('Indiquez l’immatriculation du véhicule.'); if (imm) imm.focus(); return; }
+    const inp = document.getElementById(_noteCleCourante + 'chantier');
+    if (inp) inp.value = v;
+  }
   const nom   = _nomChantierCell(_noteCleCourante);
   if (!nom)   { alert('Renseignez d’abord un chantier dans cette cellule.'); return; }
   if (_noteModalCreation) _appliquerChampsCreation(_noteCleCourante, nom);
@@ -3736,14 +3839,30 @@ document.addEventListener('DOMContentLoaded', () => {
       <button type="button" onclick="{ const _k=_noteCleCourante; fermerNoteChantier(); if(_k) ouvrirExclu(_k); }" style="flex:0 0 auto;border:1px solid #fca5a5;background:#fff;color:#991b1b;border-radius:6px;padding:4px 9px;font-size:0.78rem;font-weight:700;cursor:pointer;">Modifier</button>
     </div>
     <div id="note-modal-creation-champs" style="display:none;margin-bottom:12px;">
-      <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Heures prévues</label>
-      <select id="note-modal-heures" class="h" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>
-      <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Horaire de RDV (optionnel)</label>
-      <input type="time" id="note-modal-rdv" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
+      <!-- Client garagiste : véhicule (nom du chantier au planning) + client, puis opération → heures -->
+      <div id="note-modal-garage-bloc" style="display:none;">
+        <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">🚗 Immatriculation (nom affiché au planning)</label>
+        <input type="text" id="note-modal-immat" maxlength="20" placeholder="AB-123-CD" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;text-transform:uppercase;">
+        <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">👤 Client (nom et prénom)</label>
+        <input type="text" id="note-modal-client" maxlength="60" placeholder="DUPONT Jean" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
+      </div>
       <div id="note-modal-oper-bloc" style="display:none;">
         <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">🔧 Type d'opération</label>
-        <select id="note-modal-oper" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:4px;"></select>
+        <select id="note-modal-oper" onchange="majHeuresDepuisOperation()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>
       </div>
+      <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Heures prévues</label>
+      <select id="note-modal-heures" class="h" onchange="majAlerteReport()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>
+      <!-- Dépassement du temps contractuel du jour (client garagiste) : report du surplus sur un autre créneau -->
+      <div id="note-modal-report" style="display:none;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 10px;margin:-4px 0 10px;font-size:0.8rem;color:#9a3412;">
+        <div id="note-modal-report-txt" style="margin-bottom:6px;"></div>
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none;font-weight:600;">
+          <input type="checkbox" id="note-modal-report-chk" checked onchange="majAlerteReport()" style="width:16px;height:16px;"> <span id="note-modal-report-lbl">Reporter le surplus sur un nouveau créneau le</span>
+        </label>
+        <input type="date" id="note-modal-report-date" onchange="majAlerteReport()" style="margin-top:6px;width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #fdba74;border-radius:6px;font:inherit;">
+        <div id="note-modal-report-info" style="margin-top:4px;color:#b45309;font-size:0.76rem;"></div>
+      </div>
+      <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Horaire de RDV (optionnel)</label>
+      <input type="time" id="note-modal-rdv" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
       <label id="note-modal-exclu-lbl" style="display:flex;align-items:center;gap:7px;font-size:0.82rem;color:#374151;margin-bottom:6px;cursor:pointer;user-select:none;">
         <input type="checkbox" id="note-modal-exclu" onchange="toggleNoteModalExclu()" style="width:16px;height:16px;"> Exclure ce temps du calcul
       </label>
@@ -3796,6 +3915,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </div>
 <script src="assets/filtre-excel.js"></script>
 <script src="assets/sync.js"></script>
+<script src="assets/operations.js"></script>
 <div id="cl-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10000;overflow:auto;padding:26px 12px;">
   <div style="background:#fff;border-radius:12px;max-width:660px;margin:0 auto;box-shadow:0 20px 55px rgba(0,0,0,.35);font-family:'Segoe UI',system-ui,Arial,sans-serif;color:#0f2747;">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #e5e7eb;">
