@@ -3111,6 +3111,13 @@ function imprimerOR(k, exemplaire) {
   .page.recto .lignes-vides { flex: 1 1 0; min-height: 16mm; overflow: hidden; }
   .page.recto .lignes-vides div { height: 8mm; border-bottom: 1px dotted #6b7280; }
   .page.recto .accord { margin-top: 10px; }
+  /* Verso atelier : remarques étirées, consigne en bas de page */
+  .page.verso { min-height: 275mm; display: flex; flex-direction: column; }
+  .page.verso .remarques { flex: 1 1 auto; min-height: 38mm; }
+  .pied-verso { margin-top: 6px; text-align: center; font-size: 9.5pt; font-weight: 700; color: #0f3a8a; border-top: 1px solid #94a3b8; padding-top: 5px; }
+  .consigne-rv { display: none; }
+  @media screen { .consigne-rv { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 10; background: #fef3c7; color: #92400e;
+    border-bottom: 2px solid #f59e0b; padding: 9px 14px; font-size: 13px; text-align: center; font-family: Arial, sans-serif; } }
   .page + .page { page-break-before: always; break-before: page; }
   .tete { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2.5px solid #0f3a8a; padding-bottom: 8px; margin-bottom: 10px; }
   .garage { display: flex; gap: 10px; align-items: flex-start; }
@@ -3156,7 +3163,7 @@ function imprimerOR(k, exemplaire) {
   .etat-pied .cases span { display: inline-block; margin-left: 8px; }
   .etat-pied .cases span::before { content: ''; display: inline-block; width: 9px; height: 9px; border: 1px solid #333; margin-right: 3px; vertical-align: -1px; }
   .total { text-align: right; font-weight: 700; margin-top: 3px; font-size: 10pt; }
-  @media screen { body { background: #e5e7eb; padding: 10mm 0; } .page { background: #fff; padding: 10mm; box-shadow: 0 2px 10px rgba(0,0,0,.15); margin-bottom: 10mm; } .page.recto { min-height: 297mm; box-sizing: border-box; } }
+  @media screen { body { background: #e5e7eb; padding: 16mm 0 10mm; } .page.verso { min-height: 297mm; box-sizing: border-box; } .page { background: #fff; padding: 10mm; box-shadow: 0 2px 10px rgba(0,0,0,.15); margin-bottom: 10mm; } .page.recto { min-height: 297mm; box-sizing: border-box; } }
 </style></head><body>
 <div class="page recto">
   ${entete('')}
@@ -3201,12 +3208,12 @@ function imprimerOR(k, exemplaire) {
   <table><thead><tr><th>Date</th><th>Technicien</th><th>RDV</th><th class="n">Heures prévues</th></tr></thead>
     <tbody>${lignesPlan}</tbody></table>
   <div class="total">Total prévu : ${esc(_libDuree(totalH))}</div>` : ''}
-  <div class="accord">
+  ${atelier ? '' : `<div class="accord">
     <div><strong>Bon pour accord du client</strong><br>Date et signature :</div>
     <div><strong>Réception / restitution du véhicule</strong><br>Date, heure et visa :</div>
-  </div>
+  </div>`}
 </div>
-${atelier ? `<div class="page">
+${atelier ? `<div class="page verso">
   ${entete('Véhicule ' + immat + (client ? ' — ' + client : '') + ' · à compléter par les techniciens')}
   <h2>Heures des techniciens</h2>
   <table class="grille"><thead><tr><th style="width:32%">Nom</th><th style="width:17%">Date</th><th style="width:17%">Heure début</th><th style="width:17%">Heure fin</th><th style="width:17%">Total</th></tr></thead>
@@ -3216,7 +3223,9 @@ ${atelier ? `<div class="page">
     <tbody>${vide(12, 3)}</tbody></table>
   <h2>Remarques</h2>
   <div class="remarques"></div>
+  <div class="pied-verso">Si vous manquez de lignes, demandez une nouvelle feuille à l'accueil.</div>
 </div>` : ''}
+${atelier ? `<div class="consigne-rv">🖨 À imprimer en <strong>recto-verso</strong> : dans la fenêtre d'impression, choisissez « Recto verso » (ou « Imprimer des deux côtés », bord long).</div>` : ''}
 <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });<\/script>
 </body></html>`;
   const w = window.open('', '_blank');
