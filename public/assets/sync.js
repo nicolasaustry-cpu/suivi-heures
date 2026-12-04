@@ -907,7 +907,7 @@ const SYNC = (() => {
 
   // Pages où le menu latéral s'applique.
   var MENU_PAGES = ['tableau-de-bord.html', 'index.html', 'salaries.html', 'chantiers.html', 'planning.html',
-    'planning-equipe.html', 'planning-synthese.html', 'frise-chantiers.html', 'rapports.html', 'realise.html', 'notes.html', 'bev.html', 'saisie.html', 'suivi-entretiens.html', 'temps-reference.html', 'clients.html', 'masques-intervention.html', 'bons-intervention.html', 'import-henrri.html'];
+    'planning-equipe.html', 'planning-synthese.html', 'frise-chantiers.html', 'rapports.html', 'realise.html', 'notes.html', 'bev.html', 'saisie.html', 'suivi-entretiens.html', 'temps-reference.html', 'saisie-realise.html', 'clients.html', 'masques-intervention.html', 'bons-intervention.html', 'import-henrri.html'];
 
   // Sous-pages sans entrée propre dans le menu : on surligne la rubrique parente.
   var MENU_PARENT = { 'planning-synthese.html': 'planning.html', 'frise-chantiers.html': 'planning.html', 'import-henrri.html': 'chantiers.html' };
@@ -931,6 +931,7 @@ const SYNC = (() => {
       { href: 'planning.html',         label: 'Planning prévu' },
       { href: 'planning-equipe.html',  label: 'Vue équipe' },            // les deux licences
       { href: 'realise.html',          label: 'Planning réalisé', plus: true },
+      { href: 'saisie-realise.html',   label: 'Saisie du réalisé', requiertOption: 'garage' },   // garagiste : réalisé saisi au PC (immat, salarié, date, total)
       { href: 'saisie.html',           label: 'Saisie mobile',    plus: true }
     ] },
     { label: 'Suivi', items: [

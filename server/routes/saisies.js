@@ -1837,6 +1837,9 @@ router.post("/nouvelle-pc", verifyToken, async (req, res) => {
       const [h1, m1] = c.heureArrivee.split(':').map(Number);
       const [h2, m2] = c.heureDepart.split(':').map(Number);
       c.dureeMin = Math.max(0, (h2 * 60 + m2) - (h1 * 60 + m1) - (c.pause || 0));
+    } else if (body.dureeMin != null && body.dureeMin !== '') {
+      // Saisie du réalisé au PC (page saisie-realise.html, garagiste) : total direct, sans heures d'arrivée/départ
+      c.dureeMin = Math.max(0, Math.min(24 * 60, Math.round(Number(body.dureeMin) || 0)));
     }
 
     let saisie = await Saisie.findOne({ clientId, salarieId, date });
