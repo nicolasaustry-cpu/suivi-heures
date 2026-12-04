@@ -3619,6 +3619,8 @@ function _calculReport() {
 function majAlerteReport(ev) {
   const box = document.getElementById('note-modal-report');
   if (!box) return;
+  box.style.display = 'none';   // le dépassement est traité après « Créer », dans la fenêtre dédiée
+  return;
   const dInp = document.getElementById('note-modal-report-date');
   if (dInp && ev && ev.target === dInp) dInp.dataset.auto = '';   // date choisie à la main : on n'y touche plus
   let r = _calculReport();
@@ -3696,8 +3698,6 @@ function verifDepassementGarage(k) {
       <select id="rep-sal" onchange="majRepModal('sal')" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Jour du nouveau créneau</label>
       <input type="date" id="rep-date" onchange="this.dataset.auto='';majRepModal()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:6px;">
-      <label style="display:flex;align-items:center;gap:7px;font-size:0.82rem;color:#334155;margin:0 0 8px;cursor:pointer;user-select:none;">
-        <input type="checkbox" id="rep-repartir" onchange="majRepModal()" style="width:16px;height:16px;"> Répartir sur plusieurs jours à partir de cette date (selon le temps libre de chaque jour)</label>
       <div id="rep-info" style="font-size:0.8rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:7px;padding:7px 9px;margin-bottom:14px;"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
         <button type="button" onclick="fermerRepModal()" style="border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:7px;padding:8px 12px;font-weight:600;cursor:pointer;">Laisser le dépassement</button>
@@ -3721,7 +3721,6 @@ function verifDepassementGarage(k) {
   document.getElementById('rep-sal').innerHTML = _optionsSalariesReport(p.salId, p.dateStr);
   const dRep = document.getElementById('rep-date');
   dRep.value = _jourPourReport(k, surplus); dRep.dataset.auto = '1';
-  const chkRp = document.getElementById('rep-repartir'); if (chkRp) chkRp.checked = surplus > 7;   // gros dépassement : répartition proposée
   m.style.display = 'flex';
   majRepModal();
 }
@@ -3739,30 +3738,15 @@ function majRepModal(source) {
   const info = document.getElementById('rep-info');
   const ok = document.getElementById('rep-ok');
   const lignes = [];
-  const repartir = !!(document.getElementById('rep-repartir') || {}).checked;
   lignes.push(rep >= h - 0.001
-    ? 'Le pavé entier (' + _libDuree(h) + ') sera ' + (repartir ? 'réparti sur plusieurs jours.' : 'déplacé.')
-    : 'Il restera ' + _libDuree(Math.round((h - rep) * 100) / 100) + ' ce jour-là ; ' + _libDuree(rep)
-      + (repartir ? ' réparties sur les jours suivants selon le temps libre.' : ' sur un nouveau créneau « Suite du … ».'));
+    ? 'Le pavé entier (' + _libDuree(h) + ') sera déplacé.'
+    : 'Il restera ' + _libDuree(Math.round((h - rep) * 100) / 100) + ' ce jour-là ; ' + _libDuree(rep) + ' sur un nouveau créneau « Suite du … ».');
   let bloquant = !date;
   if (!date) lignes.push('Choisissez le jour du nouveau créneau.');
   else if (date === p.dateStr && !autreSal) { lignes.push('Choisissez un autre jour que celui du pavé, ou un autre salarié.'); bloquant = true; }
-  else if (repartir) {
-    // Simulation de la répartition : nombre de jours et dernier jour
-    const [a, mo, j] = date.split('-').map(Number);
-    let r = rep, nb = 0, der = '';
-    for (let n = 0; n <= 60 && r > 0.001; n++) {
-      const iso = _isoLocal(new Date(a, mo - 1, j + n));
-      if (iso === p.dateStr && !autreSal) continue;
-      const dj = _dispoJour(sal, iso, null);
-      if (!dj || !(dj.libre > 0.001)) continue;
-      r -= Math.min(r, dj.libre); nb++; der = iso;
-    }
-    lignes.push(nb ? ('Répartition sur ' + nb + ' jour' + (nb > 1 ? 's' : '') + ', jusqu\'au ' + der.split('-').reverse().join('/') + ' (temps libre de chaque jour).')
-                   : 'Aucun temps libre trouvé pour ce salarié dans les 60 jours.');
-  } else {
+  else {
     const dj = _dispoJour(sal, date, null);
-    lignes.push(dj ? ('Temps libre ce jour-là : ' + _libDuree(dj.libre) + (dj.libre + 0.001 < rep ? ' — insuffisant, il y aura aussi un dépassement (ou cochez « Répartir »).' : '.'))
+    lignes.push(dj ? ('Temps libre ce jour-là : ' + _libDuree(dj.libre) + (dj.libre + 0.001 < rep ? ' — insuffisant : vous pourrez reporter à nouveau le surplus.' : '.'))
                    : 'Attention : pas de temps contractuel ce jour-là pour ce salarié.');
   }
   info.innerHTML = lignes.map(escapeHtml).join('<br>');
@@ -3785,20 +3769,10 @@ function validerRepModal() {
   if (!date || (date === p.dateStr && sal === String(p.salId)) || !(rep > 0)) return;
   const op = heures[k].operation || '', client = heures[k].clientNom || '';
   fermerRepModal();
-  const repartir = !!(document.getElementById('rep-repartir') || {}).checked;
-  if (repartir) {
-    if (rep >= h - 0.001) {
-      const crees = _repartirSurJours(k, nom, h, date, op, client, sal);
-      if (crees.length) { ['orNum'].forEach(c => { if (heures[k][c]) crees.forEach(x => heures[x][c] = heures[k][c]); }); viderChantier(k); onLigneRecalc(k); }
-    } else {
-      const reste = Math.round((h - rep) * 100) / 100;
-      saveHeure(k, nom, reste);
-      _setDuree(document.getElementById(k + 'h'), reste);
-      onLigneRecalc(k);
-      _repartirSurJours(k, nom, rep, date, op, client, sal);
-    }
-  } else if (rep >= h - 0.001) {
+  let kSuite = null;
+  if (rep >= h - 0.001) {
     const kNv = _creerCreneauReport(k, nom, h, date, op, client, sal);
+    kSuite = kNv;
     if (kNv) {
       if (heures[kNv]) delete heures[kNv].note;   // pavé déplacé (pas une suite) : pas de « Suite du … »
       ['orNum', 'rdv'].forEach(c => { if (heures[k][c]) heures[kNv][c] = heures[k][c]; });
@@ -3813,41 +3787,12 @@ function validerRepModal() {
     const hSel = document.getElementById(k + 'h');
     if (hSel) { _setDuree(hSel, reste); }
     onLigneRecalc(k);
-    _creerCreneauReport(k, nom, rep, date, op, client, sal);
+    kSuite = _creerCreneauReport(k, nom, rep, date, op, client, sal);
   }
   genererPlanning();
   if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
-}
-
-/* Répartit `h` heures sur plusieurs jours à partir de dateDebut, selon le temps libre de chaque
-   jour travaillé du salarié (un pavé par jour). S'il reste du temps après 60 jours, le dernier
-   pavé le prend. Renvoie la liste des pavés créés. */
-function _repartirSurJours(kSource, nom, h, dateDebut, op, client, salIdCible) {
-  const p = _kParts(kSource);
-  if (!p || !(h > 0) || !dateDebut) return [];
-  const sal = salIdCible != null && salIdCible !== '' ? String(salIdCible) : String(p.salId);
-  const [a, m, j] = dateDebut.split('-').map(Number);
-  let reste = Math.round(h * 100) / 100;
-  const crees = [];
-  for (let n = 0; n <= 60 && reste > 0.001; n++) {
-    const iso = _isoLocal(new Date(a, m - 1, j + n));
-    if (iso === p.dateStr && sal === String(p.salId)) continue;
-    const dj = _dispoJour(sal, iso, null);
-    if (!dj || !(dj.libre > 0.001)) continue;
-    const part = Math.min(reste, dj.libre);
-    const kNv = _creerCreneauReport(kSource, nom, Math.round(part * 100) / 100, iso, op, client, sal);
-    if (!kNv) break;
-    crees.push(kNv);
-    reste = Math.round((reste - part) * 100) / 100;
-  }
-  if (reste > 0.001 && crees.length) {   // plus de place sur 60 jours : le solde va sur le dernier pavé
-    const kDer = crees[crees.length - 1];
-    heures[kDer].heures = Math.round(((parseFloat(heures[kDer].heures) || 0) + reste) * 100) / 100;
-    localStorage.setItem('heuresdata', JSON.stringify(heures));
-  }
-  if (crees.length && window.SYNC && typeof SYNC.afficherNotif === 'function')
-    SYNC.afficherNotif('✔ ' + _libDuree(h) + ' réparties sur ' + crees.length + ' jour' + (crees.length > 1 ? 's' : ''));
-  return crees;
+  // Le nouveau créneau dépasse à son tour le contrat de son jour : même fenêtre, pour reporter encore
+  if (kSuite) setTimeout(() => verifDepassementGarage(kSuite), 80);
 }
 
 /* Crée le créneau de report (même salarié, date choisie) avec le même véhicule, client et opération */
@@ -3882,7 +3827,7 @@ function _creerCreneauReport(kSource, nom, h, dateStr, op, client, salIdCible) {
 function _appliquerChampsCreation(k, nom) {
   const hSel = document.getElementById('note-modal-heures');
   const garage = _modeGarage();
-  const rep = garage ? _calculReport() : null;   // dépassement du temps du jour à reporter
+  const rep = null;   // dépassement : géré après la création par la fenêtre « Dépassement du temps contractuel »
   if (hSel) {
     const hJour = rep && rep.reporter ? rep.hJour : hSel.value;
     saveHeure(k, nom, hJour);
@@ -3908,11 +3853,8 @@ function _appliquerChampsCreation(k, nom) {
       localStorage.setItem('heuresdata', JSON.stringify(heures));
     }
     sauverVehiculeOR();   // marque, km, VIN (et client) sur le pavé, avant la création du report
-    if (rep && rep.reporter && rep.hReport > 0 && rep.date) {
-      if ((document.getElementById('note-modal-report-repartir') || {}).checked) _repartirSurJours(k, nom, rep.hReport, rep.date, op, client, rep.sal);
-      else _creerCreneauReport(k, nom, rep.hReport, rep.date, op, client, rep.sal);
-    }
     genererPlanning();
+    setTimeout(() => verifDepassementGarage(k), 80);   // même fenêtre qu'en modification si la journée dépasse le contrat
     if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
     return;   // pas d'exclusion pour un client garagiste
   }
