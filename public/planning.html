@@ -750,9 +750,45 @@ function genOptionsHeures(v) {
     opt += `<option value="${i}"${sel}>${lbl}</option>`;
   }
   if (horsPas && !extraPose) opt += `<option value="${target}" selected>${_libDuree(target)}</option>`;
+  // Pas de limite à 10 h : « Autre durée… » permet de saisir n'importe quelle durée,
+  // sans allonger la liste (la valeur saisie s'ajoute seule, à sa place).
+  opt += `<option value="${OPT_AUTRE_DUREE}">Autre durée…</option>`;
   _optsCache[key] = opt;
   return opt;
 }
+const OPT_AUTRE_DUREE = '__autre__';
+/* « 12 », « 12,5 », « 12h30 », « 12:30 » → heures décimales (NaN si invalide) */
+function _lireDureeSaisie(t) {
+  const v = String(t || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (!v) return NaN;
+  let m = v.match(/^(\d+)[h:](\d{1,2})?$/);
+  if (m) return parseInt(m[1]) + (parseInt(m[2] || '0') || 0) / 60;
+  const n = parseFloat(v.replace(',', '.').replace(/h$/, ''));
+  return isFinite(n) ? n : NaN;
+}
+/* Mémorise la valeur avant changement (pour la rétablir si la saisie est annulée) */
+document.addEventListener('focusin', e => {
+  const t = e.target;
+  if (t && t.tagName === 'SELECT' && t.querySelector(`option[value="${OPT_AUTRE_DUREE}"]`)) t.dataset.avant = t.value;
+}, true);
+/* Choix « Autre durée… » : demande la durée AVANT les traitements habituels du changement */
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!t || t.tagName !== 'SELECT' || t.value !== OPT_AUTRE_DUREE) return;
+  const avant = t.dataset.avant && t.dataset.avant !== OPT_AUTRE_DUREE ? t.dataset.avant : '0';
+  const saisie = prompt('Durée en heures (ex. 12 ; 12,5 ; 12h30) :', '');
+  const h = Math.round(_lireDureeSaisie(saisie) * 100) / 100;
+  if (saisie === null || !(h >= 0) || h > 24) {
+    if (saisie !== null) alert('Durée invalide : indiquez un nombre d\'heures entre 0 et 24.');
+    t.value = avant;
+    e.stopImmediatePropagation();   // rien n'est enregistré
+    return;
+  }
+  t.innerHTML = genOptionsHeures(h);
+  t.value = String(h);
+  t.dataset.avant = String(h);
+  // la suite (enregistrement, recalcul, dépassement…) se fait par le onchange habituel du champ
+}, true);
 
 /* Récupère les noms de chantiers du prévisionnel pour le mois précédent,
    le mois en cours et les 3 mois suivants (gère le passage d'année dans
