@@ -220,6 +220,8 @@
   .cl-op.cl-op-encours  { color:#9a3412; background:#ffedd5; border-color:#fdba74; }
   .cl-op.cl-op-prevue   { color:#1d4ed8; background:#eff6ff; border-color:#bfdbfe; }
   .cl-etat { font-size:0.8rem; }
+  .cl-ligne-op { min-height:24px; display:flex; align-items:center; }
+  .cl-ligne-op + .cl-ligne-op { margin-top:4px; }
   .cl-etat-realisee { color:#15803d; } .cl-etat-encours { color:#c2410c; font-weight:700; } .cl-etat-prevue { color:#2563eb; }
   .cl-op { font-size:0.74rem; font-weight:700; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:999px; padding:0 7px; white-space:nowrap; }
 </style>
@@ -708,7 +710,7 @@ function _majEnteteClients(garage) {
   if (rech) rech.placeholder = garage ? '🔍 Immatriculation, client, véhicule…' : '🔍 Rechercher un client…';
   const sel = tr.querySelector('.col-sel').outerHTML;
   tr.innerHTML = sel + (garage
-    ? '<th>Immatriculation</th><th>Client</th><th>Véhicule</th><th>Adresse</th><th>Téléphone</th><th>Email</th><th>Dernière / prochaine opération</th><th></th>'
+    ? '<th>Immatriculation</th><th>Client</th><th>Véhicule</th><th>Adresse</th><th>Téléphone</th><th>Email</th><th>Opération</th><th title="Vert : réalisée · orange : en cours · bleu : prévue">Date</th><th></th>'
     : '<th>Nom</th><th>Adresse</th><th>Ville</th><th>Téléphone</th><th>Email</th><th>Dernière intervention</th><th></th>');
 }
 
@@ -719,7 +721,7 @@ function rendreClients(liste) {
   _majEnteteClients(garage);
   if (garage) _infosVeh = _infosVehicules();
   if (!liste.length) {
-    tbody.innerHTML = '<tr><td colspan="' + (garage ? 9 : 8) + '" class="clients-vide">' + (_clients.length
+    tbody.innerHTML = '<tr><td colspan="' + (garage ? 10 : 8) + '" class="clients-vide">' + (_clients.length
       ? 'Aucun client ne correspond à la recherche.'
       : 'Aucun client pour l’instant. Ils apparaîtront ici dès qu’un chantier sera saisi dans le planning ou le prévisionnel' + (_henrriActif ? ', ou après « Actualiser depuis Henrri ».' : '.')) + '</td></tr>';
     return;
@@ -755,18 +757,25 @@ function rendreClients(liste) {
       // En cours = véhicule planifié aujourd'hui, ou même opération commencée et reprise dans les 30 jours.
       const enCoursSuite = v.derniereDate && v.prochaineDate && v.derniereOp && v.derniereOp === v.prochaineOp
         && (new Date(v.prochaineDate) - new Date(v.derniereDate)) <= 30 * 86400000;
-      const blocOp = (etat, opTxt, txtDate) => `${opTxt ? '<span class="cl-op cl-op-' + etat + '">🔧 ' + _clEsc(opTxt) + '</span><br>' : ''}<span class="cl-etat cl-etat-${etat}">${txtDate}</span>`;
+      // Une ligne par opération : badge dans la colonne Opération, état + date dans la colonne voisine (lignes alignées)
+      const blocOp = (etat, opTxt, txtDate) => ({
+        op: `<div class="cl-ligne-op">${opTxt ? '<span class="cl-op cl-op-' + etat + '">🔧 ' + _clEsc(opTxt) + '</span>' : '<span style="color:#94a3b8;">—</span>'}</div>`,
+        etat: `<div class="cl-ligne-op"><span class="cl-etat cl-etat-${etat}">${txtDate}</span></div>`
+      });
       const blocs = [];
       if (v.aujourdhui || enCoursSuite) {
-        const deb = v.aujourdhui ? '' : ' depuis le ' + _isoFr(v.derniereDate);
-        blocs.push(blocOp('encours', v.aujourdhui ? (v.opJour || v.derniereOp) : v.derniereOp, 'en cours' + deb + (enCoursSuite || (v.prochaineDate && v.prochaineOp === (v.opJour || v.derniereOp)) ? ' → ' + _isoFr(v.prochaineDate) : '')));
+        const court = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
+        const deb = v.aujourdhui ? '' : ' ' + court(v.derniereDate);
+        const fin = (enCoursSuite || (v.prochaineDate && v.prochaineOp === (v.opJour || v.derniereOp))) ? ' → ' + court(v.prochaineDate) : '';
+        blocs.push(blocOp('encours', v.aujourdhui ? (v.opJour || v.derniereOp) : v.derniereOp, 'en cours' + deb + fin));
         if (v.prochaineDate && v.prochaineOp && v.prochaineOp !== (v.aujourdhui ? (v.opJour || v.derniereOp) : v.derniereOp))
-          blocs.push(blocOp('prevue', v.prochaineOp, 'prévue le ' + _isoFr(v.prochaineDate)));
+          blocs.push(blocOp('prevue', v.prochaineOp, _isoFr(v.prochaineDate)));
       } else {
-        if (v.derniereDate) blocs.push(blocOp('realisee', v.derniereOp, 'réalisée le ' + _isoFr(v.derniereDate)));
-        if (v.prochaineDate) blocs.push(blocOp('prevue', v.prochaineOp, 'prévue le ' + _isoFr(v.prochaineDate)));
+        if (v.derniereDate) blocs.push(blocOp('realisee', v.derniereOp, _isoFr(v.derniereDate)));
+        if (v.prochaineDate) blocs.push(blocOp('prevue', v.prochaineOp, _isoFr(v.prochaineDate)));
       }
-      const op = blocs.length ? blocs.join('<div style="height:5px;"></div>') : _isoFr(_derniereClient(c));
+      const colOp = blocs.length ? blocs.map(b => b.op).join('') : '<span style="color:#94a3b8;">—</span>';
+      const colEtat = blocs.length ? blocs.map(b => b.etat).join('') : _isoFr(_derniereClient(c));
       return `<tr class="${coche ? 'cl-selection' : ''}${c.masque ? ' cl-masque' : ''}">
       <td class="col-sel"><input type="checkbox" ${coche ? 'checked' : ''} onclick="basculerSelection(${_jsArg(c.k)}, this.checked)"></td>
       <td><b class="cl-immat">${_clEsc(c.nom)}</b>${msq}${dbl}${inc}</td>
@@ -775,7 +784,8 @@ function rendreClients(liste) {
       <td>${_clEsc(c.adresse).replace(/\n/g, '<br>')}${c.ville ? (c.adresse ? '<br>' : '') + _clEsc(c.ville) : ''}</td>
       <td>${_clEsc(c.telephone)}</td>
       <td>${_clEsc(c.email)}</td>
-      <td style="font-size:0.85rem;">${op}</td>
+      <td style="font-size:0.85rem;">${colOp}</td>
+      <td style="font-size:0.85rem;white-space:nowrap;">${colEtat}</td>
       ${actions}
     </tr>`;
     }
