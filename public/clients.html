@@ -215,6 +215,12 @@
       padding: 0.7rem 1rem; border-radius: 6px; margin: 1rem 0; font-size: 0.88rem;
     }
     .cl-immat { letter-spacing:.5px; font-size:0.98rem; }
+  /* État des opérations (client garagiste) : réalisée / en cours / prévue */
+  .cl-op.cl-op-realisee { color:#166534; background:#dcfce7; border-color:#86efac; }
+  .cl-op.cl-op-encours  { color:#9a3412; background:#ffedd5; border-color:#fdba74; }
+  .cl-op.cl-op-prevue   { color:#1d4ed8; background:#eff6ff; border-color:#bfdbfe; }
+  .cl-etat { font-size:0.8rem; }
+  .cl-etat-realisee { color:#15803d; } .cl-etat-encours { color:#c2410c; font-weight:700; } .cl-etat-prevue { color:#2563eb; }
   .cl-op { font-size:0.74rem; font-weight:700; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:999px; padding:0 7px; white-space:nowrap; }
 </style>
 </head>
@@ -682,6 +688,7 @@ function _infosVehicules() {
     [['clientNom', 'client'], ['vehMarque', 'marque'], ['vehKm', 'km'], ['vehVin', 'vin']].forEach(([src, dst]) => {
       if (e[src] && (!r['d_' + dst] || d >= r['d_' + dst])) { r[dst] = e[src]; r['d_' + dst] = d; }
     });
+    if (d === auj) { r.aujourdhui = true; r.opJour = e.operation || r.opJour || ''; }
     if (d <= auj) { if (!r.derniereDate || d > r.derniereDate || (d === r.derniereDate && e.operation)) { r.derniereDate = d; r.derniereOp = e.operation || r.derniereOp || ''; } }
     else if (!r.prochaineDate || d < r.prochaineDate) { r.prochaineDate = d; r.prochaineOp = e.operation || ''; }
   });
@@ -701,7 +708,7 @@ function _majEnteteClients(garage) {
   if (rech) rech.placeholder = garage ? '🔍 Immatriculation, client, véhicule…' : '🔍 Rechercher un client…';
   const sel = tr.querySelector('.col-sel').outerHTML;
   tr.innerHTML = sel + (garage
-    ? '<th>Immatriculation</th><th>Client</th><th>Véhicule</th><th>Adresse</th><th>Téléphone</th><th>Email</th><th>Dernière opération</th><th></th>'
+    ? '<th>Immatriculation</th><th>Client</th><th>Véhicule</th><th>Adresse</th><th>Téléphone</th><th>Email</th><th>Dernière / prochaine opération</th><th></th>'
     : '<th>Nom</th><th>Adresse</th><th>Ville</th><th>Téléphone</th><th>Email</th><th>Dernière intervention</th><th></th>');
 }
 
@@ -744,9 +751,22 @@ function rendreClients(liste) {
     if (garage) {
       const v = _vehDe(c, _infosVeh) || {};
       const veh = [v.marque, v.km ? Number(v.km).toLocaleString('fr-FR') + ' km' : '', v.vin ? 'VIN ' + v.vin : ''].filter(Boolean);
-      const op = v.derniereDate
-        ? `${v.derniereOp ? '<span class="cl-op">🔧 ' + _clEsc(v.derniereOp) + '</span><br>' : ''}${_isoFr(v.derniereDate)}`
-        : (v.prochaineDate ? `${v.prochaineOp ? '<span class="cl-op">🔧 ' + _clEsc(v.prochaineOp) + '</span><br>' : ''}<span style="color:#2563eb;">prévue le ${_isoFr(v.prochaineDate)}</span>` : _isoFr(_derniereClient(c)));
+      // Opérations colorées selon leur état : réalisée (vert), en cours (orange), prévue (bleu).
+      // En cours = véhicule planifié aujourd'hui, ou même opération commencée et reprise dans les 30 jours.
+      const enCoursSuite = v.derniereDate && v.prochaineDate && v.derniereOp && v.derniereOp === v.prochaineOp
+        && (new Date(v.prochaineDate) - new Date(v.derniereDate)) <= 30 * 86400000;
+      const blocOp = (etat, opTxt, txtDate) => `${opTxt ? '<span class="cl-op cl-op-' + etat + '">🔧 ' + _clEsc(opTxt) + '</span><br>' : ''}<span class="cl-etat cl-etat-${etat}">${txtDate}</span>`;
+      const blocs = [];
+      if (v.aujourdhui || enCoursSuite) {
+        const deb = v.aujourdhui ? '' : ' depuis le ' + _isoFr(v.derniereDate);
+        blocs.push(blocOp('encours', v.aujourdhui ? (v.opJour || v.derniereOp) : v.derniereOp, 'en cours' + deb + (enCoursSuite || (v.prochaineDate && v.prochaineOp === (v.opJour || v.derniereOp)) ? ' → ' + _isoFr(v.prochaineDate) : '')));
+        if (v.prochaineDate && v.prochaineOp && v.prochaineOp !== (v.aujourdhui ? (v.opJour || v.derniereOp) : v.derniereOp))
+          blocs.push(blocOp('prevue', v.prochaineOp, 'prévue le ' + _isoFr(v.prochaineDate)));
+      } else {
+        if (v.derniereDate) blocs.push(blocOp('realisee', v.derniereOp, 'réalisée le ' + _isoFr(v.derniereDate)));
+        if (v.prochaineDate) blocs.push(blocOp('prevue', v.prochaineOp, 'prévue le ' + _isoFr(v.prochaineDate)));
+      }
+      const op = blocs.length ? blocs.join('<div style="height:5px;"></div>') : _isoFr(_derniereClient(c));
       return `<tr class="${coche ? 'cl-selection' : ''}${c.masque ? ' cl-masque' : ''}">
       <td class="col-sel"><input type="checkbox" ${coche ? 'checked' : ''} onclick="basculerSelection(${_jsArg(c.k)}, this.checked)"></td>
       <td><b class="cl-immat">${_clEsc(c.nom)}</b>${msq}${dbl}${inc}</td>
