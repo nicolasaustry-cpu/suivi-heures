@@ -326,7 +326,7 @@
     var m = document.createElement('div');
     m.id = 'coord-modal';
     m.innerHTML =
-      '<div class="cm"><div class="cm-h"><div><b>📍 Coordonnées du chantier</b><div class="cm-sub" id="coord-sub"></div></div>' +
+      '<div class="cm"><div class="cm-h"><div><b>📍 Coordonnées du client</b><div class="cm-sub" id="coord-sub"></div></div>' +
       '<button type="button" class="cm-x" onclick="Coord.fermer()">✕</button></div>' +
       '<div class="cm-b">' +
       '<div class="cm-ch"><label>Adresse</label><textarea id="coord-adresse" placeholder="N°, rue, complément…"></textarea></div>' +
