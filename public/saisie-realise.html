@@ -18,7 +18,12 @@
     .sr-form label { display:block; font-size:0.78rem; font-weight:600; color:#334155; margin-bottom:3px; text-transform:uppercase; letter-spacing:.3px; }
     .sr-form input, .sr-form select, .sr-barre select, .sr-barre input { padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; font-size:0.9rem; background:#fff; }
     #sr-immat { width:150px; text-transform:uppercase; font-weight:700; letter-spacing:.5px; }
-    #sr-total { width:90px; text-align:right; }
+    .sr-ligne { display:flex; gap:8px; align-items:center; }
+    .sr-ligne select { padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; font-size:0.9rem; min-width:200px; background:#fff; }
+    .sr-ligne input { width:90px; text-align:right; padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; font-size:0.9rem; }
+    .sr-ligne .sr-lbl { font-size:0.78rem; font-weight:600; color:#334155; text-transform:uppercase; letter-spacing:.3px; width:70px; }
+    .sr-ligne .sr-retirer { background:none; border:1px solid #e2e8f0; color:#94a3b8; border-radius:6px; width:30px; height:32px; cursor:pointer; }
+    .sr-ligne .sr-retirer:hover { color:#b91c1c; border-color:#fecaca; }
     .sr-btn { border:none; border-radius:7px; padding:8px 14px; font-size:0.86rem; font-weight:700; cursor:pointer; }
     .sr-btn-ok { background:#16a34a; color:#fff; } .sr-btn-ok:hover { background:#15803d; }
     .sr-btn-bleu { background:#0f3a8a; color:#fff; }
@@ -83,13 +88,17 @@
     <h2>➕ Nouvelle saisie</h2>
     <div class="sr-form">
       <div><label for="sr-date">Date</label><input type="date" id="sr-date" onchange="majPrevuDuJour()"></div>
-      <div><label for="sr-sal">Salarié</label><select id="sr-sal" onchange="majPrevuDuJour()"></select></div>
       <div><label for="sr-immat">Immatriculation</label><input type="text" id="sr-immat" list="sr-immat-liste" autocomplete="off" placeholder="AB-123-CD" maxlength="20"></div>
       <datalist id="sr-immat-liste"></datalist>
-      <div><label for="sr-total">Total (h)</label><input type="text" id="sr-total" placeholder="1,5" inputmode="decimal"></div>
+    </div>
+    <!-- Une ligne par salarié ayant travaillé sur le véhicule ce jour-là -->
+    <div id="sr-lignes" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+      <button type="button" class="sr-btn" style="background:#eff6ff;color:#0f3a8a;border:1px solid #bfdbfe;" onclick="ajouterLigneSal()">➕ Ajouter un salarié</button>
       <button type="button" class="sr-btn sr-btn-ok" id="sr-ajouter" onclick="ajouterSaisie()">✔ Enregistrer</button>
     </div>
-    <div class="sr-aide">Total en heures : 1,5 · 1h30 · 1:30 sont acceptés. Touche Entrée pour enregistrer.</div>
+    <div class="sr-aide">Total en heures : 1,5 · 1h30 · 1:30 sont acceptés. Touche Entrée pour enregistrer.
+      Plusieurs salariés sur le même véhicule : « ➕ Ajouter un salarié », une ligne chacun.</div>
     <div class="sr-msg" id="sr-msg"></div>
 
     <div id="sr-prevu-bloc" style="display:none;margin-top:10px;">
@@ -146,11 +155,35 @@ function salaries() {
 }
 function nomSal(s) { return ((s.prenom || '') + ' ' + (s.nom || '')).trim(); }
 
+function optionsSal(sel) {
+  return salaries().map(s => `<option value="${esc(s.id)}"${String(s.id) === String(sel) ? ' selected' : ''}>${esc(nomSal(s))}</option>`).join('');
+}
 function remplirSalaries() {
-  const ss = salaries();
-  const opts = ss.map(s => `<option value="${esc(s.id)}">${esc(nomSal(s))}</option>`).join('');
-  document.getElementById('sr-sal').innerHTML = opts;
-  document.getElementById('sr-filtre-sal').innerHTML = '<option value="">Tous</option>' + opts;
+  document.getElementById('sr-filtre-sal').innerHTML = '<option value="">Tous</option>' + optionsSal('');
+  if (!document.querySelector('#sr-lignes .sr-ligne')) ajouterLigneSal();
+}
+/* Ligne salarié + total ; par défaut le premier salarié pas encore choisi */
+function ajouterLigneSal(salId, total) {
+  const zone = document.getElementById('sr-lignes');
+  const pris = [...zone.querySelectorAll('select')].map(x => x.value);
+  if (salId == null) { const libre = salaries().find(s => !pris.includes(String(s.id))); salId = libre ? libre.id : ''; }
+  const div = document.createElement('div');
+  div.className = 'sr-ligne';
+  div.innerHTML = `<span class="sr-lbl">Salarié</span><select>${optionsSal(salId)}</select>
+    <span class="sr-lbl" style="width:auto;">Total (h)</span><input type="text" placeholder="1,5" inputmode="decimal" value="${esc(total || '')}">
+    <button type="button" class="sr-retirer" title="Retirer cette ligne">✕</button>`;
+  div.querySelector('.sr-retirer').onclick = () => { div.remove(); if (!zone.querySelector('.sr-ligne')) ajouterLigneSal(); };
+  div.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter') ajouterSaisie(); });
+  zone.appendChild(div);
+  if (total == null) setTimeout(() => div.querySelector('input').focus(), 0);
+  return div;
+}
+function reinitLignes() {
+  const zone = document.getElementById('sr-lignes');
+  const premier = zone.querySelector('select');
+  const sal = premier ? premier.value : null;
+  zone.innerHTML = '';
+  ajouterLigneSal(sal, '');
 }
 
 /* Pavés du planning (heuresdata) : { salId, date, nom, heures, operation } */
@@ -177,12 +210,24 @@ function operationDe(nom, date, salId) {
   return '';
 }
 
-/* Immatriculations proposées : véhicules du planning sur ±1 mois autour de la date */
+/* Immatriculations proposées : tous les véhicules du planning prévu (toutes dates) et du
+   prévisionnel ; les plus proches de la date de saisie en premier */
 function majListeImmat() {
-  const d = new Date((document.getElementById('sr-date').value || isoJour(new Date())) + 'T00:00:00');
-  const min = isoJour(new Date(d.getFullYear(), d.getMonth() - 1, 1));
-  const max = isoJour(new Date(d.getFullYear(), d.getMonth() + 2, 0));
-  const noms = [...new Set(pavesPlanning().filter(p => p.date >= min && p.date <= max).map(p => p.nom))].sort();
+  const ref = (document.getElementById('sr-date').value || isoJour(new Date()));
+  const ecart = {};   // immat -> plus petit écart (jours) avec la date de saisie
+  const noter = (nom, date) => {
+    const n = String(nom || '').trim().toUpperCase();
+    if (!n || n === TNA || n === 'ABSENCE') return;
+    const e = Math.abs((new Date(date + 'T00:00:00') - new Date(ref + 'T00:00:00')) / 86400000);
+    if (!(n in ecart) || e < ecart[n]) ecart[n] = e;
+  };
+  pavesPlanning().forEach(p => noter(p.nom, p.date));
+  const prev = lire('previsionnel_data', {}) || {};
+  Object.keys(prev).forEach(a => Object.keys(prev[a] || {}).forEach(m => {
+    const dm = prev[a][m];
+    if (dm && Array.isArray(dm.chantiers)) dm.chantiers.forEach(c => noter(c && c.client, a + '-' + pad(+m + 1) + '-15'));
+  }));
+  const noms = Object.keys(ecart).sort((x, y) => ecart[x] - ecart[y] || x.localeCompare(y));
   document.getElementById('sr-immat-liste').innerHTML = noms.map(n => `<option value="${esc(n)}"></option>`).join('');
 }
 
@@ -211,8 +256,9 @@ function majPrevuDuJour() {
       <td>${p.operation ? `<span class="sr-op">🔧 ${esc(p.operation)}</span>` : ''}</td>
       <td class="n">${fmtH(p.heures * 60)}</td>
       <td class="n">${fait ? '' : `<input type="text" id="sr-pv-${i}" value="${String(p.heures).replace('.', ',')}" inputmode="decimal">`}</td>
-      <td>${fait ? '<span class="sr-fait">✔ saisi</span>'
-        : `<button type="button" class="sr-btn sr-btn-ok" onclick="validerPrevu(${i}, '${esc(p.salId)}', '${esc(p.nom)}')">✔ Valider</button>`}</td>
+      <td style="white-space:nowrap;">${fait ? '<span class="sr-fait">✔ saisi</span>'
+        : `<button type="button" class="sr-btn sr-btn-ok" onclick="validerPrevu(${i}, '${esc(p.salId)}', '${esc(p.nom)}')">✔ Valider</button>`}
+        <button type="button" class="sr-btn" style="background:#eff6ff;color:#0f3a8a;border:1px solid #bfdbfe;padding:4px 8px;font-size:0.78rem;" title="Saisir un autre salarié sur ce véhicule" onclick="autreSalarie('${esc(p.nom)}')">➕ salarié</button></td>
     </tr>`;
   }).join('');
 }
@@ -229,6 +275,15 @@ async function envoyer(salId, date, nom, minutes) {
   return d;
 }
 
+/* Depuis le prévu : saisir un autre salarié sur le même véhicule (formulaire du haut prérempli) */
+function autreSalarie(nom) {
+  document.getElementById('sr-immat').value = nom;
+  const zone = document.getElementById('sr-lignes');
+  const vide = [...zone.querySelectorAll('.sr-ligne')].find(l => !l.querySelector('input').value.trim());
+  const ligne = vide || ajouterLigneSal();
+  ligne.querySelector('input').focus();
+  document.getElementById('sr-immat').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
 async function validerPrevu(i, salId, nom) {
   const inp = document.getElementById('sr-pv-' + i);
   const min = versMinutes(inp ? inp.value : '');
@@ -243,25 +298,37 @@ async function validerPrevu(i, salId, nom) {
 
 async function ajouterSaisie() {
   const date = document.getElementById('sr-date').value;
-  const salId = document.getElementById('sr-sal').value;
   const immEl = document.getElementById('sr-immat');
   const nom = (immEl.value || '').trim().toUpperCase().replace(/\s+/g, ' ');
-  const totEl = document.getElementById('sr-total');
-  const min = versMinutes(totEl.value);
   if (!date) { msg('Indiquez la date.', false); return; }
-  if (!salId) { msg('Choisissez le salarié.', false); return; }
   if (!nom) { msg('Indiquez l\'immatriculation.', false); immEl.focus(); return; }
-  if (!(min > 0) || min > 24 * 60) { msg('Total invalide : saisissez par exemple 1,5 ou 1h30.', false); totEl.focus(); return; }
-  if (dejaSaisi(salId, date, nom) && !confirm('Une saisie existe déjà pour ce véhicule, ce salarié et cette date.\nAjouter une seconde ligne ?')) return;
+  // Lignes salarié + total (lignes sans total ignorées si au moins une est remplie)
+  const lignes = [...document.querySelectorAll('#sr-lignes .sr-ligne')].map(l => ({
+    el: l, salId: l.querySelector('select').value, brut: (l.querySelector('input').value || '').trim()
+  }));
+  const remplies = lignes.filter(l => l.brut);
+  if (!remplies.length) { msg('Indiquez le total d\'heures.', false); const i = lignes[0] && lignes[0].el.querySelector('input'); if (i) i.focus(); return; }
+  for (const l of remplies) {
+    l.min = versMinutes(l.brut);
+    if (!l.salId) { msg('Choisissez le salarié de chaque ligne.', false); return; }
+    if (!(l.min > 0) || l.min > 24 * 60) { msg('Total invalide : saisissez par exemple 1,5 ou 1h30.', false); l.el.querySelector('input').focus(); return; }
+  }
+  const ids = remplies.map(l => l.salId);
+  if (new Set(ids).size !== ids.length && !confirm('Le même salarié figure sur plusieurs lignes. Enregistrer quand même ?')) return;
+  const doublons = remplies.filter(l => dejaSaisi(l.salId, date, nom));
+  if (doublons.length && !confirm('Une saisie existe déjà pour ce véhicule et cette date pour '
+    + doublons.map(l => nomSal(salaries().find(s => String(s.id) === String(l.salId)) || {})).join(', ') + '.\nAjouter quand même ?')) return;
   const btn = document.getElementById('sr-ajouter');
   btn.disabled = true;
+  let ok = 0, total = 0;
   try {
-    await envoyer(salId, date, nom, min);
-    msg('✔ ' + nom + ' : ' + fmtH(min) + ' enregistrées', true);
-    immEl.value = ''; totEl.value = '';
+    for (const l of remplies) { await envoyer(l.salId, date, nom, l.min); ok++; total += l.min; l.el.remove(); }
+    msg('✔ ' + nom + ' : ' + fmtH(total) + ' enregistrées' + (ok > 1 ? ' (' + ok + ' salariés)' : ''), true);
+    immEl.value = '';
+    reinitLignes();
     immEl.focus();
-    await chargerMois(true);
-  } catch (e) { msg(e.message, false); }
+  } catch (e) { msg((ok ? ok + ' ligne(s) enregistrée(s) ; ' : '') + e.message, false); }
+  await chargerMois(true);
   btn.disabled = false;
 }
 
@@ -338,7 +405,7 @@ function initPage() {
 }
 window.addEventListener('DOMContentLoaded', initPage);
 window.addEventListener('donnees-chargees', initPage);
-['sr-immat', 'sr-total'].forEach(id => document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') ajouterSaisie(); }));
+document.getElementById('sr-immat').addEventListener('keydown', e => { if (e.key === 'Enter') ajouterSaisie(); });
 document.getElementById('sr-date').addEventListener('change', () => {
   // le mois affiché suit la date de saisie
   const m = document.getElementById('sr-date').value.slice(0, 7);
