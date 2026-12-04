@@ -84,10 +84,20 @@
     <strong>temps constaté</strong> des temps de référence.
   </p>
 
+  <!-- Prévus du planning restant à saisir : une ligne par pavé ; disparaît une fois les heures enregistrées -->
   <div class="sr-carte">
-    <h2>➕ Nouvelle saisie</h2>
+    <h2>📋 Prévus du planning à saisir <span id="sr-prevu-compte" style="font-weight:400;font-size:0.85rem;color:#64748b;"></span></h2>
+    <div class="sr-aide" style="margin:-4px 0 8px;">Tous les véhicules planifiés jusqu'à aujourd'hui sur le mois affiché plus bas, non encore saisis.
+      Le réalisé est prérempli avec le prévu : corrigez si besoin puis ✔. « ➕ salarié » ajoute un salarié qui a aussi travaillé sur le véhicule.</div>
+    <table class="sr sr-prevu"><thead><tr><th>Date</th><th>Salarié</th><th>Immatriculation</th><th>Opération</th><th class="n">Prévu</th><th class="n">Réalisé (h)</th><th></th></tr></thead>
+      <tbody id="sr-prevu-tbody"><tr><td colspan="7" class="sr-vide">Chargement…</td></tr></tbody></table>
+    <div class="sr-msg" id="sr-msg-prevu"></div>
+  </div>
+
+  <div class="sr-carte">
+    <h2>➕ Saisie libre</h2>
     <div class="sr-form">
-      <div><label for="sr-date">Date</label><input type="date" id="sr-date" onchange="majPrevuDuJour()"></div>
+      <div><label for="sr-date">Date</label><input type="date" id="sr-date" onchange="majListeImmat()"></div>
       <div><label for="sr-immat">Immatriculation</label><input type="text" id="sr-immat" list="sr-immat-liste" autocomplete="off" placeholder="AB-123-CD" maxlength="20"></div>
       <datalist id="sr-immat-liste"></datalist>
     </div>
@@ -101,11 +111,6 @@
       Plusieurs salariés sur le même véhicule : « ➕ Ajouter un salarié », une ligne chacun.</div>
     <div class="sr-msg" id="sr-msg"></div>
 
-    <div id="sr-prevu-bloc" style="display:none;margin-top:10px;">
-      <div style="font-size:0.82rem;font-weight:700;color:#334155;margin-bottom:5px;">Prévu au planning ce jour-là — à valider en un clic</div>
-      <table class="sr sr-prevu"><thead><tr><th>Salarié</th><th>Immatriculation</th><th>Opération</th><th class="n">Prévu</th><th class="n">Réalisé</th><th></th></tr></thead>
-        <tbody id="sr-prevu-tbody"></tbody></table>
-    </div>
   </div>
 
   <div class="sr-carte">
@@ -236,32 +241,79 @@ function dejaSaisi(salId, date, nom) {
   return !!(s && (s.chantiers || []).some(c => String(c.nom || '').trim().toUpperCase() === nom));
 }
 
-/* Pavés prévus à la date choisie (tous salariés), pour valider en un clic */
-function majPrevuDuJour() {
+/* Prévus à saisir : pavés du planning du mois affiché, jusqu'à aujourd'hui, sans réalisé
+   correspondant (même salarié, même jour, même véhicule). Une ligne par pavé. */
+let _prevusAffiches = [];
+function rendrePrevus() {
   majListeImmat();
-  const date = document.getElementById('sr-date').value;
-  const bloc = document.getElementById('sr-prevu-bloc');
   const tb = document.getElementById('sr-prevu-tbody');
-  if (!date) { bloc.style.display = 'none'; return; }
+  const mois = document.getElementById('sr-mois').value;
+  const auj = isoJour(new Date());
   const ss = salaries();
-  const lignes = pavesPlanning().filter(p => p.date === date).sort((a, b) => (a.salId - b.salId) || a.nom.localeCompare(b.nom));
-  if (!lignes.length) { bloc.style.display = 'none'; return; }
-  bloc.style.display = 'block';
-  tb.innerHTML = lignes.map((p, i) => {
+  // un pavé par salarié / jour / véhicule (heures cumulées si plusieurs pavés identiques)
+  const map = {};
+  pavesPlanning().forEach(p => {
+    if (!mois || !p.date.startsWith(mois) || p.date > auj) return;
+    if (dejaSaisi(p.salId, p.date, p.nom)) return;
+    const k = p.salId + '|' + p.date + '|' + p.nom;
+    if (!map[k]) map[k] = Object.assign({}, p); else map[k].heures += p.heures;
+  });
+  _prevusAffiches = Object.values(map).sort((a, b) => a.date.localeCompare(b.date) || a.nom.localeCompare(b.nom) || (a.salId - b.salId));
+  const cpt = document.getElementById('sr-prevu-compte');
+  if (cpt) cpt.textContent = _prevusAffiches.length ? '— ' + _prevusAffiches.length + ' à saisir' : '';
+  if (!_prevusAffiches.length) { tb.innerHTML = '<tr><td colspan="7" class="sr-vide">✔ Tout le prévu du mois jusqu\'à aujourd\'hui est saisi.</td></tr>'; return; }
+  tb.innerHTML = _prevusAffiches.map((p, i) => {
     const s = ss.find(x => String(x.id) === String(p.salId));
-    const fait = dejaSaisi(p.salId, p.date, p.nom);
-    return `<tr>
+    return `<tr data-i="${i}">
+      <td>${esc(new Date(p.date + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</td>
       <td>${esc(s ? nomSal(s) : 'Salarié ' + p.salId)}</td>
       <td class="sr-immat">${esc(p.nom)}</td>
       <td>${p.operation ? `<span class="sr-op">🔧 ${esc(p.operation)}</span>` : ''}</td>
       <td class="n">${fmtH(p.heures * 60)}</td>
-      <td class="n">${fait ? '' : `<input type="text" id="sr-pv-${i}" value="${String(p.heures).replace('.', ',')}" inputmode="decimal">`}</td>
-      <td style="white-space:nowrap;">${fait ? '<span class="sr-fait">✔ saisi</span>'
-        : `<button type="button" class="sr-btn sr-btn-ok" onclick="validerPrevu(${i}, '${esc(p.salId)}', '${esc(p.nom)}')">✔ Valider</button>`}
-        <button type="button" class="sr-btn" style="background:#eff6ff;color:#0f3a8a;border:1px solid #bfdbfe;padding:4px 8px;font-size:0.78rem;" title="Saisir un autre salarié sur ce véhicule" onclick="autreSalarie('${esc(p.nom)}')">➕ salarié</button></td>
+      <td class="n"><input type="text" class="sr-pv-h" value="${String(Math.round(p.heures * 100) / 100).replace('.', ',')}" inputmode="decimal"
+        onkeydown="if(event.key==='Enter')validerPrevu(${i})"></td>
+      <td style="white-space:nowrap;"><button type="button" class="sr-btn sr-btn-ok" onclick="validerPrevu(${i})">✔</button>
+        <button type="button" class="sr-btn" style="background:#eff6ff;color:#0f3a8a;border:1px solid #bfdbfe;padding:4px 8px;font-size:0.78rem;" title="Un autre salarié a aussi travaillé sur ce véhicule ce jour-là" onclick="ligneAutreSalarie(this, ${i})">➕ salarié</button></td>
     </tr>`;
   }).join('');
 }
+/* Sous-ligne « autre salarié » sur le même véhicule et le même jour */
+function ligneAutreSalarie(btn, i) {
+  const p = _prevusAffiches[i];
+  const tr = btn.closest('tr');
+  const nv = document.createElement('tr');
+  nv.className = 'sr-sous';
+  const autre = salaries().find(s => String(s.id) !== String(p.salId));
+  nv.innerHTML = `<td style="color:#94a3b8;">↳</td>
+    <td><select style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;">${optionsSal(autre ? autre.id : '')}</select></td>
+    <td class="sr-immat">${esc(p.nom)}</td><td></td><td></td>
+    <td class="n"><input type="text" placeholder="1,5" inputmode="decimal"></td>
+    <td style="white-space:nowrap;"><button type="button" class="sr-btn sr-btn-ok">✔</button>
+      <button type="button" class="sr-btn" style="background:#f1f5f9;color:#475569;padding:4px 8px;font-size:0.78rem;" title="Retirer">✕</button></td>`;
+  // à la suite des éventuelles sous-lignes déjà ajoutées pour ce véhicule
+  let apres = tr;
+  while (apres.nextElementSibling && apres.nextElementSibling.classList.contains('sr-sous')) apres = apres.nextElementSibling;
+  apres.after(nv);
+  const inp = nv.querySelector('input');
+  const [ok, retirer] = nv.querySelectorAll('button');
+  retirer.onclick = () => nv.remove();
+  const valider = async () => {
+    const min = versMinutes(inp.value);
+    const salId = nv.querySelector('select').value;
+    if (!(min > 0) || min > 24 * 60) { msgPrevu('Total invalide : saisissez par exemple 1,5 ou 1h30.', false); inp.focus(); return; }
+    ok.disabled = true;
+    try {
+      await envoyer(salId, p.date, p.nom, min);
+      msgPrevu('✔ ' + p.nom + ' : ' + fmtH(min) + ' enregistrées', true);
+      nv.remove();
+      await chargerMois(true);
+    } catch (e) { msgPrevu(e.message, false); ok.disabled = false; }
+  };
+  ok.onclick = valider;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') valider(); });
+  inp.focus();
+}
+function msgPrevu(t, ok) { const m = document.getElementById('sr-msg-prevu'); m.textContent = t || ''; m.style.color = ok ? '#16a34a' : '#b91c1c'; }
 
 async function envoyer(salId, date, nom, minutes) {
   const s = salaries().find(x => String(x.id) === String(salId)) || {};
@@ -275,25 +327,29 @@ async function envoyer(salId, date, nom, minutes) {
   return d;
 }
 
-/* Depuis le prévu : saisir un autre salarié sur le même véhicule (formulaire du haut prérempli) */
-function autreSalarie(nom) {
-  document.getElementById('sr-immat').value = nom;
-  const zone = document.getElementById('sr-lignes');
-  const vide = [...zone.querySelectorAll('.sr-ligne')].find(l => !l.querySelector('input').value.trim());
-  const ligne = vide || ajouterLigneSal();
-  ligne.querySelector('input').focus();
-  document.getElementById('sr-immat').scrollIntoView({ behavior: 'smooth', block: 'center' });
-}
-async function validerPrevu(i, salId, nom) {
-  const inp = document.getElementById('sr-pv-' + i);
+async function validerPrevu(i) {
+  const p = _prevusAffiches[i];
+  const tr = document.querySelector(`#sr-prevu-tbody tr[data-i="${i}"]`);
+  const inp = tr && tr.querySelector('.sr-pv-h');
   const min = versMinutes(inp ? inp.value : '');
-  if (!(min > 0)) { alert('Total invalide : saisissez par exemple 1,5 ou 1h30.'); if (inp) inp.focus(); return; }
-  const date = document.getElementById('sr-date').value;
+  if (!p) return;
+  if (!(min > 0) || min > 24 * 60) { msgPrevu('Total invalide : saisissez par exemple 1,5 ou 1h30.', false); if (inp) inp.focus(); return; }
+  const btns = tr ? tr.querySelectorAll('button') : [];
+  btns.forEach(b => b.disabled = true);
+  // Sous-lignes « autre salarié » encore remplies : enregistrées en même temps
+  const sous = [];
+  let n = tr ? tr.nextElementSibling : null;
+  while (n && n.classList.contains('sr-sous')) { sous.push(n); n = n.nextElementSibling; }
   try {
-    await envoyer(salId, date, nom, min);
-    msg('✔ ' + nom + ' : ' + fmtH(min) + ' enregistrées', true);
-    await chargerMois(true);
-  } catch (e) { msg(e.message, false); }
+    await envoyer(p.salId, p.date, p.nom, min);
+    let total = min, nb = 1;
+    for (const ss of sous) {
+      const m2 = versMinutes(ss.querySelector('input').value);
+      if (m2 > 0 && m2 <= 24 * 60) { await envoyer(ss.querySelector('select').value, p.date, p.nom, m2); total += m2; nb++; }
+    }
+    msgPrevu('✔ ' + p.nom + ' : ' + fmtH(total) + ' enregistrées' + (nb > 1 ? ' (' + nb + ' salariés)' : ''), true);
+    await chargerMois(true);   // la ligne disparaît (réalisé saisi)
+  } catch (e) { msgPrevu(e.message, false); btns.forEach(b => b.disabled = false); }
 }
 
 async function ajouterSaisie() {
@@ -354,7 +410,7 @@ async function chargerMois(silencieux) {
     _saisiesMois = (d && d.ok && Array.isArray(d.saisies)) ? d.saisies : [];
   } catch (_) { _saisiesMois = []; }
   rendreListe();
-  majPrevuDuJour();
+  rendrePrevus();
 }
 
 function rendreListe() {
