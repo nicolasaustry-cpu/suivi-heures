@@ -199,17 +199,28 @@
     return ch ? _norm(ch.operation) : '';
   }
 
-  /* Calcul des temps constatés sur les `nbMois` derniers mois (mois en cours compris).
+  /* Calcul des temps constatés sur une période.
+     periode = { debut:'AAAA-MM-JJ', fin:'AAAA-MM-JJ' } (bornes comprises),
+     ou un nombre de mois glissants (mois en cours compris, 12 par défaut).
      Renvoie { type: { moy, nb, total, interventions:[{chantier, mois, h, source}] } } */
-  async function calculerConstates(nbMois) {
-    nbMois = nbMois || 12;
+  async function calculerConstates(periode) {
     const heures = _lire('heuresdata', {}) || {};
     const prev = _lire('previsionnel_data', {}) || {};
     const auj = new Date(); auj.setHours(0, 0, 0, 0);
-    const debut = new Date(auj.getFullYear(), auj.getMonth() - (nbMois - 1), 1);
+    const _iso = d => d.getFullYear() + '-' + _pad(d.getMonth() + 1) + '-' + _pad(d.getDate());
+    let debut, fin;
+    if (periode && typeof periode === 'object' && periode.debut && periode.fin) {
+      debut = new Date(periode.debut + 'T00:00:00');
+      fin = new Date(periode.fin + 'T00:00:00');
+      if (fin < debut) { const x = debut; debut = fin; fin = x; }
+    } else {
+      const nbMois = parseInt(periode) || 12;
+      debut = new Date(auj.getFullYear(), auj.getMonth() - (nbMois - 1), 1);
+      fin = new Date(auj);
+    }
+    const debIso = _iso(debut), finIso = _iso(fin);
     const moisListe = [];
-    for (let i = 0; i < nbMois; i++) {
-      const d = new Date(debut.getFullYear(), debut.getMonth() + i, 1);
+    for (let d = new Date(debut.getFullYear(), debut.getMonth(), 1); d <= fin && moisListe.length < 240; d.setMonth(d.getMonth() + 1)) {
       moisListe.push(d.getFullYear() + '-' + _pad(d.getMonth() + 1));
     }
 
@@ -233,7 +244,7 @@
       opCreneau.set(m[1] + '|' + m[2] + '-' + m[3] + '-' + m[4] + '|' + nom, type);
       const d = new Date(annee, mi, +m[4]);
       const mois = m[2] + '-' + m[3];
-      if (d < auj && d >= debut) job(type, nom, mois).plan += parseFloat(e.heures) || 0;
+      if (d < auj && d >= debut && d <= fin) job(type, nom, mois).plan += parseFloat(e.heures) || 0;
     });
 
     const token = localStorage.getItem('syncToken');
@@ -244,6 +255,8 @@
           const d = await r.json();
           if (!d || !d.ok || !Array.isArray(d.saisies)) continue;
           d.saisies.forEach(s => {
+            const ds = String(s.date || '').slice(0, 10);
+            if (ds < debIso || ds > finIso) return;   // hors période
             (s.chantiers || []).forEach(c => {
               const min = parseFloat(c.dureeMin) || 0;   // temps travaillé, hors déplacement
               if (!min) return;

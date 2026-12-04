@@ -12,7 +12,7 @@
     .tr-intro { font-size:0.88rem; color:#475569; margin:0 0 1rem; max-width:900px; line-height:1.45; }
     .tr-barre { display:flex; gap:0.8rem; align-items:flex-end; flex-wrap:wrap; margin-bottom:1rem; }
     .tr-barre label { font-size:0.82rem; font-weight:600; display:block; margin-bottom:3px; color:#334155; }
-    .tr-barre select { padding:6px 10px; border:1px solid #d1d5db; border-radius:6px; font-size:0.9rem; background:#fff; }
+    .tr-barre select, .tr-barre input[type=date] { padding:6px 10px; border:1px solid #d1d5db; border-radius:6px; font-size:0.9rem; background:#fff; font-family:inherit; }
     .tr-btn { border:none; border-radius:7px; padding:8px 14px; font-size:0.85rem; font-weight:700; cursor:pointer; }
     .tr-btn-bleu { background:#0f3a8a; color:#fff; } .tr-btn-bleu:hover { background:#0b2c6b; }
     .tr-btn-ambre { background:#f59e0b; color:#fff; } .tr-btn-ambre:hover { background:#d97706; }
@@ -102,13 +102,12 @@
 
   <div class="tr-barre">
     <div>
-      <label for="tr-periode">Temps constaté calculé sur</label>
-      <select id="tr-periode" onchange="recalculer()">
-        <option value="3">les 3 derniers mois</option>
-        <option value="6">les 6 derniers mois</option>
-        <option value="12" selected>les 12 derniers mois</option>
-        <option value="24">les 24 derniers mois</option>
-      </select>
+      <label for="tr-debut">Temps constaté calculé du</label>
+      <input type="date" id="tr-debut" onchange="changerPeriodeTR()">
+    </div>
+    <div>
+      <label for="tr-fin">au</label>
+      <input type="date" id="tr-fin" onchange="changerPeriodeTR()">
     </div>
     <button type="button" class="tr-btn tr-btn-bleu" id="btn-recalc" onclick="recalculer()">↻ Recalculer</button>
     <span class="tr-etat" id="tr-etat"></span>
@@ -313,6 +312,22 @@ function traiterImport(texte) {
   rendre();
 }
 
+/* Période du temps constaté : du 1er au dernier jour du mois en cours par défaut */
+function _isoTR(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function initPeriodeTR() {
+  const deb = document.getElementById('tr-debut'), fin = document.getElementById('tr-fin');
+  if (deb.value && fin.value) return;
+  const n = new Date();
+  deb.value = _isoTR(new Date(n.getFullYear(), n.getMonth(), 1));
+  fin.value = _isoTR(new Date(n.getFullYear(), n.getMonth() + 1, 0));
+}
+function changerPeriodeTR() {
+  const deb = document.getElementById('tr-debut'), fin = document.getElementById('tr-fin');
+  if (!deb.value || !fin.value) return;   // on attend les deux dates
+  if (deb.value > fin.value) { const x = deb.value; deb.value = fin.value; fin.value = x; }
+  recalculer();
+}
+
 let _calculEnCours = false;
 async function recalculer() {
   if (_calculEnCours) return;
@@ -322,13 +337,15 @@ async function recalculer() {
   if (btn) btn.disabled = true;
   if (etat) etat.textContent = 'Calcul en cours…';
   try {
-    const nb = parseInt(document.getElementById('tr-periode').value) || 12;
-    _constates = await OpsGarage.calculerConstates(nb);
+    _constates = await OpsGarage.calculerConstates({
+      debut: document.getElementById('tr-debut').value,
+      fin: document.getElementById('tr-fin').value
+    });
     OpsGarage.enregistrerConstates(_constates);   // le prévisionnel lit ces moyennes
     const total = Object.values(_constates).reduce((s, c) => s + c.nb, 0);
     if (etat) etat.textContent = total
       ? total + ' intervention' + (total > 1 ? 's' : '') + ' prise' + (total > 1 ? 's' : '') + ' en compte'
-      : 'Aucune intervention classée par type d\'opération sur la période';
+      : 'Aucune intervention classée par type d\'opération sur la période (élargissez les dates)';
   } catch (e) {
     if (etat) etat.textContent = 'Calcul impossible pour le moment';
   }
@@ -342,6 +359,7 @@ function initPage() {
   document.getElementById('tr-actif').style.display = actif ? '' : 'none';
   document.getElementById('tr-inactif').style.display = actif ? 'none' : '';
   if (!actif) return;
+  initPeriodeTR();
   rendreTaux();
   rendre();
   recalculer();
