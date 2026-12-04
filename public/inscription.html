@@ -113,7 +113,14 @@
       .prix{ margin-top:20px; }
       body{ padding:14px; }
     }
-  </style>
+    .activite { display:flex; gap:8px; margin-bottom:14px; }
+  .act-choix { flex:1; display:flex !important; align-items:flex-start; gap:7px; border:1.5px solid #cbd5e1; border-radius:10px;
+    padding:9px 10px; cursor:pointer; margin:0 !important; background:#fff; text-transform:none !important; letter-spacing:0 !important; }
+  .act-choix input { width:auto !important; margin:3px 0 0 !important; padding:0 !important; flex:0 0 auto; accent-color:#0f3a8a; }
+  .act-choix span { display:flex; flex-direction:column; font-size:13px; color:#0f172a; line-height:1.3; }
+  .act-choix small { font-size:11.5px; color:#64748b; font-weight:400; }
+  .act-choix:has(input:checked) { border-color:#0f3a8a; background:#eff6ff; box-shadow:0 0 0 1px #0f3a8a inset; }
+</style>
 </head>
 <body>
 
@@ -157,6 +164,15 @@
 
     <label for="f-email">E-mail</label>
     <input id="f-email" type="email" placeholder="nom@entreprise.fr" autocomplete="email">
+
+    <!-- Activité : un garage reçoit directement la version garagiste (option « garage » de la licence) -->
+    <label>Votre activité</label>
+    <div class="activite" role="radiogroup" aria-label="Votre activité">
+      <label class="act-choix"><input type="radio" name="f-activite" value="standard" checked>
+        <span><b>🏗 Bâtiment, services…</b><small>Chantiers, interventions</small></span></label>
+      <label class="act-choix"><input type="radio" name="f-activite" value="garage">
+        <span><b>🔧 Garage automobile</b><small>Véhicules, OR, temps barémés</small></span></label>
+    </div>
 
     <button class="btn" id="btn-creer" onclick="creerEssai()">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>
@@ -230,7 +246,8 @@
       var r = await fetch('/api/auth/inscription', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nomClient: nom, email: email, prescripteur: _prescripteur })
+        body: JSON.stringify({ nomClient: nom, email: email, prescripteur: _prescripteur,
+          activite: ((document.querySelector('input[name="f-activite"]:checked') || {}).value) || 'standard' })
       });
       var d = await r.json();
       if (!d.ok) {

@@ -129,6 +129,8 @@ router.post("/inscription", async (req, res) => {
     const email       = (req.body.email       || "").trim().toLowerCase();
     const codeEmploye = (req.body.codeEmploye || "").trim().toUpperCase();
     const prescIn     = (req.body.prescripteur || "").trim().toUpperCase();
+    // Activité choisie à l'inscription : « garage » → option administrateur « Client garagiste » activée d'office
+    const garage      = String(req.body.activite || "").trim().toLowerCase() === "garage";
 
     if (!nomClient)   return res.status(400).json({ ok: false, message: "Nom de l'entreprise requis." });
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
@@ -169,6 +171,7 @@ router.post("/inscription", async (req, res) => {
       marquePartenaire,
       logoPartenaire
     });
+    if (garage) licence.set("options", { garage: true }, { strict: false });   // même stockage que l'admin (routes/admin.js)
     await licence.save();
 
     // Espace de données vide, avec le code d'accès mobile pré-rempli
@@ -186,7 +189,7 @@ router.post("/inscription", async (req, res) => {
 
     // Notification à Volitis (n'échoue jamais l'inscription non plus)
     try {
-      await envoyerMailInscriptionVolitis({ email, nomClient, code, dateExpiration, prescripteur, prescripteurNom });
+      await envoyerMailInscriptionVolitis({ email, nomClient, code, dateExpiration, prescripteur, prescripteurNom, garage });
     } catch (e) {
       console.error("Notification d'inscription à Volitis non envoyée :", e && e.message);
     }

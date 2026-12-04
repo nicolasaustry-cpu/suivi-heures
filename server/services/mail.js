@@ -482,7 +482,7 @@ export async function envoyerMailSignatureClient(d) {
 // ════════════════ NOTIFICATION À VOLITIS : NOUVELLE AUTO-INSCRIPTION À L'ESSAI ════════════════
 // Envoyée juste après la création d'un essai (routes/auth.js, POST /inscription).
 // Destinataire : MAIL_NOTIF, sinon MAIL_FROM (comme la notification de signature).
-export async function envoyerMailInscriptionVolitis({ email, nomClient, code, dateExpiration, prescripteur, prescripteurNom }) {
+export async function envoyerMailInscriptionVolitis({ email, nomClient, code, dateExpiration, prescripteur, prescripteurNom, garage }) {
   const appUrl = process.env.APP_URL || "https://suivi-heures.volitis.net";
   const dest = process.env.MAIL_NOTIF || process.env.MAIL_FROM || process.env.SMTP_FROM || "contact@volitis.net";
   const presc = prescripteur ? (prescripteurNom ? prescripteurNom + " (" + prescripteur + ")" : prescripteur) : "aucun (inscription directe)";
@@ -492,6 +492,7 @@ export async function envoyerMailInscriptionVolitis({ email, nomClient, code, da
     ["E-mail", email],
     ["Code client", code, true],
     ["Prescripteur", presc],
+    ["Activité", garage ? "Garage automobile (version garagiste activée)" : "Bâtiment, services…"],
     ["Inscrit le", _dateHeure(new Date())],
     ["Fin de l'essai", _fmtDate(dateExpiration)]
   ];
