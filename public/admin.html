@@ -234,7 +234,7 @@
         </div>
         <div>
           <label style="font-size:0.82rem;font-weight:600;color:#6b7280;">Prescripteur</label>
-          <select id="f-prescripteur" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;">
+          <select id="f-prescripteur" onchange="reprendreLogoPresc('creation')" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;">
             <option value="">— Aucun —</option>
           </select>
         </div>
@@ -476,7 +476,7 @@
         </div>
       </div>
       <table style="margin-top:0.8rem;">
-        <thead><tr><th>Identifiant</th><th>Nom</th><th>Email</th><th>Statut</th><th>Mot de passe</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Identifiant</th><th>Nom</th><th>Email</th><th>Logo</th><th>Statut</th><th>Mot de passe</th><th>Actions</th></tr></thead>
         <tbody id="tbody-presc"></tbody>
       </table>
       <p id="no-presc" style="color:#9ca3af;font-style:italic;padding:0.5rem 0;display:none;">Aucun prescripteur.</p>
@@ -577,9 +577,10 @@
       </div>
       <div>
         <label style="font-size:0.82rem;font-weight:600;color:#6b7280;display:block;margin-bottom:3px;">Prescripteur</label>
-        <select id="modif-prescripteur" style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;">
+        <select id="modif-prescripteur" onchange="reprendreLogoPresc('modif')" style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;">
           <option value="">— Aucun —</option>
         </select>
+        <div id="modif-presc-info" style="display:none;font-size:0.78rem;margin-top:4px;"></div>
       </div>
       <div>
         <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;cursor:pointer;font-weight:600;color:#6b7280;">
@@ -781,7 +782,7 @@ async function chargerLicences() {
     if (_role === 'prescripteur') _presLien = d.lien || '';
     majCompteurs(_licences);
     filtrerLicences();
-    if (_role === 'admin') majDestinatairesComm();
+    if (_role === 'admin') { majDestinatairesComm(); afficherPrescripteurs(); }   // colonne Logo à jour
   } catch {}
 }
 
@@ -1222,6 +1223,7 @@ function ouvrirModifLicence(code, nom, email, expiration, type, prescripteur) {
   const inpPaie = document.getElementById('modif-paiement'); if (inpPaie) inpPaie.value = lic.datePaiement ? String(lic.datePaiement).split('T')[0] : '';
   document.getElementById('modif-marque').checked = !!lic.marquePartenaire;
   rendreOptionsModif(lic.options);
+  const _infoP = document.getElementById('modif-presc-info'); if (_infoP) _infoP.style.display = 'none';
   _logoModif = lic.logoPartenaire || '';
   majApercuLogo('modif');
   majZoneLogo('modif');
@@ -1607,6 +1609,9 @@ function afficherPrescripteurs() {
       <td>${pr.nom || '—'}</td>
       <td style="white-space:nowrap;">${pr.email ? escAdmin(pr.email) : '<span style="color:#9ca3af;font-style:italic;">aucun</span>'}
         <button type="button" style="background:none;border:none;cursor:pointer;font-size:0.9rem;padding:2px;color:#64748b;" title="Saisir / modifier l'e-mail" onclick="modifierEmailPresc('${pr.identifiant}')">✏</button></td>
+      <td>${(() => { const lg = logoConnuPresc(pr.identifiant); return lg
+          ? `<img src="${lg.logo}" alt="" title="Logo repris de la licence ${escAdmin(lg.code)}" style="height:24px;background:#0f3a8a;border-radius:4px;padding:2px 4px;vertical-align:middle;">`
+          : '<span style="color:#9ca3af;font-style:italic;">aucun</span>'; })()}</td>
       <td>${statut}</td>
       <td style="white-space:nowrap;">${
         _prescMdp[pr.identifiant]
@@ -1632,6 +1637,37 @@ function afficherPrescripteurs() {
       </td>
     </tr>`;
   });
+}
+
+/* Logo d'un prescripteur : le logo est stocké licence par licence (logoPartenaire),
+   pas sur la fiche prescripteur. On le retrouve donc sur une de ses licences
+   existantes en marque partenaire (la plus récente qui en a un). */
+function logoConnuPresc(id, sauf) {
+  const ID = String(id || '').toUpperCase();
+  if (!ID) return null;
+  const l = (_licences || []).find(x =>
+    String(x.prescripteur || '').toUpperCase() === ID &&
+    x.codeClient !== sauf && x.marquePartenaire && x.logoPartenaire);
+  return l ? { logo: l.logoPartenaire, code: l.codeClient } : null;
+}
+// Au choix d'un prescripteur : reprend automatiquement son logo et coche la marque partenaire
+function reprendreLogoPresc(ctx) {
+  const modif = ctx === 'modif';
+  const id   = document.getElementById(modif ? 'modif-prescripteur' : 'f-prescripteur').value;
+  const code = modif ? document.getElementById('modif-code').value : '';
+  const info = modif ? document.getElementById('modif-presc-info') : null;
+  const lg = logoConnuPresc(id, code);
+  if (lg) {
+    if (modif) _logoModif = lg.logo; else _logoCreation = lg.logo;
+    document.getElementById(modif ? 'modif-marque' : 'f-marque').checked = true;
+    majApercuLogo(ctx); majZoneLogo(ctx);
+    if (info) { info.innerHTML = '✔ Logo et marque partenaire repris de la licence <b>' + escAdmin(lg.code) + '</b>'; info.style.color = '#15803d'; info.style.display = ''; }
+    else msg('✔ Logo du prescripteur repris de la licence ' + lg.code);
+  } else if (id) {
+    if (info) { info.textContent = 'Aucun logo connu pour ce prescripteur : la licence restera sans marque partenaire, sauf si vous chargez un logo.'; info.style.color = '#b45309'; info.style.display = ''; }
+  } else if (info) {
+    info.style.display = 'none';
+  }
 }
 
 function remplirSelectsPrescripteurs() {
