@@ -3103,6 +3103,14 @@ function imprimerOR(k, exemplaire) {
   * { box-sizing: border-box; }
   body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; color: #111; margin: 0; }
   .page { width: 190mm; margin: 0 auto; }
+  /* Recto : la page occupe toute la hauteur A4 ; « Travaux demandés » s'étire, signatures en bas */
+  .page.recto { min-height: 275mm; display: flex; flex-direction: column; }
+  .page.recto .travaux { flex: 1 1 0; display: flex; flex-direction: column; }
+  /* Lignes d'écriture : autant qu'il en tient dans l'espace restant (bordures, imprimées même sans « graphiques d'arrière-plan ») */
+  .page.recto .travaux { min-height: 0; }
+  .page.recto .lignes-vides { flex: 1 1 0; min-height: 16mm; overflow: hidden; }
+  .page.recto .lignes-vides div { height: 8mm; border-bottom: 1px dotted #6b7280; }
+  .page.recto .accord { margin-top: 10px; }
   .page + .page { page-break-before: always; break-before: page; }
   .tete { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2.5px solid #0f3a8a; padding-bottom: 8px; margin-bottom: 10px; }
   .garage { display: flex; gap: 10px; align-items: flex-start; }
@@ -3148,9 +3156,9 @@ function imprimerOR(k, exemplaire) {
   .etat-pied .cases span { display: inline-block; margin-left: 8px; }
   .etat-pied .cases span::before { content: ''; display: inline-block; width: 9px; height: 9px; border: 1px solid #333; margin-right: 3px; vertical-align: -1px; }
   .total { text-align: right; font-weight: 700; margin-top: 3px; font-size: 10pt; }
-  @media screen { body { background: #e5e7eb; padding: 10mm 0; } .page { background: #fff; padding: 10mm; box-shadow: 0 2px 10px rgba(0,0,0,.15); margin-bottom: 10mm; } }
+  @media screen { body { background: #e5e7eb; padding: 10mm 0; } .page { background: #fff; padding: 10mm; box-shadow: 0 2px 10px rgba(0,0,0,.15); margin-bottom: 10mm; } .page.recto { min-height: 297mm; box-sizing: border-box; } }
 </style></head><body>
-<div class="page">
+<div class="page recto">
   ${entete('')}
   <div class="blocs">
     <div class="bloc"><h3>Client</h3>
@@ -3185,8 +3193,9 @@ function imprimerOR(k, exemplaire) {
     <div class="op">${op ? '🔧 ' + esc(op) : '&nbsp;'}</div>
     ${atelier ? `<div>Temps prévu : <strong>${esc(_libDuree(totalH))}</strong></div>
     ${notesGenHTML}
-    ${notesJour ? `<ul>${notesJour}</ul>` : ''}`
-    : `${notesClientHTML}<div class="lignes-vides"><div></div>${notesClient.length ? '' : '<div></div><div></div>'}</div>`}
+    ${notesJour ? `<ul>${notesJour}</ul>` : ''}
+    <div class="lignes-vides">${'<div></div>'.repeat(30)}</div>`
+    : `${notesClientHTML}<div class="lignes-vides">${'<div></div>'.repeat(30)}</div>`}
   </div>
   ${atelier ? `<h2>Interventions planifiées</h2>
   <table><thead><tr><th>Date</th><th>Technicien</th><th>RDV</th><th class="n">Heures prévues</th></tr></thead>
