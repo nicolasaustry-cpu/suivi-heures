@@ -1022,6 +1022,12 @@
     padding: 4px 4px 2px; margin: 2px 0 8px;
   }
   .pause-gap .l { flex: 1; border-top: 1px dashed #c4b5fd; }
+  /* Client garagiste : vue simplifiée des cartes (cf. modeGarageMobile) */
+  body.mode-garage .chantier-card .chip-coord,
+  body.mode-garage .chantier-card .depl-row,
+  body.mode-garage .chantier-card .pause-ligne,
+  body.mode-garage .chantier-card .btn-pause,
+  body.mode-garage .chantier-card .btn-envoyer-chantier { display: none !important; }
   .btn-pause-jour {
     display: inline-flex; align-items: center; gap: 6px;
     font-size: 0.76rem; font-weight: 700; color: #7c3aed;
@@ -1880,6 +1886,7 @@ async function reconnecterAuto(codeEmploye) {
       localStorage.setItem('agendaDirigeant', d.agendaDirigeant ? '1' : '0');
       localStorage.setItem('bonsInterventionMobile', d.bonsIntervention ? '1' : '0');
       localStorage.setItem('optRepasPause', (d.options && d.options.repasPause) ? '1' : '0');   // option décidée par l'administrateur
+      localStorage.setItem('optGarage', (d.options && d.options.garage) ? '1' : '0');           // client garagiste : vue simplifiée
       localStorage.setItem('syncMarquePartenaire', d.marquePartenaire ? '1' : '0');
       if (d.logoPartenaire) localStorage.setItem('syncLogoPartenaire', d.logoPartenaire);
       else localStorage.removeItem('syncLogoPartenaire');
@@ -1973,6 +1980,7 @@ async function validerCodeEntreprise() {
     localStorage.setItem('agendaDirigeant', d.agendaDirigeant ? '1' : '0');
     localStorage.setItem('bonsInterventionMobile', d.bonsIntervention ? '1' : '0');
       localStorage.setItem('optRepasPause', (d.options && d.options.repasPause) ? '1' : '0');   // option décidée par l'administrateur
+      localStorage.setItem('optGarage', (d.options && d.options.garage) ? '1' : '0');           // client garagiste : vue simplifiée
     localStorage.setItem('syncMarquePartenaire', d.marquePartenaire ? '1' : '0');
     if (d.logoPartenaire) localStorage.setItem('syncLogoPartenaire', d.logoPartenaire);
     else localStorage.removeItem('syncLogoPartenaire');
@@ -2053,6 +2061,7 @@ async function rafraichirDonneesServeur() {
     localStorage.setItem('agendaDirigeant', d.agendaDirigeant ? '1' : '0');
     localStorage.setItem('bonsInterventionMobile', d.bonsIntervention ? '1' : '0');
       localStorage.setItem('optRepasPause', (d.options && d.options.repasPause) ? '1' : '0');   // option décidée par l'administrateur
+      localStorage.setItem('optGarage', (d.options && d.options.garage) ? '1' : '0');           // client garagiste : vue simplifiée
   } catch (_) {
     // Hors ligne : on garde les données locales, pas grave
   }
@@ -3004,6 +3013,7 @@ function _mpfOuvrirDetail(ds, i) {
    RENDU CHANTIERS PRÉVUS
 ═══════════════════════════ */
 function rendrePrev() {
+  _appliquerModeGarage();
   const cont = document.getElementById('liste-prev');
   if (!_chantiersP.length) {
     cont.innerHTML = '<p style="color:#9ca3af;font-size:0.85rem;font-style:italic;text-align:center;padding:0.5rem 0;">Aucun chantier prévu ce mois</p>';
@@ -3116,7 +3126,7 @@ function rendrePrev() {
     arrLigne.className = 'heure-ligne';
     const arrLabel = document.createElement('span');
     arrLabel.className = 'heure-label';
-    arrLabel.textContent = 'Arrivée';
+    arrLabel.textContent = modeGarageMobile() ? 'Début' : 'Arrivée';
     const arrInput = document.createElement('input');
     arrInput.className = 'heure-input';
     arrInput.type = 'time';
@@ -3157,7 +3167,7 @@ function rendrePrev() {
     depLigne.className = 'heure-ligne';
     const depLabel = document.createElement('span');
     depLabel.className = 'heure-label';
-    depLabel.textContent = 'Départ';
+    depLabel.textContent = modeGarageMobile() ? 'Fin' : 'Départ';
     const depInput = document.createElement('input');
     depInput.className = 'heure-input';
     depInput.type = 'time';
@@ -3349,6 +3359,7 @@ function _proposerAdresseGps(nom, box) {
    RENDU CHANTIERS AJOUTÉS
 ═══════════════════════════ */
 function rendreAjout() {
+  _appliquerModeGarage();
   const cont = document.getElementById('liste-ajout');
   document.getElementById('nb-ajout').textContent = _chantiersA.length;
   if (!_chantiersA.length) { cont.innerHTML = ''; return; }
@@ -3441,7 +3452,7 @@ function rendreAjout() {
     const arrLigne = document.createElement('div');
     arrLigne.className = 'heure-ligne';
     const clsArrOK = 'btn-valider-heure' + (ch.arrivee ? ' valide' : '');
-    arrLigne.innerHTML = '<span class="heure-label">Arrivée</span>'
+    arrLigne.innerHTML = '<span class="heure-label">' + (modeGarageMobile() ? 'Début' : 'Arrivée') + '</span>'
       + '<input class="heure-input" type="time" id="arr-ajout-' + i + '" value="' + (ch.arrivee || ch.arriveePropose || '') + '"' + (ch.arrivee ? ' disabled' : '') + '>'
       + '<button class="' + clsArrOK + '" data-idx="' + i + '" data-champ="arrivee" data-input="arr-ajout-' + i + '" onclick="validerHeureAjoutData(this)">✔ OK</button>';
     div.appendChild(arrLigne);
@@ -3472,7 +3483,7 @@ function rendreAjout() {
     const _mDepA = new Date();
     const heureNowDepA = String(_mDepA.getHours()).padStart(2,'0') + ':' + String(_mDepA.getMinutes()).padStart(2,'0');
     const depValAjout = ch.depart || (ch.arrivee ? heureNowDepA : '');
-    depLigne.innerHTML = '<span class="heure-label">Départ</span>'
+    depLigne.innerHTML = '<span class="heure-label">' + (modeGarageMobile() ? 'Fin' : 'Départ') + '</span>'
       + '<input class="heure-input" type="time" id="dep-ajout-' + i + '" value="' + depValAjout + '"' + (ch.depart ? ' disabled' : '') + '>'
       + '<button class="' + clsDepOK + '" style="' + depBtnVis + '" data-idx="' + i + '" data-champ="depart" data-input="dep-ajout-' + i + '" onclick="validerHeureAjoutData(this)">✔ OK</button>';
     div.appendChild(depLigne);
@@ -3779,6 +3790,19 @@ function chargerPauseJour() {
   _repasJour = v > 0 && r;
 }
 /* Option « Indemnisation repas à la déclaration » activée pour ce client par l'administrateur */
+/* Client garagiste (option administrateur « garage ») : vue mobile simplifiée.
+   Cartes sans adresse / itinéraire, déplacement, pause ni bouton « Envoyer ce chantier » ;
+   « Début » / « Fin » au lieu d'« Arrivée » / « Départ » ; la validation de la fin envoie
+   le temps automatiquement. Repli sur l'option lue côté PC (syncOptions) pour le patron. */
+function modeGarageMobile() {
+  try {
+    if (localStorage.getItem('optGarage') === '1') return true;
+    return !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage;
+  } catch (_) { return false; }
+}
+function _appliquerModeGarage() {
+  document.body.classList.toggle('mode-garage', modeGarageMobile());
+}
 function optionRepasPause() {
   try { return localStorage.getItem('optRepasPause') === '1'; } catch (_) { return false; }
 }
@@ -3794,7 +3818,10 @@ async function rafraichirOptionRepasPause() {
       body: JSON.stringify({ codeEmploye: String(code).trim().toUpperCase() })
     });
     const d = await r.json();
-    if (d && d.ok && d.options) localStorage.setItem('optRepasPause', d.options.repasPause ? '1' : '0');
+    if (d && d.ok && d.options) {
+      localStorage.setItem('optRepasPause', d.options.repasPause ? '1' : '0');
+      localStorage.setItem('optGarage', d.options.garage ? '1' : '0');
+    }
   } catch (_) {}
   return optionRepasPause();
 }
@@ -4415,8 +4442,9 @@ async function validerHeurePrevData(btn) {
   }
   majTotal();
 
-  // L'heure de départ ne part au serveur qu'au clic « Envoyer ce chantier ».
-  if (champ === 'depart') return;
+  // L'heure de départ ne part au serveur qu'au clic « Envoyer ce chantier »
+  // (client garagiste : pas de bouton, la fin validée envoie le temps aussitôt).
+  if (champ === 'depart') { if (modeGarageMobile()) await envoyerUnChantierPrev(cle); return; }
 
   // Envoi serveur progressif (arrivée) : on pousse l'état SANS le départ.
   const date = document.getElementById('date-saisie').value;
@@ -4482,8 +4510,9 @@ async function validerHeureAjoutData(btn) {
   }
   majTotal();
 
-  // L'heure de départ ne part au serveur qu'au clic « Envoyer ce chantier ».
-  if (champ === 'depart') return;
+  // L'heure de départ ne part au serveur qu'au clic « Envoyer ce chantier »
+  // (client garagiste : pas de bouton, la fin validée envoie le temps aussitôt).
+  if (champ === 'depart') { if (modeGarageMobile()) await envoyerUnChantierAjout(i); return; }
 
   // Envoi serveur progressif (arrivée) : on pousse l'état SANS le départ.
   const date = document.getElementById('date-saisie').value;
@@ -6761,8 +6790,10 @@ async function _pointerVehicule(immatBrut) {
   if (ouvertP || ouvertA) {
     const id = ouvertP ? 'dep-prev_' + ouvertP.i : 'dep-ajout-' + ouvertA.i;
     if (!(await _validerHeureCarte(id, 'depart'))) return;
-    if (ouvertP) await envoyerUnChantierPrev(ouvertP.cle);
-    else await envoyerUnChantierAjout(ouvertA.i);
+    if (!modeGarageMobile()) {   // en mode garagiste, la validation de la fin a déjà envoyé le temps
+      if (ouvertP) await envoyerUnChantierPrev(ouvertP.cle);
+      else await envoyerUnChantierAjout(ouvertA.i);
+    }
     _toastMobile('🔧 ' + immatBrut + ' : fin à ' + heure + ', temps envoyé');
     return;
   }

@@ -28,7 +28,7 @@ const _U = s => String(s == null ? "" : s).trim().toUpperCase();
 function optionsLicence(licence) {
   const o = licence ? (licence.get ? licence.get("options") : licence.options) : null;
   const brut = o && typeof o === "object" ? (o.toObject ? o.toObject() : o) : {};
-  return { repasPause: !!brut.repasPause };
+  return { repasPause: !!brut.repasPause, garage: !!brut.garage };   // garage : vue mobile simplifiée (début / fin)
 }
 const NB_SLOTS = 60;                                 // créneaux chantier par salarié et par jour — miroir de NB_SLOTS (planning.html)
 
