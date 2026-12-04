@@ -2437,6 +2437,7 @@ async function chargerChantiersPrev() {
   rendrePrev();
   rendreAjout();
   majTotal();
+  _traiterORenAttente(date);   // QR de l'OR atelier scanné (garagiste) : pointage début / fin
 }
 
 /* Pop-up LECTURE SEULE générique (note). */
@@ -6649,6 +6650,141 @@ async function validerBon() {
   } catch (e) {
     alert('Erreur réseau lors de l\'enregistrement du bon');
   }
+}
+</script>
+<script>
+/* ═══════════════════════════════════════════════════════════════════════
+   POINTAGE PAR QR CODE DE L'OR ATELIER — option « Client garagiste »
+   Le QR imprimé sur l'OR atelier (planning.html → imprimerOR) ouvre
+   saisie.html?or=<immatriculation>. Une fois le salarié identifié et sa journée
+   chargée (fin de chargerChantiersPrev), le scan :
+     1. ferme le passage en cours sur ce véhicule (arrivée sans départ) :
+        départ = maintenant, puis envoi automatique du chantier ;
+     2. sinon ouvre le premier passage prévu non commencé : arrivée = maintenant ;
+     3. sinon crée un passage hors planning sur ce véhicule, arrivée = maintenant.
+   Les heures passent par les boutons ✔ OK existants (même envoi serveur qu'à la main).
+   Le scan est gardé 15 min sur le téléphone : s'il faut d'abord saisir le PIN,
+   il est appliqué juste après.
+   ═══════════════════════════════════════════════════════════════════════ */
+const _CLE_OR_SCAN = 'saisie_orScanne';
+(function capterOR() {
+  try {
+    const p = new URLSearchParams(location.search);
+    const immat = (p.get('or') || '').trim();
+    if (!immat) return;
+    localStorage.setItem(_CLE_OR_SCAN, JSON.stringify({ immat, t: Date.now() }));
+    p.delete('or');
+    const reste = p.toString();
+    history.replaceState({}, '', location.pathname + (reste ? '?' + reste : ''));
+  } catch (_) {}
+})();
+
+function _normImmat(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function _hhmmMaintenant() {
+  const d = new Date();
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function _isoAujourdhui() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+let _orEnCours = false;
+async function _traiterORenAttente(dateChargee) {
+  if (_orEnCours) return;
+  let scan = null;
+  try { scan = JSON.parse(localStorage.getItem(_CLE_OR_SCAN) || 'null'); } catch (_) {}
+  if (!scan || !scan.immat) return;
+  if (Date.now() - (scan.t || 0) > 15 * 60 * 1000) { localStorage.removeItem(_CLE_OR_SCAN); return; }
+  if (!_salarie || !_salarie.id) return;   // attendre l'identification (PIN)
+  const inpDate = document.getElementById('date-saisie');
+  if (!inpDate) return;
+  const auj = _isoAujourdhui();
+  if (inpDate.value !== auj) {             // le pointage se fait toujours sur la journée du jour
+    inpDate.value = auj;
+    inpDate.dispatchEvent(new Event('change'));   // recharge la journée puis revient ici
+    return;
+  }
+  if (dateChargee && dateChargee !== auj) return;
+  localStorage.removeItem(_CLE_OR_SCAN);
+  _orEnCours = true;
+  try { await _pointerVehicule(scan.immat); }
+  finally { _orEnCours = false; }
+}
+
+/* Clique un bouton ✔ OK après avoir mis l'heure du moment dans son champ */
+async function _validerHeureCarte(inputId, champ) {
+  const inp = document.getElementById(inputId);
+  const btn = document.querySelector('.btn-valider-heure[data-champ="' + champ + '"][data-input-id="' + inputId + '"], '
+    + '.btn-valider-heure[data-champ="' + champ + '"][data-input="' + inputId + '"]');
+  if (!inp || !btn) return false;
+  if (btn.classList.contains('valide')) return true;
+  inp.disabled = false;
+  inp.value = _hhmmMaintenant();
+  btn.style.display = '';
+  if (btn.dataset.inputId) await validerHeurePrevData(btn);
+  else await validerHeureAjoutData(btn);
+  return true;
+}
+function _montrerCarte(inputId) {
+  const el = document.getElementById(inputId);
+  const carte = el && el.closest('.chantier-card');
+  if (!carte) return;
+  carte.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  carte.style.transition = 'box-shadow .3s';
+  carte.style.boxShadow = '0 0 0 3px #f59e0b';
+  setTimeout(() => { carte.style.boxShadow = ''; }, 2500);
+}
+
+async function _pointerVehicule(immatBrut) {
+  const cible = _normImmat(immatBrut);
+  if (!cible) return;
+  const envoye = o => !!(o && (o.envoye || o.dejaEnvoye));
+  const heure = _hhmmMaintenant();
+  if (navigator.vibrate) navigator.vibrate(60);
+
+  // Passages prévus (planning) et ajoutés sur ce véhicule, non envoyés
+  const prevus = [];
+  _chantiersP.forEach((ch, i) => {
+    if (_normImmat(ch.nom) !== cible) return;
+    const s = _saisiesPrev[ch.cle] || {};
+    if (!envoye(s) && !s.depart) prevus.push({ i, s, cle: ch.cle });
+  });
+  const ajoutes = [];
+  _chantiersA.forEach((ch, i) => {
+    if (_normImmat(ch.nom) === cible && !envoye(ch) && !ch.depart) ajoutes.push({ i, s: ch });
+  });
+
+  // 1. Passage en cours → départ maintenant + envoi automatique
+  const ouvertP = prevus.find(x => x.s.arrivee);
+  const ouvertA = !ouvertP && ajoutes.find(x => x.s.arrivee);
+  if (ouvertP || ouvertA) {
+    const id = ouvertP ? 'dep-prev_' + ouvertP.i : 'dep-ajout-' + ouvertA.i;
+    if (!(await _validerHeureCarte(id, 'depart'))) return;
+    if (ouvertP) await envoyerUnChantierPrev(ouvertP.cle);
+    else await envoyerUnChantierAjout(ouvertA.i);
+    _toastMobile('🔧 ' + immatBrut + ' : fin à ' + heure + ', temps envoyé');
+    return;
+  }
+  // 2. Passage prévu non commencé → arrivée maintenant
+  const libreP = prevus[0], libreA = !libreP && ajoutes[0];
+  if (libreP || libreA) {
+    const id = libreP ? 'arr-prev_' + libreP.i : 'arr-ajout-' + libreA.i;
+    if (!(await _validerHeureCarte(id, 'arrivee'))) return;
+    _montrerCarte(id);
+    _toastMobile('🔧 ' + immatBrut + ' : début à ' + heure + '. Scannez de nouveau l\'OR à la fin.');
+    return;
+  }
+  // 3. Véhicule absent de la journée → nouveau passage hors planning
+  const nom = String(immatBrut).trim().toUpperCase();
+  const occ = _chantiersP.filter(c => c.nom === nom).length + _chantiersA.filter(c => c.nom === nom).length;
+  _chantiersA.push({ nom, occ: occ + 1, arrivee: '', arriveePropose: heure, depart: '', depl: 0 });
+  rendreAjout();
+  majTotal();
+  const i = _chantiersA.length - 1;
+  if (!(await _validerHeureCarte('arr-ajout-' + i, 'arrivee'))) return;
+  _montrerCarte('arr-ajout-' + i);
+  _toastMobile('🔧 ' + nom + ' ajouté : début à ' + heure + '. Scannez de nouveau l\'OR à la fin.');
 }
 </script>
 </body>

@@ -230,6 +230,16 @@
   .sc-legende { display:flex; flex-wrap:wrap; gap:1rem; justify-content:center; font-size:0.74rem; padding:0.6rem 0 0.2rem; }
   .sc-legende i { display:inline-block; width:12px; height:12px; border:1px solid; border-radius:3px; vertical-align:-2px; margin-right:4px; }
   @media print { .sc-table th { position:static; } }
+  /* ══ PRODUCTIVITÉ ATELIER (client garagiste) ══ */
+  .pa-table { width:auto; margin:0 auto; border-collapse:collapse; font-size:0.82rem; }
+  .pa-table th { background:#b45309; color:#fff; padding:6px 12px; font-weight:700; text-align:right; white-space:nowrap; position:sticky; top:0; z-index:1; }
+  .pa-table th.pa-nom, .pa-table td.pa-nom { text-align:left; min-width:180px; }
+  .pa-table td { padding:5px 12px; border-bottom:1px solid #f3ead8; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .pa-table tbody tr:nth-of-type(odd) td { background:#fffdf7; }
+  .pa-table tfoot td { font-weight:800; background:#fef3c7; color:#92400e; border-top:2px solid #b45309; }
+  .pa-pct { display:inline-block; min-width:52px; text-align:center; border-radius:5px; padding:0 6px; font-weight:800; border:1px solid; }
+  .pa-note { font-size:0.74rem; color:#64748b; text-align:center; padding:0.5rem 1rem 0.2rem; line-height:1.45; }
+  @media print { .pa-table th { position:static; } }
 
   @media (max-width: 600px) {
     .synth-realise-flex { flex-direction: column; }
@@ -297,6 +307,10 @@
     <div class="filtre-item">
       <label>&nbsp;</label>
       <div class="filtre-btn" id="btn-synth-ch" onclick="toggleSynthChantiers()" title="Tableau de synthèse par chantier : devis, planifié, réalisé et écart sur la période sélectionnée">📋 Synthèse chantiers</div>
+    </div>
+    <div class="filtre-item" id="filtre-item-prod" style="display:none;">
+      <label>&nbsp;</label>
+      <div class="filtre-btn" id="btn-prod" onclick="toggleProductivite()" title="Productivité et efficience de chaque technicien sur la période">🔧 Productivité atelier</div>
     </div>
     <div class="filtre-item" style="margin-left:auto;">
       <label>&nbsp;</label>
@@ -469,6 +483,45 @@
     </div>
   </div>
 
+  <!-- Productivité atelier (option « Client garagiste ») : présence, pointé, vendu par technicien -->
+  <div id="bloc-prod" style="display:none;margin-bottom:0.8rem;">
+    <div class="rapport-card">
+      <div class="rapport-card-header" style="background:#fffbeb;">
+        <h3 style="color:#b45309;">Productivité atelier <span id="prod-periode" style="font-weight:500;font-size:0.78rem;color:#64748b;"></span></h3>
+        <span class="badge-nb" id="badge-prod" style="background:#fef3c7;color:#92400e;">0 technicien</span>
+      </div>
+      <div style="overflow-x:auto;padding:0.4rem;">
+        <table class="pa-table">
+          <thead><tr>
+            <th class="pa-nom">Technicien</th>
+            <th title="Heures du contrat sur les jours écoulés, absences et fériés déduits (ou heures pointées si plus élevées)">Présence</th>
+            <th title="Heures pointées sur les véhicules (OR), hors temps exclus et déplacements">Pointé sur OR</th>
+            <th title="Heures pointées sur des temps exclus : SAV, garantie, atelier…">Hors OR</th>
+            <th title="Temps facturable : heures prévues du Prévisionnel (temps constructeur), réparties entre les techniciens au prorata de leur pointage">Temps vendu</th>
+            <th title="Pointé sur OR ÷ présence">Productivité</th>
+            <th title="Temps vendu ÷ pointé sur OR">Efficience</th>
+            <th title="Temps vendu × taux de main-d'œuvre (T1 à T4) de l'opération">CA main-d'œuvre</th>
+            <th title="CA main-d'œuvre ÷ heures de présence">CA / h présence</th>
+          </tr></thead>
+          <tbody id="tbody-prod"></tbody>
+          <tfoot id="tfoot-prod"></tfoot>
+        </table>
+        <p class="msg-vide" id="vide-prod" style="display:none;">Aucune heure de présence sur la période</p>
+        <div class="sc-legende">
+          <span><b>Productivité</b> :</span>
+          <span><i style="background:#dcfce7;border-color:#15803d;"></i>≥ 85 %</span>
+          <span><i style="background:#ffedd5;border-color:#c2410c;"></i>70 à 85 %</span>
+          <span><i style="background:#fee2e2;border-color:#dc2626;"></i>&lt; 70 %</span>
+          <span style="margin-left:1rem;"><b>Efficience</b> :</span>
+          <span><i style="background:#dcfce7;border-color:#15803d;"></i>≥ 100 %</span>
+          <span><i style="background:#ffedd5;border-color:#c2410c;"></i>85 à 100 %</span>
+          <span><i style="background:#fee2e2;border-color:#dc2626;"></i>&lt; 85 %</span>
+        </div>
+        <div class="pa-note" id="prod-note"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- LIGNE 2ter : Synthèse par chantier (devis / planifié / réalisé / écart) -->
   <div id="bloc-synth-ch" style="display:none;margin-bottom:0.8rem;">
     <div class="rapport-card">
@@ -548,6 +601,9 @@ function majVisibiliteFiltreOperation() {
   const el = document.getElementById('filtre-item-operation');
   const actif = _modeGarageRapport();
   if (el) el.style.display = actif ? '' : 'none';
+  const elP = document.getElementById('filtre-item-prod');
+  if (elP) elP.style.display = actif ? '' : 'none';
+  if (!actif && _prodVisible) toggleProductivite();
   if (!actif && filtresActifs.operation) { filtresActifs.operation = null; if (typeof appliquerEtAfficher === 'function') appliquerEtAfficher(); }
 }
 window.addEventListener('DOMContentLoaded', majVisibiliteFiltreOperation);
@@ -827,6 +883,7 @@ function appliquerEtAfficher() {
   afficherDetail('real', realVisible);
   if (_vueChantier) rafraichirRegroupe();
   if (_synthCh) afficherSynthChantiers();
+  if (_prodVisible) afficherProductivite();
   majEncartPrevus();
   majBoutons();
   setTimeout(ajusterHauteur, 50);
@@ -1138,6 +1195,206 @@ function toggleSynthChantiers() {
   }
   majVueChantier();   // masque Détails / Situation par chantier tant que la synthèse est affichée
   setTimeout(ajusterHauteur, 50);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   PRODUCTIVITÉ ATELIER — option administrateur « Client garagiste »
+   Par technicien, sur la période Du / Au (jours écoulés seulement) :
+     • Présence      = contrat du jour (alternance A/B, fériés, jours d'école) − absences,
+                       ou heures pointées du jour si elles sont plus élevées ;
+     • Pointé sur OR = réalisé sur les véhicules, hors temps exclus et hors déplacement ;
+     • Hors OR       = réalisé sur des temps exclus (SAV, garantie, atelier…) ;
+     • Temps vendu   = heures prévues du Prévisionnel pour le véhicule et le mois
+                       (temps constructeur), à défaut temps constructeur des opérations pointées,
+                       réparti entre les techniciens au prorata de leur pointage ;
+     • Productivité  = pointé sur OR ÷ présence ; Efficience = vendu ÷ pointé sur OR ;
+     • CA main-d'œuvre = vendu × taux (T1 à T4) du type d'opération (page Temps de référence).
+   Seul le filtre Salarié(s) s'applique : un indicateur par technicien n'a de sens que sur
+   tous ses véhicules. Fonctions de contrat recopiées de planning.html (mêmes règles).
+   ═══════════════════════════════════════════════════════════════════════ */
+let _prodVisible = false;
+
+function toggleProductivite() {
+  _prodVisible = !_prodVisible;
+  const btn = document.getElementById('btn-prod');
+  if (btn) btn.classList.toggle('actif', _prodVisible);
+  const bloc = document.getElementById('bloc-prod');
+  if (bloc) bloc.style.display = _prodVisible ? '' : 'none';
+  if (_prodVisible) afficherProductivite();
+  setTimeout(ajusterHauteur, 50);
+}
+
+const _PA = (function () {
+  const cacheFeries = {};
+  function paques(y) { const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,mm=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*mm+114)/31),jo=((h+l-7*mm+114)%31)+1; return new Date(y,mo-1,jo); }
+  function feries(y) {
+    if (cacheFeries[y]) return cacheFeries[y];
+    const f = {};
+    [[0,1],[4,1],[4,8],[6,14],[7,15],[10,1],[10,11],[11,25]].forEach(x => { f[_isoJour(new Date(y, x[0], x[1]))] = 1; });
+    const p = paques(y);
+    [1, 39, 50].forEach(n => { const d = new Date(p); d.setDate(p.getDate() + n); f[_isoJour(d)] = 1; });
+    return (cacheFeries[y] = f);
+  }
+  function lundi(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const j = x.getDay(); x.setDate(x.getDate() + (j === 0 ? -6 : 1 - j)); x.setHours(0,0,0,0); return x; }
+  function nbSem(a, b) { return Math.round((b - a) / (7 * 24 * 3600 * 1000)); }
+  function semaineAB(s, d) {
+    const bascules = Array.isArray(s.bascules) ? s.bascules.slice() : [];
+    if (!bascules.length) return 'A';
+    bascules.sort((a, b) => a.date.localeCompare(b.date));
+    const cible = lundi(d);
+    let active = null;
+    for (const b of bascules) { const lb = lundi(new Date(b.date + 'T00:00:00')); if (lb <= cible) active = { lundi: lb, semaine: b.semaine }; }
+    if (!active) {
+      const first = bascules[0], lb = lundi(new Date(first.date + 'T00:00:00'));
+      const n = nbSem(cible, lb);
+      return (n % 2 === 0) ? first.semaine : (first.semaine === 'A' ? 'B' : 'A');
+    }
+    const n = nbSem(active.lundi, cible);
+    return (n % 2 === 0) ? active.semaine : (active.semaine === 'A' ? 'B' : 'A');
+  }
+  function grille(s, d) {
+    if (s && s.alternance) return ((semaineAB(s, d) === 'B' ? s.heuresParJourB : s.heuresParJourA) || {});
+    return (s && s.heuresParJour) || {};
+  }
+  function contrat(s, iso) {
+    if (feries(+iso.slice(0, 4))[iso]) return 0;
+    if (s && s.apprenti && Array.isArray(s.joursEcole) && s.joursEcole.indexOf(iso) !== -1) return 0;
+    const d = new Date(iso + 'T00:00:00');
+    return parseFloat(grille(s, d)[['dim','lun','mar','mer','jeu','ven','sam'][d.getDay()]]) || 0;
+  }
+  return { contrat };
+})();
+
+function _paPct(num, den, vert, orange) {
+  if (!(den > 0)) return '<span style="color:#9ca3af;">—</span>';
+  const pct = Math.round(num / den * 100);
+  const c = pct >= vert ? { bg: '#dcfce7', fg: '#15803d' } : pct >= orange ? { bg: '#ffedd5', fg: '#c2410c' } : { bg: '#fee2e2', fg: '#dc2626' };
+  return `<span class="pa-pct" style="background:${c.bg};color:${c.fg};border-color:${c.fg};">${pct} %</span>`;
+}
+
+function calculerProductivite() {
+  const sals = JSON.parse(localStorage.getItem('salariesdata') || '[]');
+  const heures = JSON.parse(localStorage.getItem('heuresdata') || '{}');
+  let prev = {};
+  try { prev = JSON.parse(localStorage.getItem('previsionnel_data') || '{}') || {}; } catch (_) {}
+  const fSal = filtresActifs.salarie && filtresActifs.salarie.size ? filtresActifs.salarie : null;
+  const aujIso = _isoJour(new Date());
+  const deb = _periodeDeb, fin = (_periodeFin && _periodeFin < aujIso) ? _periodeFin : aujIso;
+  const ops = window.OpsGarage;
+
+  const parSal = {};   // salId -> ligne du tableau
+  function ligne(id, nom) {
+    return parSal[id] || (parSal[id] = { id, nom, presence: 0, pointe: 0, hors: 0, vendu: 0, ca: 0 });
+  }
+
+  // 1. Réalisé : pointé sur OR / hors OR, total du jour (pour la présence), groupes véhicule × mois
+  const jourSal = {};      // "salId|iso" -> heures pointées du jour
+  const groupes = {};      // "NOM|YYYY-MM" -> { nom, annee, mi, total, parSal:{}, ops:Set }
+  lignesReal.forEach(l => {
+    const iso = _isoJour(l.date);
+    if (iso < deb || iso > fin) return;
+    if (fSal && !fSal.has(l.salarie)) return;
+    const h = Math.max(0, (parseFloat(l.heures) || 0) - (l.deplMin || 0) / 60);
+    if (!h) return;
+    const L = ligne(String(l.salarieId), l.salarie);
+    jourSal[L.id + '|' + iso] = (jourSal[L.id + '|' + iso] || 0) + h;
+    if (l.motif != null) { L.hors += h; return; }
+    L.pointe += h;
+    const nom = _cleNom(l.chantier);
+    const k = nom + '|' + iso.slice(0, 7);
+    const g = groupes[k] || (groupes[k] = { nom, annee: l.date.getFullYear(), mi: l.date.getMonth(), total: 0, parSal: {}, ops: new Set() });
+    g.total += h;
+    g.parSal[L.id] = (g.parSal[L.id] || 0) + h;
+    if (l.operation) g.ops.add(l.operation);
+  });
+
+  // 2. Temps vendu et CA par véhicule × mois, répartis au prorata du pointage
+  let sansVendu = 0;
+  Object.values(groupes).forEach(g => {
+    let vendu = 0, ca = 0;
+    const dm = prev[g.annee] && prev[g.annee][g.mi];
+    (dm && Array.isArray(dm.chantiers) ? dm.chantiers : []).forEach(c => {
+      if (!c || _cleNom(c.client) !== g.nom) return;
+      const h = parseFloat(String(c.hPrevues || '').replace(',', '.')) || 0;
+      if (!(h > 0)) return;
+      vendu += h;
+      ca += h * (ops ? ops.prixType(c.operation) : 0);
+    });
+    if (!vendu && ops) {   // pas de ligne au Prévisionnel : temps constructeur des opérations pointées
+      g.ops.forEach(op => { const h = ops.tempsPropose(op); vendu += h; ca += h * ops.prixType(op); });
+    }
+    if (!vendu) { sansVendu++; return; }
+    Object.keys(g.parSal).forEach(id => {
+      const part = g.parSal[id] / g.total;
+      parSal[id].vendu += vendu * part;
+      parSal[id].ca += ca * part;
+    });
+  });
+
+  // 3. Présence : contrat du jour − absence, ou pointage du jour s'il est plus élevé
+  sals.forEach(s => {
+    if (!s || s.administratif) return;
+    const nom = `${s.prenom} ${s.nom}`;
+    if (fSal && !fSal.has(nom)) return;
+    const id = String(s.id);
+    const entree = (typeof s.dateEntree === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s.dateEntree)) ? s.dateEntree.slice(0, 10) : '';
+    const sortie = s.dateSortie ? String(s.dateSortie).slice(0, 10) : '';
+    let presence = 0;
+    if (deb && fin >= deb) {
+      const d = new Date(deb + 'T00:00:00'), dFin = new Date(fin + 'T00:00:00');
+      for (; d <= dFin; d.setDate(d.getDate() + 1)) {
+        const iso = _isoJour(d);
+        const pointeJour = jourSal[id + '|' + iso] || 0;
+        if ((entree && iso < entree) || (sortie && iso > sortie)) { presence += pointeJour; continue; }
+        const abs = parseFloat((heures[id + iso.replace(/-/g, '_') + 'abs'] || {}).heures) || 0;
+        presence += Math.max(Math.max(0, _PA.contrat(s, iso) - abs), pointeJour);
+      }
+    }
+    if (presence > 0 || parSal[id]) ligne(id, nom).presence = presence;
+  });
+
+  const lignes = Object.values(parSal)
+    .filter(l => l.presence > 0 || l.pointe > 0)
+    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  return { lignes, sansVendu, fin };
+}
+
+function _paLigneHTML(l, total) {
+  const eur = v => v > 0 ? OpsGarage.fmtEuros(v) : '—';
+  return `<tr>
+    <td class="pa-nom">${total ? 'Atelier' : escapeHtmlRapport(l.nom)}</td>
+    <td>${_fmtHSynthCh(l.presence)}</td>
+    <td>${_fmtHSynthCh(l.pointe)}</td>
+    <td style="color:#64748b;">${_fmtHSynthCh(l.hors)}</td>
+    <td>${_fmtHSynthCh(l.vendu)}</td>
+    <td>${_paPct(l.pointe, l.presence, 85, 70)}</td>
+    <td>${_paPct(l.vendu, l.pointe, 100, 85)}</td>
+    <td>${eur(l.ca)}</td>
+    <td>${l.presence > 0 ? eur(l.ca / l.presence) : '—'}</td>
+  </tr>`;
+}
+
+function afficherProductivite() {
+  const tbody = document.getElementById('tbody-prod');
+  if (!tbody || !window.OpsGarage) return;
+  const res = calculerProductivite();
+  const per = document.getElementById('prod-periode');
+  if (per) per.textContent = '— ' + libellePeriodeRapport() + (res.fin < _periodeFin ? ' (jours écoulés)' : '');
+  const badge = document.getElementById('badge-prod');
+  if (badge) badge.textContent = res.lignes.length + ' technicien' + (res.lignes.length > 1 ? 's' : '');
+  document.getElementById('vide-prod').style.display = res.lignes.length ? 'none' : '';
+  tbody.innerHTML = res.lignes.map(l => _paLigneHTML(l, false)).join('');
+  const tot = res.lignes.reduce((t, l) => {
+    ['presence', 'pointe', 'hors', 'vendu', 'ca'].forEach(k => { t[k] += l[k]; });
+    return t;
+  }, { presence: 0, pointe: 0, hors: 0, vendu: 0, ca: 0 });
+  document.getElementById('tfoot-prod').innerHTML = res.lignes.length > 1 ? _paLigneHTML(tot, true) : '';
+  const tauxVides = !OpsGarage.NIVEAUX.some(n => OpsGarage.tauxMO()[n].prix > 0);
+  const notes = [];
+  if (res.sansVendu) notes.push(`⚠ ${res.sansVendu} véhicule${res.sansVendu > 1 ? 's' : ''} pointé${res.sansVendu > 1 ? 's' : ''} sans temps vendu (ni heures au Prévisionnel, ni temps constructeur) : leur pointage fait baisser l'efficience.`);
+  if (tauxVides) notes.push('💶 Renseignez vos taux de main-d\'œuvre T1 à T4 (page <a href="temps-reference.html">Temps de référence</a>) pour obtenir le chiffre d\'affaires.');
+  notes.push('Seul le filtre Salarié(s) s\'applique à ce tableau.');
+  document.getElementById('prod-note').innerHTML = notes.join('<br>');
 }
 
 function _clefSynthCh(s) { return (s || '').toString().trim().replace(/\s+/g, ' ').toUpperCase(); }
@@ -1883,6 +2140,19 @@ function exporterExcel() {
   XLSX.utils.book_append_sheet(wb, wsR, 'Détail Heures Réalisées');
 
   const nomFichier = `Rapport_${libelle.replace(/[^a-zA-Z0-9_\-]/g,'_')}.xlsx`;
+  // Client garagiste : feuille « Productivité atelier »
+  if (garage && window.OpsGarage) {
+    const rp = calculerProductivite();
+    const r2 = v => Math.round(v * 100) / 100;
+    const pct = (a, b) => b > 0 ? Math.round(a / b * 100) / 100 : '';
+    const rowsP = [['Productivité atelier'], [libelle], [],
+      ['Technicien', 'Présence (h)', 'Pointé sur OR (h)', 'Hors OR (h)', 'Temps vendu (h)', 'Productivité', 'Efficience', "CA main-d'œuvre (€ HT)"]];
+    rp.lignes.forEach(l => rowsP.push([l.nom, r2(l.presence), r2(l.pointe), r2(l.hors), r2(l.vendu), pct(l.pointe, l.presence), pct(l.vendu, l.pointe), r2(l.ca)]));
+    const wsPa = XLSX.utils.aoa_to_sheet(rowsP);
+    for (let i = 5; i <= rowsP.length; i++) ['F', 'G'].forEach(c => { const cell = wsPa[c + i]; if (cell && typeof cell.v === 'number') cell.z = '0%'; });
+    wsPa['!cols'] = [{wch:24},{wch:12},{wch:16},{wch:12},{wch:15},{wch:12},{wch:11},{wch:20}];
+    XLSX.utils.book_append_sheet(wb, wsPa, 'Productivité atelier');
+  }
   XLSX.writeFile(wb, nomFichier);
 }
 

@@ -512,6 +512,8 @@
   <link rel="stylesheet" href="assets/theme-volitis.css">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <!-- QR code de pointage imprimé sur l'OR atelier (client garagiste) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
 
@@ -3154,6 +3156,16 @@ function imprimerOR(k, exemplaire) {
   const notesGenHTML = notesGen.length ? `<ul>${notesGen.map(n => `<li>${n.date ? `<strong>${esc(n.date)} :</strong> ` : ''}${esc(n.texte)}</li>`).join('')}</ul>` : '';
   const vide = (n, cols) => Array.from({ length: n }, () => '<tr>' + '<td>&nbsp;</td>'.repeat(cols) + '</tr>').join('');
   const adrGarage = [ent.adresse, [ent.codePostal, ent.ville].filter(Boolean).join(' ')].filter(Boolean).map(esc).join('<br>');
+  // Exemplaire atelier : QR de pointage → saisie mobile, début puis fin d'intervention sur ce véhicule
+  let qrPointage = '';
+  if (atelier && typeof qrcode !== 'undefined') {
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(location.origin + '/saisie.html?or=' + encodeURIComponent(immat));
+      qr.make();
+      qrPointage = `<div class="qr-pointage">${qr.createSvgTag(3, 0)}<div>Scanner pour<br>pointer début / fin</div></div>`;
+    } catch (e) { qrPointage = ''; }
+  }
   const contactsGarage = [ent.telephone ? 'Tél. ' + esc(ent.telephone) : '', ent.email ? esc(ent.email) : '', ent.siret ? 'SIRET ' + esc(ent.siret) : ''].filter(Boolean).join(' · ');
   const telsClient = [coord.mobile, coord.fixe].filter(Boolean).map(esc).join(' · ');
   const adrClient = [coord.adresse, coord.ville].filter(Boolean).map(x => esc(x).replace(/\n/g, '<br>')).join('<br>');
@@ -3162,6 +3174,7 @@ function imprimerOR(k, exemplaire) {
       <div class="garage">${ent.logo ? `<img src="${esc(ent.logo)}" alt="">` : ''}
         <div><div class="gnom">${esc(ent.nom || '')}</div><div class="gadr">${adrGarage}</div><div class="gadr">${contactsGarage}</div></div>
       </div>
+      ${qrPointage}
       <div class="ortitre"><div class="t">ORDRE DE RÉPARATION</div><div class="num">N° ${esc(num)}</div>
         <div class="ex">${atelier ? 'Exemplaire atelier' : 'Exemplaire client'}</div>
         <div class="sous">${titreVerso ? esc(titreVerso) : 'Édité le ' + esc(new Date().toLocaleDateString('fr-FR'))}</div></div>
@@ -3192,6 +3205,8 @@ function imprimerOR(k, exemplaire) {
   .garage { display: flex; gap: 10px; align-items: flex-start; }
   .garage img { max-height: 18mm; max-width: 40mm; object-fit: contain; }
   .gnom { font-weight: 700; font-size: 13pt; color: #0f3a8a; }
+  .qr-pointage { margin-left: auto; margin-right: 10px; text-align: center; font-size: 7.5pt; font-weight: 700; color: #0f3a8a; line-height: 1.15; }
+  .qr-pointage svg { width: 24mm; height: 24mm; display: block; margin: 0 auto 2px; }
   .gadr { font-size: 9pt; color: #333; }
   .ortitre { text-align: right; }
   .ortitre .t { font-weight: 800; font-size: 15pt; color: #0f3a8a; letter-spacing: .5px; }
