@@ -1,0 +1,225 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   operations.js — Types d'opération et temps de référence (option « Client garagiste »)
+
+   Option administrateur « garage » (licence.options.garage, lue via SYNC.optionActive).
+   Données, toutes dans entreprisedata (synchronisé comme le reste de la page Entreprise) :
+     • typesOperation : ['Entretien', 'Vidange', …]            (liste, page Entreprise)
+     • tempsReference : { 'Vidange': {
+           constructeur : 1,      // temps constructeur en heures (saisi)
+           constate     : 1.2,    // temps moyen constaté (calculé, page Temps de référence)
+           nb           : 5,      // nombre d'interventions ayant servi au calcul
+           majConstate  : '2026-12-04' } }
+   Le temps constaté est calculé à partir des heures saisies :
+     • réalisé mobile (durée travaillée, hors déplacement) quand il existe ;
+     • sinon heures du planning prévu sur les jours passés (licence Standard).
+   Une « intervention » = un type × un chantier × un mois.
+   Le type d'un créneau vient du planning (heures[k].operation), à défaut de la ligne
+   du prévisionnel du même chantier sur le même mois (previsionnel_data … .operation).
+   Utilisé par : chantiers.html (prévisionnel), temps-reference.html, rapports.html.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+
+  const DEFAUT = ['Entretien', 'Vidange', 'Amortisseurs', 'Freinage', 'Pneumatiques',
+    'Distribution', 'Embrayage', 'Climatisation', 'Diagnostic', 'Carrosserie'];
+  const TNA = 'TEMPS NON AFFECTÉ';
+
+  function _lire(cle, defaut) {
+    try { const v = JSON.parse(localStorage.getItem(cle) || 'null'); return v == null ? defaut : v; }
+    catch (_) { return defaut; }
+  }
+  function _ent() { const e = _lire('entreprisedata', {}); return (e && typeof e === 'object') ? e : {}; }
+  function _sauverEnt(ent) {
+    localStorage.setItem('entreprisedata', JSON.stringify(ent));
+    if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
+  }
+  function _norm(s) { return String(s || '').trim().replace(/\s+/g, ' '); }
+  function _num(v) { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; }
+  function _pad(n) { return String(n).padStart(2, '0'); }
+
+  function actif() {
+    try {
+      return (window.SYNC && typeof SYNC.optionActive === 'function')
+        ? SYNC.optionActive('garage')
+        : !!(_lire('syncOptions', {}) || {}).garage;
+    } catch (_) { return false; }
+  }
+
+  function types() {
+    const l = _ent().typesOperation;
+    return Array.isArray(l) ? l.map(_norm).filter(Boolean) : DEFAUT.slice();
+  }
+
+  function refs() { const r = _ent().tempsReference; return (r && typeof r === 'object') ? r : {}; }
+  function ref(type) { return refs()[_norm(type)] || {}; }
+
+  /* Temps proposé pour un type : constructeur, à défaut le constaté */
+  function tempsPropose(type) {
+    const r = ref(type);
+    return _num(r.constructeur) || _num(r.constate) || 0;
+  }
+
+  function fmtH(h) {
+    const n = _num(h);
+    if (!n) return '—';
+    return (Math.round(n * 100) / 100).toLocaleString('fr-FR') + ' h';
+  }
+
+  /* Crée un type (s'il n'existe pas) et enregistre son temps constructeur.
+     Renvoie le libellé retenu (celui de la liste si le type existait déjà, casse comprise). */
+  function ajouterType(nom, constructeur) {
+    const v = _norm(nom);
+    if (!v) return '';
+    const ent = _ent();
+    const liste = Array.isArray(ent.typesOperation) ? ent.typesOperation.map(_norm).filter(Boolean) : DEFAUT.slice();
+    const existant = liste.find(t => t.toLowerCase() === v.toLowerCase());
+    const libelle = existant || v;
+    if (!existant) liste.push(libelle);
+    ent.typesOperation = liste;
+    const h = _num(constructeur);
+    if (h) {
+      ent.tempsReference = (ent.tempsReference && typeof ent.tempsReference === 'object') ? ent.tempsReference : {};
+      ent.tempsReference[libelle] = Object.assign({}, ent.tempsReference[libelle], { constructeur: h });
+    }
+    _sauverEnt(ent);
+    return libelle;
+  }
+
+  function setConstructeur(type, h) {
+    const t = _norm(type);
+    if (!t) return;
+    const ent = _ent();
+    ent.tempsReference = (ent.tempsReference && typeof ent.tempsReference === 'object') ? ent.tempsReference : {};
+    const r = Object.assign({}, ent.tempsReference[t]);
+    const n = _num(h);
+    if (n) r.constructeur = n; else delete r.constructeur;
+    ent.tempsReference[t] = r;
+    _sauverEnt(ent);
+  }
+
+  /* Prévisionnel relu seulement s'il a changé (appelé pour chaque ligne des rapports) */
+  let _prevBrut = null, _prevObj = {};
+  function _prevCache() {
+    const brut = localStorage.getItem('previsionnel_data') || '{}';
+    if (brut !== _prevBrut) {
+      _prevBrut = brut;
+      try { _prevObj = JSON.parse(brut) || {}; } catch (_) { _prevObj = {}; }
+    }
+    return _prevObj;
+  }
+
+  /* Type d'opération porté par la ligne du prévisionnel (même chantier, même mois) */
+  function opPrevisionnel(nomChantier, annee, mi, prev) {
+    const n = _norm(nomChantier).toUpperCase();
+    if (!n) return '';
+    const p = prev || _prevCache();
+    const dm = p && p[annee] && p[annee][mi];
+    const ch = dm && Array.isArray(dm.chantiers)
+      ? dm.chantiers.find(c => c && c.operation && _norm(c.client).toUpperCase() === n) : null;
+    return ch ? _norm(ch.operation) : '';
+  }
+
+  /* Calcul des temps constatés sur les `nbMois` derniers mois (mois en cours compris).
+     Renvoie { type: { moy, nb, total, interventions:[{chantier, mois, h, source}] } } */
+  async function calculerConstates(nbMois) {
+    nbMois = nbMois || 12;
+    const heures = _lire('heuresdata', {}) || {};
+    const prev = _lire('previsionnel_data', {}) || {};
+    const auj = new Date(); auj.setHours(0, 0, 0, 0);
+    const debut = new Date(auj.getFullYear(), auj.getMonth() - (nbMois - 1), 1);
+    const moisListe = [];
+    for (let i = 0; i < nbMois; i++) {
+      const d = new Date(debut.getFullYear(), debut.getMonth() + i, 1);
+      moisListe.push(d.getFullYear() + '-' + _pad(d.getMonth() + 1));
+    }
+
+    const jobs = {};   // "type|NOM|YYYY-MM" -> { type, chantier, mois, plan, real }
+    function job(type, nom, mois) {
+      const k = type + '|' + nom + '|' + mois;
+      if (!jobs[k]) jobs[k] = { type, chantier: nom, mois, plan: 0, real: 0 };
+      return jobs[k];
+    }
+    const opCreneau = new Map();   // "salId|YYYY-MM-DD|NOM" -> type
+
+    Object.keys(heures).forEach(k => {
+      const e = heures[k];
+      const m = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
+      if (!m || !e || !e.chantier) return;
+      const nom = _norm(e.chantier).toUpperCase();
+      if (!nom || nom === TNA || e.exclu) return;
+      const annee = +m[2], mi = +m[3] - 1;
+      const type = _norm(e.operation) || opPrevisionnel(nom, annee, mi, prev);
+      if (!type) return;
+      opCreneau.set(m[1] + '|' + m[2] + '-' + m[3] + '-' + m[4] + '|' + nom, type);
+      const d = new Date(annee, mi, +m[4]);
+      const mois = m[2] + '-' + m[3];
+      if (d < auj && d >= debut) job(type, nom, mois).plan += parseFloat(e.heures) || 0;
+    });
+
+    const token = localStorage.getItem('syncToken');
+    if (token) {
+      for (const mois of moisListe) {
+        try {
+          const r = await fetch('/api/saisies/' + mois, { headers: { 'Authorization': 'Bearer ' + token } });
+          const d = await r.json();
+          if (!d || !d.ok || !Array.isArray(d.saisies)) continue;
+          d.saisies.forEach(s => {
+            (s.chantiers || []).forEach(c => {
+              const min = parseFloat(c.dureeMin) || 0;   // temps travaillé, hors déplacement
+              if (!min) return;
+              const nom = _norm(c.nom).toUpperCase();
+              if (!nom) return;
+              const [a, mo] = String(s.date || '').split('-');
+              const type = opCreneau.get(String(s.salarieId) + '|' + s.date + '|' + nom)
+                        || opPrevisionnel(nom, +a, +mo - 1, prev);
+              if (!type) return;
+              job(type, nom, mois).real += min / 60;
+            });
+          });
+        } catch (_) { /* mois ignoré (hors ligne, licence sans saisie mobile…) */ }
+      }
+    }
+
+    const res = {};
+    Object.values(jobs).forEach(j => {
+      const h = j.real > 0 ? j.real : j.plan;
+      if (!(h > 0)) return;
+      const r = res[j.type] || (res[j.type] = { moy: 0, nb: 0, total: 0, interventions: [] });
+      r.nb++; r.total += h;
+      r.interventions.push({ chantier: j.chantier, mois: j.mois, h: Math.round(h * 100) / 100, source: j.real > 0 ? 'réalisé' : 'planning' });
+    });
+    Object.values(res).forEach(r => {
+      r.moy = Math.round((r.total / r.nb) * 100) / 100;
+      r.interventions.sort((a, b) => b.mois.localeCompare(a.mois) || a.chantier.localeCompare(b.chantier));
+    });
+    return res;
+  }
+
+  /* Mémorise les moyennes constatées dans entreprisedata.tempsReference
+     (lues ensuite par le prévisionnel sans tout recalculer). N'écrit que si ça change. */
+  function enregistrerConstates(res) {
+    const ent = _ent();
+    const tr = (ent.tempsReference && typeof ent.tempsReference === 'object') ? ent.tempsReference : {};
+    let change = false;
+    const jour = new Date().toISOString().slice(0, 10);
+    const tous = new Set([...Object.keys(tr), ...Object.keys(res || {})]);
+    tous.forEach(t => {
+      const r = Object.assign({}, tr[t]);
+      const c = res && res[t];
+      const moy = c ? c.moy : 0, nb = c ? c.nb : 0;
+      if ((r.constate || 0) !== moy || (r.nb || 0) !== nb) {
+        if (moy) { r.constate = moy; r.nb = nb; r.majConstate = jour; }
+        else { delete r.constate; delete r.nb; delete r.majConstate; }
+        change = true;
+      }
+      if (Object.keys(r).length) tr[t] = r; else delete tr[t];
+    });
+    if (change) { ent.tempsReference = tr; _sauverEnt(ent); }
+    return change;
+  }
+
+  window.OpsGarage = {
+    DEFAUT, actif, types, refs, ref, tempsPropose, fmtH, ajouterType, setConstructeur,
+    opPrevisionnel, calculerConstates, enregistrerConstates
+  };
+})();

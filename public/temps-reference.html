@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <script>try{if(localStorage.getItem('syncMarquePartenaire')==='1'){var s=document.createElement('style');s.textContent='.vol-marque{display:none!important}';document.head.appendChild(s);}}catch(e){}</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Temps de référence – Suiv'Heures</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/theme-volitis.css">
+  <style>
+    /* Page « Temps de référence » — option administrateur « Client garagiste » */
+    .tr-intro { font-size:0.88rem; color:#475569; margin:0 0 1rem; max-width:900px; line-height:1.45; }
+    .tr-barre { display:flex; gap:0.8rem; align-items:flex-end; flex-wrap:wrap; margin-bottom:1rem; }
+    .tr-barre label { font-size:0.82rem; font-weight:600; display:block; margin-bottom:3px; color:#334155; }
+    .tr-barre select { padding:6px 10px; border:1px solid #d1d5db; border-radius:6px; font-size:0.9rem; background:#fff; }
+    .tr-btn { border:none; border-radius:7px; padding:8px 14px; font-size:0.85rem; font-weight:700; cursor:pointer; }
+    .tr-btn-bleu { background:#0f3a8a; color:#fff; } .tr-btn-bleu:hover { background:#0b2c6b; }
+    .tr-btn-ambre { background:#f59e0b; color:#fff; } .tr-btn-ambre:hover { background:#d97706; }
+    .tr-btn:disabled { background:#cbd5e1; cursor:wait; }
+    .tr-etat { font-size:0.82rem; color:#64748b; }
+    #table-tr { width:100%; max-width:1050px; border-collapse:collapse; font-size:0.9rem; background:#fff; }
+    #table-tr th { background:#0f3a8a; color:#fff; text-align:left; padding:9px 12px; font-weight:600; }
+    #table-tr th.num, #table-tr td.num { text-align:right; }
+    #table-tr td { border-bottom:1px solid #e5e7eb; padding:8px 12px; vertical-align:middle; }
+    #table-tr tbody tr:hover td { background:#f8fafc; }
+    #table-tr input.tr-h { width:80px; padding:5px 8px; border:1px solid #cbd5e1; border-radius:6px; text-align:right; font:inherit; }
+    #table-tr input.tr-h:focus { outline:2px solid #f59e0b; border-color:#f59e0b; }
+    .tr-type { font-weight:700; color:#0f172a; }
+    .tr-constate { font-weight:700; color:#0f3a8a; }
+    .tr-vide { color:#94a3b8; }
+    .tr-ecart { font-size:0.78rem; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; }
+    .tr-ecart.plus  { background:#fee2e2; color:#991b1b; }
+    .tr-ecart.moins { background:#dcfce7; color:#166534; }
+    .tr-ecart.egal  { background:#f1f5f9; color:#475569; }
+    .tr-act { background:none; border:1px solid #cbd5e1; border-radius:6px; padding:3px 9px; font-size:0.78rem; cursor:pointer; color:#0f3a8a; white-space:nowrap; }
+    .tr-act:hover { border-color:#0f3a8a; }
+    tr.tr-detail td { background:#f8fafc; padding:6px 12px 10px 28px; font-size:0.82rem; color:#475569; }
+    tr.tr-detail table { border-collapse:collapse; }
+    tr.tr-detail td td { background:none; padding:2px 14px 2px 0; border:none; }
+    .tr-nouveau { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:0.9rem; max-width:1050px; }
+    .tr-nouveau input { padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; }
+    .tr-inactif { text-align:center; padding:3rem 1.5rem; color:#475569; }
+  </style>
+</head>
+<body>
+
+<header class="main-header">
+  <div class="vol-identite">
+    <img class="vol-logo" src="assets/suivheures-logo.svg" alt="Suiv'Heures">
+    <div class="vol-titres">
+      <span class="vol-marque">VOLITIS</span>
+      <span class="vol-nom">Suiv'Heures</span>
+      <span class="vol-baseline">La gestion des heures, tout simplement !</span>
+    </div>
+  </div>
+  <h1 class="page-title">Temps de référence</h1>
+  <div class="vol-droite">
+    <div class="entreprise-nom" id="entreprise-nom"></div>
+    <div id="licence-status"></div>
+  </div>
+</header>
+
+<div class="nav">
+  <a href="index.html">Entreprise</a>
+  <a href="chantiers.html">Prévisionnel</a>
+  <a href="planning.html">Planning</a>
+  <a href="rapports.html">Rapports</a>
+</div>
+
+<section id="tr-inactif" class="tr-inactif" style="display:none;">
+  Cette page est réservée aux garages. Elle n'est pas activée pour votre entreprise.
+</section>
+
+<section id="tr-actif" style="display:none;">
+  <p class="tr-intro">
+    Pour chaque <strong>type d'opération</strong>, indiquez le <strong>temps constructeur</strong> : il est proposé
+    automatiquement dans le <strong>Prévisionnel</strong> quand vous choisissez l'opération d'un chantier.
+    Le <strong>temps constaté</strong> est la moyenne des heures réellement passées sur vos interventions
+    (saisies mobiles, à défaut heures du planning sur les jours passés) : il s'enrichit à chaque intervention.
+  </p>
+
+  <div class="tr-barre">
+    <div>
+      <label for="tr-periode">Temps constaté calculé sur</label>
+      <select id="tr-periode" onchange="recalculer()">
+        <option value="3">les 3 derniers mois</option>
+        <option value="6">les 6 derniers mois</option>
+        <option value="12" selected>les 12 derniers mois</option>
+        <option value="24">les 24 derniers mois</option>
+      </select>
+    </div>
+    <button type="button" class="tr-btn tr-btn-bleu" id="btn-recalc" onclick="recalculer()">↻ Recalculer</button>
+    <span class="tr-etat" id="tr-etat"></span>
+  </div>
+
+  <table id="table-tr">
+    <thead><tr>
+      <th>Type d'opération</th>
+      <th class="num">Temps constructeur</th>
+      <th class="num">Temps constaté</th>
+      <th class="num">Interventions</th>
+      <th>Écart</th>
+      <th></th>
+    </tr></thead>
+    <tbody id="tbody-tr"></tbody>
+  </table>
+
+  <div class="tr-nouveau">
+    <input type="text" id="nv-type" maxlength="40" placeholder="Nouveau type d'opération" style="flex:1 1 220px;max-width:320px;">
+    <input type="number" id="nv-h" min="0" step="0.1" placeholder="Temps (h)" style="width:110px;">
+    <button type="button" class="tr-btn tr-btn-ambre" onclick="creerType()">➕ Ajouter</button>
+  </div>
+</section>
+
+<script src="assets/sync.js"></script>
+<script src="assets/operations.js"></script>
+<script src="assets/aide.js"></script>
+<script>
+let _constates = null;     // résultat du dernier calcul (détail des interventions)
+const _ouverts = new Set(); // types dont le détail est déplié
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+function fmtMois(m) {
+  const [a, mo] = String(m).split('-');
+  return ['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'][(+mo || 1) - 1] + ' ' + a;
+}
+function hVal(h) { const n = parseFloat(h); return isFinite(n) && n > 0 ? String(Math.round(n * 100) / 100) : ''; }
+
+function rendre() {
+  const tb = document.getElementById('tbody-tr');
+  if (!tb) return;
+  const liste = OpsGarage.types();
+  const refs = OpsGarage.refs();
+  // Types présents dans les références ou les constats mais retirés de la liste : affichés en fin
+  const extra = [...new Set([...Object.keys(refs), ...Object.keys(_constates || {})])]
+    .filter(t => !liste.includes(t) && ((refs[t] && refs[t].constructeur) || (_constates && _constates[t])));
+  const tous = liste.concat(extra);
+  if (!tous.length) { tb.innerHTML = '<tr><td colspan="6" class="tr-vide" style="text-align:center;padding:2rem;">Aucun type d\'opération : ajoutez-en un ci-dessous.</td></tr>'; return; }
+  tb.innerHTML = tous.map(t => {
+    const r = refs[t] || {};
+    const c = _constates ? _constates[t] : null;
+    const constate = c ? c.moy : (parseFloat(r.constate) || 0);
+    const nb = c ? c.nb : (parseInt(r.nb) || 0);
+    const constr = parseFloat(r.constructeur) || 0;
+    let ecart = '<span class="tr-vide">—</span>';
+    if (constr && constate) {
+      const pct = Math.round((constate - constr) / constr * 100);
+      const cls = pct > 5 ? 'plus' : pct < -5 ? 'moins' : 'egal';
+      ecart = `<span class="tr-ecart ${cls}" title="Temps constaté comparé au temps constructeur">${pct > 0 ? '+' : ''}${pct} %</span>`;
+    }
+    const retire = !liste.includes(t) ? ' <span class="tr-vide" style="font-weight:400;font-size:0.78rem;">(retiré de la liste)</span>' : '';
+    let html = `<tr>
+      <td class="tr-type">🔧 ${esc(t)}${retire}</td>
+      <td class="num"><input class="tr-h" type="number" min="0" step="0.1" value="${hVal(constr)}" placeholder="—"
+        data-type="${esc(t)}" onchange="majConstructeur(this)"> h</td>
+      <td class="num">${constate ? '<span class="tr-constate">' + OpsGarage.fmtH(constate) + '</span>' : '<span class="tr-vide">—</span>'}</td>
+      <td class="num">${nb ? nb : '<span class="tr-vide">0</span>'}</td>
+      <td>${ecart}</td>
+      <td style="text-align:right;white-space:nowrap;">
+        ${constate ? `<button type="button" class="tr-act" data-type="${esc(t)}" onclick="reprendreConstate(this.dataset.type)" title="Remplacer le temps constructeur par le temps constaté">↧ Reprendre le constaté</button>` : ''}
+        ${c && c.nb ? `<button type="button" class="tr-act" data-type="${esc(t)}" onclick="basculerDetail(this.dataset.type)">${_ouverts.has(t) ? '▾' : '▸'} Détail</button>` : ''}
+      </td>
+    </tr>`;
+    if (c && c.nb && _ouverts.has(t)) {
+      html += `<tr class="tr-detail"><td colspan="6"><table>${c.interventions.map(i =>
+        `<tr><td>${esc(i.chantier)}</td><td>${fmtMois(i.mois)}</td><td style="font-weight:700;color:#0f3a8a;">${OpsGarage.fmtH(i.h)}</td><td style="color:#94a3b8;">${i.source}</td></tr>`
+      ).join('')}</table></td></tr>`;
+    }
+    return html;
+  }).join('');
+}
+
+function majConstructeur(inp) {
+  OpsGarage.setConstructeur(inp.dataset.type, inp.value);
+  if (window.SYNC && SYNC.afficherNotif) SYNC.afficherNotif('✔ Temps constructeur enregistré');
+  rendre();
+}
+function reprendreConstate(type) {
+  const c = _constates && _constates[type];
+  const h = c ? c.moy : parseFloat((OpsGarage.ref(type) || {}).constate);
+  if (!(h > 0)) return;
+  if (!confirm('Remplacer le temps constructeur de « ' + type + ' » par le temps constaté (' + OpsGarage.fmtH(h) + ') ?')) return;
+  OpsGarage.setConstructeur(type, h);
+  rendre();
+}
+function basculerDetail(type) {
+  if (_ouverts.has(type)) _ouverts.delete(type); else _ouverts.add(type);
+  rendre();
+}
+function creerType() {
+  const nom = document.getElementById('nv-type');
+  const h = document.getElementById('nv-h');
+  if (!nom.value.trim()) { nom.focus(); return; }
+  OpsGarage.ajouterType(nom.value, h.value);
+  nom.value = ''; h.value = '';
+  rendre();
+}
+
+let _calculEnCours = false;
+async function recalculer() {
+  if (_calculEnCours) return;
+  _calculEnCours = true;
+  const btn = document.getElementById('btn-recalc');
+  const etat = document.getElementById('tr-etat');
+  if (btn) btn.disabled = true;
+  if (etat) etat.textContent = 'Calcul en cours…';
+  try {
+    const nb = parseInt(document.getElementById('tr-periode').value) || 12;
+    _constates = await OpsGarage.calculerConstates(nb);
+    OpsGarage.enregistrerConstates(_constates);   // le prévisionnel lit ces moyennes
+    const total = Object.values(_constates).reduce((s, c) => s + c.nb, 0);
+    if (etat) etat.textContent = total
+      ? total + ' intervention' + (total > 1 ? 's' : '') + ' prise' + (total > 1 ? 's' : '') + ' en compte'
+      : 'Aucune intervention classée par type d\'opération sur la période';
+  } catch (e) {
+    if (etat) etat.textContent = 'Calcul impossible pour le moment';
+  }
+  if (btn) btn.disabled = false;
+  _calculEnCours = false;
+  rendre();
+}
+
+function initPage() {
+  const actif = OpsGarage.actif();
+  document.getElementById('tr-actif').style.display = actif ? '' : 'none';
+  document.getElementById('tr-inactif').style.display = actif ? 'none' : '';
+  if (!actif) return;
+  rendre();
+  recalculer();
+}
+window.addEventListener('DOMContentLoaded', initPage);
+window.addEventListener('donnees-chargees', initPage);
+document.getElementById('nv-type').addEventListener('keydown', e => { if (e.key === 'Enter') creerType(); });
+</script>
+</body>
+</html>

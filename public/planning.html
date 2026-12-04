@@ -1869,6 +1869,7 @@ function saveHeure(k, ch, h) {
   const excluAv = !!(heures[k] && heures[k].exclu);
   const motifExcluAv = (heures[k] && heures[k].motifExclu) ? heures[k].motifExclu : '';
   const operationAv = (heures[k] && heures[k].operation) ? heures[k].operation : '';
+  const chantierAv = (heures[k] && heures[k].chantier) ? String(heures[k].chantier).trim().toUpperCase() : '';
   // Lien avec l'agenda du dirigeant : conservé quand on modifie le nom ou les heures,
   // pour que l'agenda retrouve (et mette à jour / retire) sa case au planning.
   const agendaIdAv = (heures[k] && heures[k].agendaId) ? heures[k].agendaId : '';
@@ -1884,6 +1885,11 @@ function saveHeure(k, ch, h) {
   if (excluAv) heures[k].exclu = true;   // le marquage « exclu du calcul » survit aux modifs de nom/heures
   if (motifExcluAv) heures[k].motifExclu = motifExcluAv;
   if (operationAv && ch) heures[k].operation = operationAv;   // le type d'opération (garagiste) suit le créneau
+  else if (ch && _modeGarage() && String(ch).trim().toUpperCase() !== chantierAv) {
+    // Chantier nouvellement nommé : reprend l'opération prévue au prévisionnel (même chantier, même mois)
+    const opPrev = _operationDuPrevisionnel(k, ch);
+    if (opPrev) heures[k].operation = opPrev;
+  }
   if (agendaIdAv && ch) { heures[k].agendaId = agendaIdAv; if (agendaTypeAv) heures[k].agendaType = agendaTypeAv; }
   if (noteAv) heures[k].note = noteAv;
   if (rdvAv)  heures[k].rdv  = rdvAv;          // l'heure de RDV suit le chantier
@@ -2063,6 +2069,19 @@ function _optionsOperationHTML(actuelle) {
   if (actuelle && !liste.includes(actuelle)) liste.push(actuelle);
   return '<option value="">— Aucun type —</option>' +
     liste.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+}
+/* Opération prévue au prévisionnel pour ce chantier, sur le mois du créneau k */
+function _operationDuPrevisionnel(k, ch) {
+  const m = String(k).match(/^\d+?(\d{4})_(\d{2})_\d{2}ch\d+$/);
+  const nom = String(ch || '').trim().toUpperCase();
+  if (!m || !nom) return '';
+  try {
+    const p = JSON.parse(localStorage.getItem('previsionnel_data') || '{}') || {};
+    const dm = p[+m[1]] && p[+m[1]][+m[2] - 1];
+    const l = dm && Array.isArray(dm.chantiers)
+      ? dm.chantiers.find(c => c && c.operation && String(c.client || '').trim().toUpperCase() === nom) : null;
+    return l ? String(l.operation).trim() : '';
+  } catch (e) { return ''; }
 }
 let _operPopK = null;
 function ouvrirOperation(k) {

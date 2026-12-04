@@ -195,6 +195,20 @@
   }
 
   .tr-chantier td { background: #fff; }
+  /* Type d'opération (option « Client garagiste ») */
+  .sel-op { width:100%; border:none; background:transparent; font-size:0.8rem; font-family:inherit; color:#92400e; cursor:pointer; padding:1px 0; }
+  .sel-op:focus { outline:1px solid #f59e0b; border-radius:3px; }
+  .sel-op.vide { color:#94a3b8; }
+  #op-modal { position:fixed; inset:0; z-index:9500; background:rgba(15,23,42,.5); display:none; align-items:flex-start; justify-content:center; padding:60px 12px; }
+  #op-modal.ouvert { display:flex; }
+  #op-modal .op-m { width:100%; max-width:420px; background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 12px 40px rgba(15,23,42,.28); }
+  #op-modal .op-h { background:#0f3a8a; color:#fff; padding:12px 16px; border-bottom:3px solid #f59e0b; font-weight:700; }
+  #op-modal .op-b { padding:14px 16px 4px; }
+  #op-modal label { display:block; font-size:0.82rem; font-weight:600; color:#334155; margin-bottom:4px; }
+  #op-modal input { width:100%; box-sizing:border-box; padding:7px 10px; border:1px solid #d1d5db; border-radius:6px; font-size:0.9rem; margin-bottom:12px; }
+  #op-modal .op-aide { font-size:0.76rem; color:#64748b; margin:-6px 0 10px; }
+  #op-modal .op-f { display:flex; justify-content:flex-end; gap:8px; padding:12px 16px; background:#f8fafc; border-top:1px solid #e2e8f0; }
+  #op-modal .op-f button { border:none; border-radius:7px; padding:8px 14px; font-size:0.85rem; font-weight:700; cursor:pointer; }
   .tr-chantier:nth-child(even) td { background: #f8fafc; }
   .tr-chantier:hover td { background: #eff6ff; }
 
@@ -611,6 +625,7 @@
 
 <script src="assets/script.js"></script>
 <script src="assets/sync.js"></script>
+<script src="assets/operations.js"></script>
 <script src="assets/aide.js"></script>
 <script src="assets/renommer-chantier.js"></script>
 <script>
@@ -638,6 +653,7 @@ let chantiersPlannifies = new Set(); // noms (en minuscules) des chantiers prés
 let planningParMois = {};            // { "YYYY_MM": { "NOM CHANTIER": heuresCumulées } }
 let planningTotal = {};              // { "NOM CHANTIER": heures planifiées cumulées, TOUS mois }
 let planningDetail = {};       // { 'YYYY_MM': { NOM: { 'Prénom Nom': { h, jours:{YYYY_MM_DD:h} } } } }
+let planningOperation = {};         // { 'YYYY_MM': { NOM: type d'opération } } (client garagiste)
 let planningCharge = false;          // le planning contient des données (sinon aucune ligne n'est dite périmée)
 
 /* ═══════════════════════════════
@@ -650,6 +666,7 @@ function chargerChantiersPlannifies() {
   planningParMois = {};
   planningTotal = {};
   planningDetail = {};
+  planningOperation = {};
   try {
     const heures = JSON.parse(localStorage.getItem('heuresdata') || '{}');
     const nomsSal = {};
@@ -680,6 +697,10 @@ function chargerChantiersPlannifies() {
       if (!planningParMois[ym]) planningParMois[ym] = {};
       planningParMois[ym][nomU] = (planningParMois[ym][nomU] || 0) + (parseFloat(entry.heures) || 0);
       planningTotal[nomU] = (planningTotal[nomU] || 0) + (parseFloat(entry.heures) || 0);
+      if (entry.operation) {   // type d'opération posé au planning (1er trouvé), affiché sur les lignes jaunes
+        if (!planningOperation[ym]) planningOperation[ym] = {};
+        if (!planningOperation[ym][nomU]) planningOperation[ym][nomU] = String(entry.operation).trim();
+      }
       // Détail qui / quand (affiché sur l'alerte ⚠ des lignes remontées du planning)
       const salId = k.slice(0, m.index);
       const qui = nomsSal[salId] || 'Salarié inconnu';
@@ -1407,6 +1428,7 @@ function rendreChantiers() {
   const nbLignesParMois = Math.max(NB_LIGNES_MIN, maxChantiers + NB_LIGNES_VIERGES_SUPPLEMENTAIRES);
 
   let _idxBloc = 0;
+  const _garage = !!(window.OpsGarage && OpsGarage.actif());
   liste.forEach(({ annee, mois: mi, isHors }) => {
     const _bgBloc = (_idxBloc++ % 2 === 0) ? '#ffffff' : '#f0f7ff';
     const dm       = getDataMois(annee, mi);
@@ -1419,16 +1441,20 @@ function rendreChantiers() {
     const labelAnnee = isHors ? ` ${annee}` : '';
     const classHorsAnnee = isHors ? ' hors-annee' : '';
 
-    html += `<div data-mois-bloc="${annee}-${mi}" data-hors="${isHors ? 1 : 0}" style="background:${_bgBloc};border-right:2px solid #94a3b8;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;flex:0 0 352px;width:352px;overflow:clip;">`;
+    // Client garagiste : colonne « Opération » avant les heures → bloc élargi
+    const _wBloc = _garage ? 482 : 352;
+    html += `<div data-mois-bloc="${annee}-${mi}" data-hors="${isHors ? 1 : 0}" style="background:${_bgBloc};border-right:2px solid #94a3b8;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;flex:0 0 ${_wBloc}px;width:${_wBloc}px;overflow:clip;">`;
     html += `<div class="bloc-mois-header${classHorsAnnee}">${MOIS_FULL[mi]}${labelAnnee}<span id="alerte-bloc-${annee}_${mi}">${alerteDepassementHTML(annee, mi)}</span></div>`;
-    html += `<table style="width:352px;border-collapse:collapse;font-size:0.88rem;table-layout:fixed;">`;
+    html += `<table style="width:${_wBloc}px;border-collapse:collapse;font-size:0.88rem;table-layout:fixed;">`;
     html += `<colgroup>
-      <col style="width:196px;">
+      <col style="width:${_garage ? 186 : 196}px;">
+      ${_garage ? '<col style="width:140px;">' : ''}
       <col style="width:66px;">
       <col style="width:90px;">
     </colgroup>`;
     html += `<thead><tr class="tr-chantier-header">
       <th style="text-align:left;padding:4px 5px;font-size:0.88rem;">Client</th>
+      ${_garage ? '<th style="text-align:left;padding:4px 5px;font-size:0.88rem;" title="Type d\'opération prévu — le temps constructeur est proposé dans les heures">Opération</th>' : ''}
       <th style="text-align:right;padding:4px 5px;font-size:0.88rem;">H.</th>
       <th style="font-size:0.88rem;"></th>
     </tr></thead><tbody id="tbody-ch-${annee}_${mi}">`;
@@ -1467,6 +1493,7 @@ function rendreChantiers() {
             ${coche}<span class="depasse-info"></span>
           </div>
         </td>
+        ${_garage ? `<td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">${_selectOperationHTML(ch.operation || (depuisPlan ? ((planningOperation[annee + '_' + String(mi + 1).padStart(2, '0')] || {})[(ch.client || '').trim().toUpperCase()] || '') : ''), `data-annee="${annee}" data-mi="${mi}" data-ci="${ci}"`)}</td>` : ''}
         <td data-ttip-client="1" style="padding:1px 3px;border-bottom:1px solid #f1f5f9;cursor:help;">
           <input type="number" min="0" step="0.5" value="${ch.hPrevues||''}" placeholder=""
             style="width:100%;border:none;background:transparent;font-size:0.88rem;text-align:right;font-family:inherit;"
@@ -1491,6 +1518,7 @@ function rendreChantiers() {
             data-annee="${annee}" data-mi="${mi}" data-champ="client" data-nav="client"
             onblur="ajouterVierge(this)" onkeydown="navEnTree(event,this)">
         </td>
+        ${_garage ? `<td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">${_selectOperationHTML('', `data-annee="${annee}" data-mi="${mi}"`)}</td>` : ''}
         <td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">
           <input type="number" min="0" step="0.5" placeholder=""
             style="width:36px;border:none;background:transparent;font-size:0.88rem;text-align:right;font-family:inherit;"
@@ -1507,6 +1535,7 @@ function rendreChantiers() {
     const totTxt = totH > 0 ? (Number.isInteger(totH) ? totH + 'h' : totH.toFixed(1).replace('.0','') + 'h') : '—';
     html += `<tr class="tr-total">
       <td style="padding:3px 5px;font-size:0.88rem;font-weight:700;">Total</td>
+      ${_garage ? '<td></td>' : ''}
       <td style="padding:3px 5px;text-align:right;font-size:0.88rem;font-weight:700;white-space:nowrap;" id="tot-ch-${annee}_${mi}">${totTxt}</td>
       <td></td>
     </tr>`;
@@ -1795,6 +1824,121 @@ function majLigne(uid) {
   }
 }
 
+/* ═══════════════════════════════
+   TYPE D'OPÉRATION (option administrateur « Client garagiste »)
+   Colonne « Opération » avant les heures : ch.operation = libellé.
+   Choisir une opération propose son temps de référence (constructeur, à défaut le
+   temps constaté) dans les heures prévues, si elles sont vides ou si elles valaient
+   le temps de l'opération précédente. « ➕ Nouvelle opération… » crée le type
+   directement depuis le prévisionnel (liste + temps constructeur, cf. operations.js).
+   Les heures réellement passées enrichissent ensuite le temps constaté
+   (page Temps de référence).
+═══════════════════════════════ */
+const OP_NOUVELLE = '__nouvelle__';
+function _libOptionOp(t) {
+  const h = OpsGarage.tempsPropose(t);
+  return h ? t + ' · ' + OpsGarage.fmtH(h) : t;
+}
+function _titreOp(t) {
+  if (!t) return 'Type d\'opération prévu';
+  const r = OpsGarage.ref(t);
+  const parts = ['Temps constructeur : ' + OpsGarage.fmtH(r.constructeur)];
+  if (parseFloat(r.constate)) parts.push('constaté : ' + OpsGarage.fmtH(r.constate) + ' (' + (r.nb || 0) + ' interv.)');
+  return t + ' — ' + parts.join(' · ');
+}
+function _selectOperationHTML(val, attrs) {
+  const liste = OpsGarage.types();
+  if (val && !liste.includes(val)) liste.push(val);   // type renommé / retiré : conservé
+  const opts = '<option value="">—</option>' +
+    liste.map(t => `<option value="${_henrriEscAttr(t)}"${t === val ? ' selected' : ''}>${_henrriEscAttr(_libOptionOp(t))}</option>`).join('') +
+    `<option value="${OP_NOUVELLE}">➕ Nouvelle opération…</option>`;
+  return `<select class="sel-op${val ? '' : ' vide'}" ${attrs} title="${_henrriEscAttr(_titreOp(val))}"
+    onfocus="this.dataset.avant=this.value" onchange="choisirOperation(this)">${opts}</select>`;
+}
+function choisirOperation(sel) {
+  const annee = parseInt(sel.dataset.annee);
+  const mi    = parseInt(sel.dataset.mi);
+  const ci    = sel.dataset.ci != null ? parseInt(sel.dataset.ci) : null;
+  if (sel.value === OP_NOUVELLE) {
+    const avant = sel.dataset.avant || '';
+    sel.value = avant;                       // la liste revient à l'état précédent tant que rien n'est créé
+    ouvrirNouvelleOperation(annee, mi, ci);
+    return;
+  }
+  appliquerOperationPrev(annee, mi, ci, sel.value);
+}
+function appliquerOperationPrev(annee, mi, ci, type) {
+  const dm = getDataMois(annee, mi);
+  if (!dm.chantiers) dm.chantiers = [];
+  let ch;
+  if (ci == null || !dm.chantiers[ci]) {     // ligne vierge : création de la ligne
+    if (!type) return;
+    ch = { client: '', hPrevues: '' };
+    dm.chantiers.push(ch);
+  } else {
+    ch = dm.chantiers[ci];
+  }
+  const avant = ch.operation || '';
+  const hAct = parseFloat(ch.hPrevues) || 0;
+  const hAvant = avant ? OpsGarage.tempsPropose(avant) : 0;
+  if (type) ch.operation = type; else delete ch.operation;
+  const hRef = type ? OpsGarage.tempsPropose(type) : 0;
+  // Heures proposées : seulement si vides, ou égales au temps de l'opération précédente
+  if (hRef && (!hAct || (hAvant && Math.abs(hAct - hAvant) < 0.001))) ch.hPrevues = hRef;
+  delete ch._depuisPlanning; delete ch._depuisMobile; delete ch._mobileInfo;   // édité → adopté dans le devis
+  sauverData();
+  rendreChantiers();
+  majLigne(`${annee}_${mi}`);
+}
+let _opCible = null;
+function ouvrirNouvelleOperation(annee, mi, ci) {
+  _opCible = { annee, mi, ci };
+  let m = document.getElementById('op-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'op-modal';
+    m.innerHTML = `<div class="op-m">
+      <div class="op-h">🔧 Nouvelle opération</div>
+      <div class="op-b">
+        <label for="op-nom">Type d'opération</label>
+        <input id="op-nom" maxlength="40" placeholder="Ex. Remplacement batterie">
+        <label for="op-h">Temps constructeur (heures)</label>
+        <input id="op-h" type="number" min="0" step="0.1" placeholder="Ex. 0,5">
+        <div class="op-aide">Ajouté à la liste des opérations et aux temps de référence ; il sera proposé dans les heures prévues.</div>
+      </div>
+      <div class="op-f">
+        <button type="button" style="background:#e2e8f0;color:#334155;" onclick="fermerNouvelleOperation()">Annuler</button>
+        <button type="button" style="background:#16a34a;color:#fff;" onclick="validerNouvelleOperation()">✔ Créer</button>
+      </div>
+    </div>`;
+    m.addEventListener('mousedown', e => { if (e.target === m) fermerNouvelleOperation(); });
+    m.addEventListener('keydown', e => {
+      if (e.key === 'Enter') validerNouvelleOperation();
+      if (e.key === 'Escape') fermerNouvelleOperation();
+    });
+    document.body.appendChild(m);
+  }
+  const dm = getDataMois(annee, mi);
+  const ch = (ci != null && dm.chantiers) ? dm.chantiers[ci] : null;
+  document.getElementById('op-nom').value = '';
+  document.getElementById('op-h').value = ch && parseFloat(ch.hPrevues) ? ch.hPrevues : '';   // temps déjà saisi sur la ligne
+  m.classList.add('ouvert');
+  setTimeout(() => document.getElementById('op-nom').focus(), 30);
+}
+function fermerNouvelleOperation() {
+  const m = document.getElementById('op-modal');
+  if (m) m.classList.remove('ouvert');
+  _opCible = null;
+}
+function validerNouvelleOperation() {
+  const nomEl = document.getElementById('op-nom');
+  if (!nomEl.value.trim()) { nomEl.focus(); return; }
+  const libelle = OpsGarage.ajouterType(nomEl.value, document.getElementById('op-h').value);
+  const c = _opCible;
+  fermerNouvelleOperation();
+  if (c && libelle) appliquerOperationPrev(c.annee, c.mi, c.ci, libelle);
+}
+
 function ajouterChantier(annee, mi) {
   const dm = getDataMois(annee, mi);
   if (!dm.chantiers) dm.chantiers = [];
@@ -1843,8 +1987,8 @@ function majChantier(annee, mi, ci, champ, val) {
   if (tbody) {
     const totRow = tbody.querySelector('.tr-total');
     if (totRow) {
-      const cells = totRow.querySelectorAll('td');
-      cells[1].textContent = totH > 0 ? totH.toFixed(1) + ' h' : '—';
+      const cellTot = document.getElementById(`tot-ch-${annee}_${mi}`);   // (colonne Opération éventuelle avant)
+      if (cellTot) cellTot.textContent = totH > 0 ? totH.toFixed(1) + ' h' : '—';
     }
   }
 }
@@ -2084,7 +2228,9 @@ function executerCopie() {
         exist.hPrevues = (parseFloat(exist.hPrevues) || 0) + h;
       }
     } else {
-      dm.chantiers.push({ client: ch.client || '', hPrevues: h });
+      const nv = { client: ch.client || '', hPrevues: h };
+      if (ch.operation) nv.operation = ch.operation;   // le type d'opération (garagiste) suit la ligne
+      dm.chantiers.push(nv);
     }
   });
 

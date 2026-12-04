@@ -907,7 +907,7 @@ const SYNC = (() => {
 
   // Pages où le menu latéral s'applique.
   var MENU_PAGES = ['tableau-de-bord.html', 'index.html', 'salaries.html', 'chantiers.html', 'planning.html',
-    'planning-equipe.html', 'planning-synthese.html', 'frise-chantiers.html', 'rapports.html', 'realise.html', 'notes.html', 'bev.html', 'saisie.html', 'suivi-entretiens.html', 'clients.html', 'masques-intervention.html', 'bons-intervention.html', 'import-henrri.html'];
+    'planning-equipe.html', 'planning-synthese.html', 'frise-chantiers.html', 'rapports.html', 'realise.html', 'notes.html', 'bev.html', 'saisie.html', 'suivi-entretiens.html', 'temps-reference.html', 'clients.html', 'masques-intervention.html', 'bons-intervention.html', 'import-henrri.html'];
 
   // Sous-pages sans entrée propre dans le menu : on surligne la rubrique parente.
   var MENU_PARENT = { 'planning-synthese.html': 'planning.html', 'frise-chantiers.html': 'planning.html', 'import-henrri.html': 'chantiers.html' };
@@ -923,6 +923,7 @@ const SYNC = (() => {
       { href: 'index.html',     label: 'Entreprise' },
       { href: 'salaries.html',  label: 'Salariés' },
       { href: 'chantiers.html', label: 'Prévisionnel' },
+      { href: 'temps-reference.html', label: 'Temps de référence', requiertOption: 'garage' },   // option admin « Client garagiste »
       { href: 'clients.html',   label: 'Clients' },  // toujours visible : base alimentée aussi par le planning (Henrri facultatif)
       { href: 'masques-intervention.html', label: 'Masques de bons', requiert: 'bonsInterventionActifs', plus: true }
     ] },

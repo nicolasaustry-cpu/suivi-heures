@@ -521,6 +521,12 @@ function _modeGarageRapport() {
       : !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage;
   } catch (_) { return false; }
 }
+/* À défaut de type sur le créneau du planning : opération prévue au prévisionnel
+   pour ce chantier sur le même mois (assets/operations.js) */
+function _opPrevRapport(nomChantier, d) {
+  if (!window.OpsGarage || !_modeGarageRapport() || !(d instanceof Date) || isNaN(d)) return '';
+  return OpsGarage.opPrevisionnel(nomChantier, d.getFullYear(), d.getMonth());
+}
 function _libOp(l) { return (l && l.operation) ? l.operation : SANS_TYPE_OP; }
 function _badgeOpHTML(op) {
   return (op && _modeGarageRapport()) ? ' <span class="badge-op" title="Type d\'opération">🔧 ' + escapeHtmlRapport(op) + '</span>' : '';
@@ -666,7 +672,7 @@ function extrairePrev() {
     // Temps Non Affecté : traité comme un motif, au même titre que les exclusions (SAV, etc.)
     const estTNA = chantier.trim().toUpperCase() === 'TEMPS NON AFFECTE';
     const motif = estTNA ? 'Temps non affecté' : (data.exclu ? (data.motifExclu || 'SAV') : null);
-    const operation = (!estTNA && data.operation) ? String(data.operation).trim() : '';
+    const operation = estTNA ? '' : ((data.operation ? String(data.operation).trim() : '') || _opPrevRapport(chantier, d));
     lignes.push({ date: d, dateStr: d.toLocaleDateString('fr-FR'), salarie: nomSal, salarieId: m[1], chantier, heures: h, motif, operation });
   }
   return lignes;
@@ -716,7 +722,7 @@ async function extraireReal() {
           const dt = new Date(s.date + 'T00:00:00');
           const cleCr = `${String(s.salarieId)}|${s.date}|${String(c.nom || '').trim().toUpperCase()}`;
           const motif = motifsExclus.get(cleCr) || null;
-          const operation = operations.get(cleCr) || '';
+          const operation = operations.get(cleCr) || _opPrevRapport(c.nom, dt);
           lignes.push({
             date:      dt,
             dateStr:   dt.toLocaleDateString('fr-FR'),
@@ -1882,6 +1888,7 @@ function exporterPDF() {
 <script src="assets/filtre-excel.js"></script>
 <script src="assets/coordonnees.js"></script>
 <script src="assets/sync.js"></script>
+<script src="assets/operations.js"></script>
 <script src="assets/aide.js"></script>
 <script>
 /* Le lien « Clients » du menu (base clients Henrri) ne s'affiche que si la
