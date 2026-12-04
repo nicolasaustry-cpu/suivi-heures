@@ -6,7 +6,7 @@
      • typesOperation : ['Entretien', 'Vidange', …]            (liste, page Entreprise)
      • tempsReference : { 'Vidange': {
            constructeur : 1,      // temps constructeur en heures (saisi)
-           taux         : 'T2',   // taux de main-d'œuvre appliqué (T1 à T4, défaut T1)
+           taux         : 'T2',   // taux de main-d'œuvre choisi (T1 à T4) ; absent → niveau proposé
            constate     : 1.2,    // temps moyen constaté (calculé, page Temps de référence)
            nb           : 5,      // nombre d'interventions ayant servi au calcul
            majConstate  : '2026-12-04' } }
@@ -116,7 +116,7 @@
 
   /* ── Taux de main-d'œuvre T1 à T4 ──
      Quatre prix horaires (€ HT) par entreprise ; chaque type d'opération est rattaché à
-     un niveau (défaut T1). Sert au chiffre d'affaires main-d'œuvre des rapports. */
+     un niveau (proposé selon le type, voir NIVEAU_PROPOSE). Sert au CA main-d'œuvre des rapports. */
   const NIVEAUX = ['T1', 'T2', 'T3', 'T4'];
   const LIB_NIVEAU = { T1: 'Mécanique courante', T2: 'Mécanique spécialisée', T3: 'Électricité / diagnostic', T4: 'Haute technicité' };
 
@@ -140,9 +140,22 @@
     ent.tauxMO = t;
     _sauverEnt(ent);
   }
+  /* Niveau proposé tant que le client n'a rien choisi : grille classique d'un atelier.
+     Rapprochement par mot-clé, sans accents ni casse (« Vidange + filtres » → T1). */
+  const NIVEAU_PROPOSE = [
+    [/HYBRID|ELECTRI.*(VEHICULE|BATTERIE)|HAUTE TENSION|BATTERIE HT|ADAS|CALIBRAG/, 'T4'],
+    [/DIAGNOSTIC|CLIM|ELECTRI|INJECTION|CALCULATEUR|VALISE/, 'T3'],
+    [/DISTRIBUTION|EMBRAYAGE|AMORTISSEUR|SUSPENSION|BOITE|MOTEUR|TRAIN|DIRECTION|ECHAPPEMENT|CARROSSERIE|TOLERIE|PEINTURE/, 'T2'],
+    [/ENTRETIEN|VIDANGE|REVISION|PNEU|FREIN|PLAQUETTE|FILTRE|BALAI|AMPOULE|BATTERIE|GEOMETRIE|PARALLELISME|CONTROLE/, 'T1']
+  ];
+  function niveauPropose(type) {
+    const t = _norm(type).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    const r = NIVEAU_PROPOSE.find(([re]) => re.test(t));
+    return r ? r[1] : 'T1';
+  }
   function niveauType(type) {
     const n = ref(type).taux;
-    return NIVEAUX.includes(n) ? n : 'T1';
+    return NIVEAUX.includes(n) ? n : niveauPropose(type);
   }
   function setNiveauType(type, niveau) {
     const t = _norm(type);
@@ -150,7 +163,7 @@
     const ent = _ent();
     ent.tempsReference = (ent.tempsReference && typeof ent.tempsReference === 'object') ? ent.tempsReference : {};
     const r = Object.assign({}, ent.tempsReference[t]);
-    if (niveau === 'T1') delete r.taux; else r.taux = niveau;
+    r.taux = niveau;   // choix du client, toujours conservé (même s'il rejoint la proposition)
     if (Object.keys(r).length) ent.tempsReference[t] = r; else delete ent.tempsReference[t];
     _sauverEnt(ent);
   }
@@ -288,6 +301,6 @@
   window.OpsGarage = {
     DEFAUT, actif, types, refs, ref, tempsPropose, fmtH, ajouterType, setConstructeur, supprimerType,
     opPrevisionnel, calculerConstates, enregistrerConstates,
-    NIVEAUX, tauxMO, setTauxMO, niveauType, setNiveauType, prixType, fmtEuros
+    NIVEAUX, tauxMO, setTauxMO, niveauType, niveauPropose, setNiveauType, prixType, fmtEuros
   };
 })();
