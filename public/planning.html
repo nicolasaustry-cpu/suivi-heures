@@ -1004,7 +1004,9 @@ function pl2AjouterChantier(btn){
   if(!vide){ genererPlanning(); return; }   // plus de créneau vide affiché → on régénère (nouveau buffer, sans limite)
   vide.classList.remove('vide');
   const inp = vide.querySelector('input[id$="chantier"]');
-  if(inp) inp.focus();
+  const k = inp ? inp.id.replace(/chantier$/, '') : '';
+  if (k) ouvrirNoteChantier(k, true);   // fenêtre « Nouveau chantier » ouverte directement (nom saisi dedans)
+  else if (inp) inp.focus();
 }
 function pl2ViderPave(btn, k){
   // « TEMPS NON AFFECTE » n'est jamais supprimable à la main : il disparaît seul quand
@@ -2785,7 +2787,28 @@ function ouvrirNoteChantier(k, modeCreation) {
   const txt = document.getElementById('note-modal-txt');
   txt.value = '';
   const btnAjout = document.getElementById('note-modal-ajouter');
-  if (btnAjout) { btnAjout.disabled = !nom; btnAjout.textContent = _noteModalCreation ? 'Créer' : 'Ajouter'; }
+  if (btnAjout) { btnAjout.disabled = !nom && !_noteModalCreation; btnAjout.textContent = _noteModalCreation ? 'Créer' : 'Ajouter'; }
+  if (_noteModalCreation && !nom) {
+    const p = _kParts(k);
+    const sal = p ? salaries.find(x => String(x.id) === String(p.salId)) : null;
+    document.getElementById('note-modal-sub').textContent = 'Nouveau pavé'
+      + (sal ? ' — ' + ((sal.prenom || '') + ' ' + (sal.nom || '')).trim() : '')
+      + (p ? ', ' + new Date(p.dateStr + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : '');
+    // Heures par défaut : temps libre du jour s'il n'y a pas encore d'autre chantier (comme à la saisie dans le pavé)
+    const hSel = document.getElementById('note-modal-heures');
+    if (hSel && p) {
+      let autres = 0;
+      for (let i = 1; i <= NB_SLOTS; i++) {
+        const c = `${p.salId}${p.safe}ch${i}`;
+        const n = String(heures[c]?.chantier || '').trim().toUpperCase();
+        if (c !== k && n && n !== TNA) autres++;
+      }
+      const dj = _dispoJour(p.salId, p.dateStr, k);
+      const sal2 = salaries.find(x => String(x.id) === String(p.salId));
+      if (!autres && dj && dj.libre > 0 && sal2 && _eligibleTNA(sal2, p.dateStr)) { hSel.innerHTML = genOptionsHeures(dj.libre); hSel.value = String(dj.libre); }
+    }
+    majAlerteReport();
+  }
   const btnSup = document.getElementById('note-modal-suppr');
   if (btnSup) { btnSup.disabled = false; btnSup.textContent = '🗑 Supprimer'; btnSup.style.display = (!_noteModalCreation && noteDuChantier(nom)) ? '' : 'none'; }
   const btnOR = document.getElementById('note-modal-or');   // OR : client garagiste, véhicule déjà planifié
@@ -2876,6 +2899,13 @@ async function supprimerNoteChantier() {
 function fermerNoteChantier() {
   const o = document.getElementById('note-modal-overlay');
   if (o) o.style.display = 'none';
+  // Fenêtre ouverte par « ➕ chantier » puis fermée sans créer : le pavé vide redevient invisible
+  const kF = _noteCleCourante;
+  if (_noteModalCreation && kF && !String(heures[kF]?.chantier || '').trim()) {
+    const inp = document.getElementById(kF + 'chantier');
+    const chip = inp && inp.closest('.chip');
+    if (chip) chip.classList.add('vide');
+  }
   chargerComptesDocs();                  // un PDF a pu être joint ou supprimé : icônes 📎 à jour
   _noteCleCourante = null;
   _noteModalCreation = false;
@@ -3199,11 +3229,21 @@ function _remplirVehiculeModal(k) {
   const garage = _modeGarage();
   const bloc = document.getElementById('note-modal-garage-bloc');
   const nom = _nomChantierCell(k);
-  if (bloc) bloc.style.display = (garage && nom) ? 'block' : 'none';
+  if (bloc) bloc.style.display = (garage && (nom || _noteModalCreation)) ? 'block' : 'none';
   const immBloc = document.getElementById('note-modal-immat-bloc');
-  if (immBloc) immBloc.style.display = _noteModalCreation ? 'block' : 'none';
+  // Nom à saisir dans la fenêtre : garagiste (immatriculation), ou pavé encore vide (« ➕ chantier »)
+  if (immBloc) immBloc.style.display = (_noteModalCreation && (garage || !nom)) ? 'block' : 'none';
+  const lbl = document.getElementById('note-modal-immat-lbl');
+  if (lbl) lbl.textContent = garage ? '🚗 Immatriculation (nom affiché au planning)' : '🏗 Chantier';
   const imm = document.getElementById('note-modal-immat');
-  if (imm) imm.value = (garage && _noteModalCreation) ? nom : '';
+  if (imm) {
+    imm.value = _noteModalCreation ? nom : '';
+    imm.placeholder = garage ? 'AB-123-CD' : 'Nom du chantier';
+  }
+  const dl = document.getElementById('note-modal-immat-liste');
+  if (dl) dl.innerHTML = (!garage && _noteModalCreation)
+    ? getChantiersPrevisionnel(_dateRefPave(k)).map(n => `<option value="${escapeHtml(n)}"></option>`).join('') : '';
+  ['note-modal-client', 'note-modal-marque', 'note-modal-km', 'note-modal-vin'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   if (!garage || !nom) return;
   const paves = _pavesIntervention(k);
   Object.keys(_VEH_CHAMPS).forEach(id => {
@@ -3217,6 +3257,23 @@ function _remplirVehiculeModal(k) {
       const dernier = _dernierConnuGarage(nom, 'vehKm', paves);
       el.placeholder = dernier ? 'dernier : ' + Number(dernier).toLocaleString('fr-FR') : 'km';
     }
+  });
+}
+/* Nom saisi dans la fenêtre de création : véhicule déjà connu → client, marque/modèle, VIN préremplis */
+function majNomCreation() {
+  const imm = document.getElementById('note-modal-immat');
+  if (!imm) return;
+  imm.value = (imm.value || '').trim().toUpperCase();
+  const sub = document.getElementById('note-modal-sub');
+  if (sub && imm.value) sub.textContent = 'Chantier : ' + imm.value;
+  if (!_modeGarage() || !imm.value) return;
+  Object.keys(_VEH_CHAMPS).forEach(id => {
+    const champ = _VEH_CHAMPS[id];
+    const el = document.getElementById(id);
+    if (!el) return;
+    const v = _dernierConnuGarage(imm.value, champ, [_noteCleCourante]);
+    if (champ === 'vehKm') { el.placeholder = v ? 'dernier : ' + Number(v).toLocaleString('fr-FR') : 'km'; return; }
+    if (!el.value && v) el.value = v;
   });
 }
 /* Enregistre les champs véhicule sur tous les pavés de l'intervention (pavé de report compris) */
@@ -3388,17 +3445,27 @@ function _appliquerChampsCreation(k, nom) {
 
 async function enregistrerNoteChantier() {
   if (!_noteCleCourante) return;
-  if (_noteModalCreation && _modeGarage()) {
-    // Immatriculation = nom du chantier au planning (corrigée dans la fenêtre si besoin)
+  let _paveEtaitVide = false;
+  const immBloc = document.getElementById('note-modal-immat-bloc');
+  if (_noteModalCreation && immBloc && immBloc.style.display !== 'none') {
+    // Nom saisi dans la fenêtre (garagiste : immatriculation = nom du chantier au planning)
     const imm = document.getElementById('note-modal-immat');
     const v = imm ? (imm.value || '').trim().toUpperCase().replace(/\s+/g, ' ') : '';
-    if (!v) { alert('Indiquez l’immatriculation du véhicule.'); if (imm) imm.focus(); return; }
+    if (!v) { alert(_modeGarage() ? 'Indiquez l’immatriculation du véhicule.' : 'Indiquez le nom du chantier.'); if (imm) imm.focus(); return; }
+    if (v === TNA) { alert('Ce nom est réservé au temps non affecté.'); return; }
+    if (!_modeGarage() && !_hpConfirmes.has(v)) {
+      const listePrev = getChantiersPrevisionnel(_dateRefPave(_noteCleCourante)).map(n => n.toUpperCase());
+      if (!listePrev.includes(v)) { if (!confirm('Chantier hors prévisionnel, confirmer ?')) return; _hpConfirmes.add(v); }
+    }
     const inp = document.getElementById(_noteCleCourante + 'chantier');
+    _paveEtaitVide = !String(heures[_noteCleCourante]?.chantier || '').trim();
     if (inp) inp.value = v;
+    if (_paveEtaitVide) saveHeure(_noteCleCourante, v, 0);   // pavé ouvert par « ➕ chantier » : il prend son nom ici
   }
   const nom   = _nomChantierCell(_noteCleCourante);
   if (!nom)   { alert('Renseignez d’abord un chantier dans cette cellule.'); return; }
   if (_noteModalCreation) _appliquerChampsCreation(_noteCleCourante, nom);
+  if (_paveEtaitVide && !_modeGarage()) genererPlanning();   // (le garagiste redessine déjà le planning)
   const texte = document.getElementById('note-modal-txt').value.trim();
   const chk = document.getElementById('note-modal-jour');
   const pourJour = chk && chk.checked;
@@ -4160,11 +4227,15 @@ document.addEventListener('DOMContentLoaded', () => {
     <!-- Client garagiste : véhicule (immatriculation = nom du chantier au planning, en création seulement),
          client, marque/modèle, kilométrage, n° VIN — repris sur l'OR. Enregistrés à la saisie sur les
          pavés de l'intervention (sauverVehiculeOR), aussi depuis la fenêtre 🗒 d'un véhicule déjà planifié. -->
+    <!-- Nom du pavé à la création (garagiste : immatriculation) — saisi ici quand la fenêtre
+         est ouverte directement par « ➕ chantier » -->
+    <div id="note-modal-immat-bloc" style="display:none;">
+      <label id="note-modal-immat-lbl" style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">🚗 Immatriculation (nom affiché au planning)</label>
+      <input type="text" id="note-modal-immat" maxlength="60" list="note-modal-immat-liste" autocomplete="off" placeholder="AB-123-CD"
+        onchange="majNomCreation()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;text-transform:uppercase;">
+      <datalist id="note-modal-immat-liste"></datalist>
+    </div>
     <div id="note-modal-garage-bloc" style="display:none;margin-bottom:4px;">
-      <div id="note-modal-immat-bloc">
-        <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">🚗 Immatriculation (nom affiché au planning)</label>
-        <input type="text" id="note-modal-immat" maxlength="20" placeholder="AB-123-CD" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;text-transform:uppercase;">
-      </div>
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">👤 Client (nom et prénom)</label>
       <input type="text" id="note-modal-client" maxlength="60" placeholder="DUPONT Jean" onchange="sauverVehiculeOR()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Marque / modèle</label>
