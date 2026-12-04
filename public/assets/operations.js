@@ -16,7 +16,7 @@
    Une « intervention » = un type × un chantier × un mois.
    Le type d'un créneau vient du planning (heures[k].operation), à défaut de la ligne
    du prévisionnel du même chantier sur le même mois (previsionnel_data … .operation).
-     • tauxMO : { T1: { libelle: 'Mécanique courante', prix: 62 }, … T4 }   (€ HT de l'heure)
+     • tauxMO : { T1: { libelle: 'Mécanique courante' }, … T4 }   (libellés des niveaux)
    Utilisé par : chantiers.html (prévisionnel), temps-reference.html, rapports.html.
    ═══════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -115,8 +115,9 @@
   function DEFAULT_LISTE() { return DEFAUT.slice(); }
 
   /* ── Taux de main-d'œuvre T1 à T4 ──
-     Quatre prix horaires (€ HT) par entreprise ; chaque type d'opération est rattaché à
-     un niveau (proposé selon le type, voir NIVEAU_PROPOSE). Sert au CA main-d'œuvre des rapports. */
+     Quatre niveaux (libellés modifiables) ; chaque type d'opération est rattaché à un niveau
+     (proposé selon le type, voir NIVEAU_PROPOSE). Sert au taux de prise par taux des rapports
+     (heures vendues d'un taux ÷ total des heures vendues). */
   const NIVEAUX = ['T1', 'T2', 'T3', 'T4'];
   const LIB_NIVEAU = { T1: 'Mécanique courante', T2: 'Mécanique spécialisée', T3: 'Électricité / diagnostic', T4: 'Haute technicité' };
 
@@ -125,7 +126,7 @@
     const res = {};
     NIVEAUX.forEach(n => {
       const x = (t && typeof t === 'object' && t[n]) || {};
-      res[n] = { libelle: _norm(x.libelle) || LIB_NIVEAU[n], prix: _num(x.prix) };
+      res[n] = { libelle: _norm(x.libelle) || LIB_NIVEAU[n] };
     });
     return res;
   }
@@ -135,7 +136,6 @@
     const t = (ent.tauxMO && typeof ent.tauxMO === 'object') ? ent.tauxMO : {};
     const x = Object.assign({}, t[niveau]);
     if (champs && 'libelle' in champs) { const l = _norm(champs.libelle); if (l) x.libelle = l; else delete x.libelle; }
-    if (champs && 'prix' in champs) { const p = _num(champs.prix); if (p) x.prix = Math.round(p * 100) / 100; else delete x.prix; }
     t[niveau] = x;
     ent.tauxMO = t;
     _sauverEnt(ent);
@@ -166,15 +166,6 @@
     r.taux = niveau;   // choix du client, toujours conservé (même s'il rejoint la proposition)
     if (Object.keys(r).length) ent.tempsReference[t] = r; else delete ent.tempsReference[t];
     _sauverEnt(ent);
-  }
-  /* Prix horaire (€ HT) d'un type d'opération ; sans type : taux T1 */
-  function prixType(type) {
-    const taux = tauxMO();
-    return (taux[type ? niveauType(type) : 'T1'] || {}).prix || 0;
-  }
-  function fmtEuros(v) {
-    const n = parseFloat(v) || 0;
-    return n.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' €';
   }
 
   /* Prévisionnel relu seulement s'il a changé (appelé pour chaque ligne des rapports) */
@@ -314,6 +305,6 @@
   window.OpsGarage = {
     DEFAUT, actif, types, refs, ref, tempsPropose, fmtH, ajouterType, setConstructeur, supprimerType,
     opPrevisionnel, calculerConstates, enregistrerConstates,
-    NIVEAUX, tauxMO, setTauxMO, niveauType, niveauPropose, setNiveauType, prixType, fmtEuros
+    NIVEAUX, tauxMO, setTauxMO, niveauType, niveauPropose, setNiveauType
   };
 })();

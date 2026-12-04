@@ -237,6 +237,11 @@
   .pa-table td { padding:5px 12px; border-bottom:1px solid #f3ead8; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .pa-table tbody tr:nth-of-type(odd) td { background:#fffdf7; }
   .pa-table tfoot td { font-weight:800; background:#fef3c7; color:#92400e; border-top:2px solid #b45309; }
+  .pa-table th.pa-taux { background:#92400e; text-align:center; line-height:1.15; }
+  .pa-table th.pa-taux small { display:block; font-weight:500; font-size:0.68rem; opacity:.85; }
+  .pa-table td.pa-taux { text-align:center; min-width:64px; }
+  .pa-table td.pa-taux .pa-barre { display:block; height:4px; border-radius:2px; background:#f59e0b; margin:2px auto 0; }
+  .pa-table td.pa-taux small { display:block; font-size:0.68rem; color:#64748b; }
   .pa-pct { display:inline-block; min-width:52px; text-align:center; border-radius:5px; padding:0 6px; font-weight:800; border:1px solid; }
   .pa-note { font-size:0.74rem; color:#64748b; text-align:center; padding:0.5rem 1rem 0.2rem; line-height:1.45; }
   @media print { .pa-table th { position:static; } }
@@ -500,8 +505,10 @@
             <th title="Temps facturable : heures prévues du Prévisionnel (temps constructeur), réparties entre les techniciens au prorata de leur pointage">Temps vendu</th>
             <th title="Pointé sur OR ÷ présence">Productivité</th>
             <th title="Temps vendu ÷ pointé sur OR">Efficience</th>
-            <th title="Temps vendu × taux de main-d'œuvre (T1 à T4) de l'opération">CA main-d'œuvre</th>
-            <th title="CA main-d'œuvre ÷ heures de présence">CA / h présence</th>
+            <th class="pa-taux" id="pa-th-T1">T1</th>
+            <th class="pa-taux" id="pa-th-T2">T2</th>
+            <th class="pa-taux" id="pa-th-T3">T3</th>
+            <th class="pa-taux" id="pa-th-T4">T4</th>
           </tr></thead>
           <tbody id="tbody-prod"></tbody>
           <tfoot id="tfoot-prod"></tfoot>
@@ -1208,7 +1215,8 @@ function toggleSynthChantiers() {
                        (temps constructeur), à défaut temps constructeur des opérations pointées,
                        réparti entre les techniciens au prorata de leur pointage ;
      • Productivité  = pointé sur OR ÷ présence ; Efficience = vendu ÷ pointé sur OR ;
-     • CA main-d'œuvre = vendu × taux (T1 à T4) du type d'opération (page Temps de référence).
+     • Taux de prise T1 à T4 = heures vendues du niveau ÷ total des heures vendues
+       (niveau du type d'opération, page Temps de référence ; sans type : T1).
    Seul le filtre Salarié(s) s'applique : un indicateur par technicien n'a de sens que sur
    tous ses véhicules. Fonctions de contrat recopiées de planning.html (mêmes règles).
    ═══════════════════════════════════════════════════════════════════════ */
@@ -1284,7 +1292,7 @@ function calculerProductivite() {
 
   const parSal = {};   // salId -> ligne du tableau
   function ligne(id, nom) {
-    return parSal[id] || (parSal[id] = { id, nom, presence: 0, pointe: 0, hors: 0, vendu: 0, ca: 0 });
+    return parSal[id] || (parSal[id] = { id, nom, presence: 0, pointe: 0, hors: 0, vendu: 0, niv: { T1: 0, T2: 0, T3: 0, T4: 0 } });
   }
 
   // 1. Réalisé : pointé sur OR / hors OR, total du jour (pour la présence), groupes véhicule × mois
@@ -1308,26 +1316,27 @@ function calculerProductivite() {
     if (l.operation) g.ops.add(l.operation);
   });
 
-  // 2. Temps vendu et CA par véhicule × mois, répartis au prorata du pointage
+  // 2. Temps vendu (détaillé par niveau T1 à T4) par véhicule × mois, réparti au prorata du pointage
   let sansVendu = 0;
   Object.values(groupes).forEach(g => {
-    let vendu = 0, ca = 0;
+    let vendu = 0;
+    const niv = { T1: 0, T2: 0, T3: 0, T4: 0 };
+    const ajouter = (op, h) => { vendu += h; niv[(ops && op) ? ops.niveauType(op) : 'T1'] += h; };
     const dm = prev[g.annee] && prev[g.annee][g.mi];
     (dm && Array.isArray(dm.chantiers) ? dm.chantiers : []).forEach(c => {
       if (!c || _cleNom(c.client) !== g.nom) return;
       const h = parseFloat(String(c.hPrevues || '').replace(',', '.')) || 0;
       if (!(h > 0)) return;
-      vendu += h;
-      ca += h * (ops ? ops.prixType(c.operation) : 0);
+      ajouter(c.operation, h);
     });
     if (!vendu && ops) {   // pas de ligne au Prévisionnel : temps constructeur des opérations pointées
-      g.ops.forEach(op => { const h = ops.tempsPropose(op); vendu += h; ca += h * ops.prixType(op); });
+      g.ops.forEach(op => ajouter(op, ops.tempsPropose(op)));
     }
     if (!vendu) { sansVendu++; return; }
     Object.keys(g.parSal).forEach(id => {
       const part = g.parSal[id] / g.total;
       parSal[id].vendu += vendu * part;
-      parSal[id].ca += ca * part;
+      Object.keys(niv).forEach(n => { parSal[id].niv[n] += niv[n] * part; });
     });
   });
 
@@ -1360,7 +1369,12 @@ function calculerProductivite() {
 }
 
 function _paLigneHTML(l, total) {
-  const eur = v => v > 0 ? OpsGarage.fmtEuros(v) : '—';
+  const prise = n => {
+    const h = l.niv[n] || 0;
+    if (!(l.vendu > 0) || !(h > 0)) return '<td class="pa-taux" style="color:#cbd5e1;">—</td>';
+    const pct = Math.round(h / l.vendu * 100);
+    return `<td class="pa-taux" title="${_fmtHSynthCh(h)} vendues en ${n}"><b>${pct} %</b><small>${_fmtHSynthCh(h)}</small><span class="pa-barre" style="width:${Math.max(4, pct * 0.56)}px;"></span></td>`;
+  };
   return `<tr>
     <td class="pa-nom">${total ? 'Atelier' : escapeHtmlRapport(l.nom)}</td>
     <td>${_fmtHSynthCh(l.presence)}</td>
@@ -1369,8 +1383,7 @@ function _paLigneHTML(l, total) {
     <td>${_fmtHSynthCh(l.vendu)}</td>
     <td>${_paPct(l.pointe, l.presence, 85, 70)}</td>
     <td>${_paPct(l.vendu, l.pointe, 100, 85)}</td>
-    <td>${eur(l.ca)}</td>
-    <td>${l.presence > 0 ? eur(l.ca / l.presence) : '—'}</td>
+    ${OpsGarage.NIVEAUX.map(prise).join('')}
   </tr>`;
 }
 
@@ -1385,14 +1398,19 @@ function afficherProductivite() {
   document.getElementById('vide-prod').style.display = res.lignes.length ? 'none' : '';
   tbody.innerHTML = res.lignes.map(l => _paLigneHTML(l, false)).join('');
   const tot = res.lignes.reduce((t, l) => {
-    ['presence', 'pointe', 'hors', 'vendu', 'ca'].forEach(k => { t[k] += l[k]; });
+    ['presence', 'pointe', 'hors', 'vendu'].forEach(k => { t[k] += l[k]; });
+    Object.keys(l.niv).forEach(n => { t.niv[n] += l.niv[n]; });
     return t;
-  }, { presence: 0, pointe: 0, hors: 0, vendu: 0, ca: 0 });
+  }, { presence: 0, pointe: 0, hors: 0, vendu: 0, niv: { T1: 0, T2: 0, T3: 0, T4: 0 } });
+  const taux = OpsGarage.tauxMO();
+  OpsGarage.NIVEAUX.forEach(n => {
+    const th = document.getElementById('pa-th-' + n);
+    if (th) { th.innerHTML = n + '<small>' + escapeHtmlRapport(taux[n].libelle) + '</small>'; th.title = 'Taux de prise ' + n + ' : heures vendues en ' + n + ' ÷ total des heures vendues'; }
+  });
   document.getElementById('tfoot-prod').innerHTML = res.lignes.length > 1 ? _paLigneHTML(tot, true) : '';
-  const tauxVides = !OpsGarage.NIVEAUX.some(n => OpsGarage.tauxMO()[n].prix > 0);
   const notes = [];
   if (res.sansVendu) notes.push(`⚠ ${res.sansVendu} véhicule${res.sansVendu > 1 ? 's' : ''} pointé${res.sansVendu > 1 ? 's' : ''} sans temps vendu (ni heures au Prévisionnel, ni temps constructeur) : leur pointage fait baisser l'efficience.`);
-  if (tauxVides) notes.push('💶 Renseignez vos taux de main-d\'œuvre T1 à T4 (page <a href="temps-reference.html">Temps de référence</a>) pour obtenir le chiffre d\'affaires.');
+  notes.push('T1 à T4 : part du temps vendu par taux de main-d\'œuvre. Le niveau de chaque opération se règle page <a href="temps-reference.html">Temps de référence</a>.');
   notes.push('Seul le filtre Salarié(s) s\'applique à ce tableau.');
   document.getElementById('prod-note').innerHTML = notes.join('<br>');
 }
@@ -2146,11 +2164,12 @@ function exporterExcel() {
     const r2 = v => Math.round(v * 100) / 100;
     const pct = (a, b) => b > 0 ? Math.round(a / b * 100) / 100 : '';
     const rowsP = [['Productivité atelier'], [libelle], [],
-      ['Technicien', 'Présence (h)', 'Pointé sur OR (h)', 'Hors OR (h)', 'Temps vendu (h)', 'Productivité', 'Efficience', "CA main-d'œuvre (€ HT)"]];
-    rp.lignes.forEach(l => rowsP.push([l.nom, r2(l.presence), r2(l.pointe), r2(l.hors), r2(l.vendu), pct(l.pointe, l.presence), pct(l.vendu, l.pointe), r2(l.ca)]));
+      ['Technicien', 'Présence (h)', 'Pointé sur OR (h)', 'Hors OR (h)', 'Temps vendu (h)', 'Productivité', 'Efficience', 'Prise T1', 'Prise T2', 'Prise T3', 'Prise T4']];
+    rp.lignes.forEach(l => rowsP.push([l.nom, r2(l.presence), r2(l.pointe), r2(l.hors), r2(l.vendu), pct(l.pointe, l.presence), pct(l.vendu, l.pointe)]
+      .concat(OpsGarage.NIVEAUX.map(n => pct(l.niv[n], l.vendu)))));
     const wsPa = XLSX.utils.aoa_to_sheet(rowsP);
-    for (let i = 5; i <= rowsP.length; i++) ['F', 'G'].forEach(c => { const cell = wsPa[c + i]; if (cell && typeof cell.v === 'number') cell.z = '0%'; });
-    wsPa['!cols'] = [{wch:24},{wch:12},{wch:16},{wch:12},{wch:15},{wch:12},{wch:11},{wch:20}];
+    for (let i = 5; i <= rowsP.length; i++) ['F', 'G', 'H', 'I', 'J', 'K'].forEach(c => { const cell = wsPa[c + i]; if (cell && typeof cell.v === 'number') cell.z = '0%'; });
+    wsPa['!cols'] = [{wch:24},{wch:12},{wch:16},{wch:12},{wch:15},{wch:12},{wch:11},{wch:9},{wch:9},{wch:9},{wch:9}];
     XLSX.utils.book_append_sheet(wb, wsPa, 'Productivité atelier');
   }
   XLSX.writeFile(wb, nomFichier);
