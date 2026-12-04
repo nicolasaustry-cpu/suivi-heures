@@ -529,7 +529,7 @@
       <div id="modale-source-info" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:8px 12px;font-size:0.88rem;margin-bottom:1rem;"></div>
 
       <!-- Tableau mois + heures -->
-      <div class="modale-section-title">Déplacer ce chantier sur les 12 mois suivants :</div>
+      <div class="modale-section-title">Déplacer ce chantier vers un autre mois (3 mois précédents inclus) :</div>
       <table style="width:100%;border-collapse:collapse;font-size:0.85rem;margin-top:0.4rem;">
         <thead>
           <tr style="background:#e8edf3;">
@@ -1933,20 +1933,37 @@ function ouvrirModaleCopie(annee, mi, ci) {
   document.getElementById('modale-copie').classList.add('open');
 }
 
-/* Mois proposés au déplacement : les 12 mois qui suivent le mois source, sans
-   jamais remonter avant le mois en cours (un chantier d'un mois passé se déplace
-   à partir du mois en cours). L'année est affichée quand elle diffère de l'année
-   consultée. */
+/* Mois proposés au déplacement :
+   - les 3 mois qui PRÉCÈDENT le mois en cours (rattacher un devis à un mois déjà
+     commencé au planning, ex. chantier démarré fin de mois précédent) ;
+   - puis les 12 mois qui suivent le mois source, sans jamais remonter avant le
+     mois en cours (un chantier d'un mois passé se déplace à partir du mois en cours).
+   Le mois source n'est jamais proposé, et aucun mois n'apparaît deux fois.
+   L'année est affichée quand elle diffère de l'année consultée. */
+const NB_MOIS_PASSES_DEPLACEMENT = 3;
 function _moisDestinations(annee, mi) {
   const auj = new Date();
+  const liste = [];
+  const vus = new Set([annee + '_' + mi]);            // le mois source est exclu
+  const ajouter = (a, m) => {
+    const k = a + '_' + m;
+    if (vus.has(k)) return;
+    vus.add(k);
+    liste.push({ annee: a, mois: m, isHors: a !== anneeActive });
+  };
+  // 3 mois précédant le mois en cours
+  for (let i = NB_MOIS_PASSES_DEPLACEMENT; i >= 1; i--) {
+    const d = new Date(auj.getFullYear(), auj.getMonth() - i, 1);
+    ajouter(d.getFullYear(), d.getMonth());
+  }
+  // 12 mois suivant le mois source (à partir du mois en cours au plus tôt)
   let a = annee, m = mi + 1;
   if (m > 11) { m = 0; a++; }
   if (a < auj.getFullYear() || (a === auj.getFullYear() && m < auj.getMonth())) {
     a = auj.getFullYear(); m = auj.getMonth();
   }
-  const liste = [];
   for (let i = 0; i < 12; i++) {
-    liste.push({ annee: a, mois: m, isHors: a !== anneeActive });
+    ajouter(a, m);
     if (++m > 11) { m = 0; a++; }
   }
   return liste;
@@ -2050,12 +2067,22 @@ function executerCopie() {
   destinations.forEach(({ annee, mois, h }) => {
     const dm = getDataMois(annee, mois);
     if (!dm.chantiers) dm.chantiers = [];
-    // Fusion : si un chantier de même nom de client existe déjà sur ce mois, on cumule
+    // Fusion : si un chantier de même nom de client existe déjà sur ce mois, on cumule.
+    // Exception : une ligne jaune (remontée du planning) ou bleue (ajout mobile) ne porte
+    // pas des heures de devis mais des heures planifiées / réalisées → ses heures sont
+    // REMPLACÉES par les heures de devis déplacées et la ligne devient une ligne de devis.
     const exist = clientNom
-      ? dm.chantiers.find(c => (c.client || '').trim() === clientNom)
+      ? dm.chantiers.find(c => (c.client || '').trim().toUpperCase() === clientNom.toUpperCase())
       : null;
     if (exist) {
-      exist.hPrevues = (parseFloat(exist.hPrevues) || 0) + h;
+      if (exist._depuisPlanning || exist._depuisMobile) {
+        exist.hPrevues = h;
+        delete exist._depuisPlanning;
+        delete exist._depuisMobile;
+        delete exist._mobileInfo;
+      } else {
+        exist.hPrevues = (parseFloat(exist.hPrevues) || 0) + h;
+      }
     } else {
       dm.chantiers.push({ client: ch.client || '', hPrevues: h });
     }
