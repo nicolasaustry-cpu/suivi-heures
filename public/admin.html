@@ -1621,6 +1621,8 @@ function afficherPrescripteurs() {
                  onclick="copierMessagePresc('${pr.identifiant}')" title="Copier le message d'accès prêt à envoyer">📋 Copier le message</button>`
             : ''
         }
+        <button class="btn btn-success" style="padding:4px 10px;font-size:0.8rem;margin-right:4px;"
+          onclick="copierLienInscriptionPresc('${pr.identifiant}')" title="Copier le lien d'inscription de ce prescripteur, à lui renvoyer s'il l'a perdu">🔗 Copier son lien</button>
         <button class="btn btn-primary" style="padding:4px 10px;font-size:0.8rem;margin-right:4px;"
           onclick="reinitMdpPrescripteur('${pr.identifiant}')">🔑 Mot de passe</button>
         <button class="btn btn-warning" style="padding:4px 10px;font-size:0.8rem;"
@@ -1693,6 +1695,29 @@ async function creerPrescripteur() {
   } catch (e) { alert('Erreur : ' + e.message); }
 }
 
+// Lien d'inscription d'un prescripteur (même calcul que le serveur dans routes/presc.js)
+function lienInscriptionPresc(id) {
+  return location.origin + '/essai?p=' + encodeURIComponent(String(id || '').toUpperCase());
+}
+async function _copierTexte(texte) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(texte); return true; }
+    throw new Error('clipboard indisponible');
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = texte; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      return true;
+    } catch (e2) { alert('Copie impossible : ' + e2.message); return false; }
+  }
+}
+async function copierLienInscriptionPresc(id) {
+  if (await _copierTexte(lienInscriptionPresc(id))) msg('✔ Lien de ' + id + ' copié : collez-le dans votre message');
+}
+
 function messagePrescripteur(pr) {
   const mdp = _prescMdp[pr.identifiant];
   return `Bonjour,
@@ -1704,6 +1729,7 @@ Identifiant : ${pr.identifiant}
 Mot de passe : ${mdp}
 
 Pour recommander Suiv'Heures à un client, cliquez sur « ✉ Inviter un client » : il reçoit une invitation à l'essai gratuit de 30 jours et apparaît ensuite automatiquement dans votre liste.
+Votre lien d'inscription personnel (si vous préférez l'envoyer vous-même) : ${lienInscriptionPresc(pr.identifiant)}
 
 Vous y retrouverez la liste de vos clients équipés. Le bouton « Consulter » ouvre leur outil en lecture seule.`;
 }
