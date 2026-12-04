@@ -3361,6 +3361,93 @@ function ouvrirCoordModal() {
   if (!n) { alert(_modeGarage() ? 'Saisissez d’abord l’immatriculation en haut de la fenêtre.' : 'Saisissez d’abord le nom du chantier en haut de la fenêtre.'); return; }
   Coord.ouvrir(n, function () { if (_nomChantierCell(_noteCleCourante) && typeof genererPlanning === 'function') genererPlanning(); });
 }
+/* ── Suggestions de véhicules connus (client garagiste, fenêtre « Nouveau chantier ») ──
+   En tapant le début (ou un morceau) d'une immatriculation — tirets et espaces ignorés —
+   ou un nom de client, la liste propose les véhicules déjà vus au planning avec leur
+   client et leur marque ; un clic remplit immatriculation, client, marque/modèle, VIN. */
+function _vehiculesConnus() {
+  const res = {};
+  Object.keys(heures).forEach(k => {
+    const e = heures[k];
+    const p = _kParts(k);
+    if (!p || !e || !/ch\d+$/.test(k)) return;
+    const n = String(e.chantier || '').trim().toUpperCase();
+    if (!n || n === TNA || n === 'ABSENCE') return;
+    const r = res[n] || (res[n] = { immat: n, client: '', marque: '', vin: '', d: '' });
+    if (p.dateStr >= r.d) { r.d = p.dateStr; }
+    ['clientNom:client', 'vehMarque:marque', 'vehVin:vin'].forEach(x => {
+      const [src, dst] = x.split(':');
+      if (e[src] && (!r['d_' + dst] || p.dateStr >= r['d_' + dst])) { r[dst] = e[src]; r['d_' + dst] = p.dateStr; }
+    });
+  });
+  return Object.values(res);
+}
+function _normSugg(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+let _suggVeh = { items: [], idx: -1, champ: '' };
+function suggVehicules(inp, champ) {
+  if (!_modeGarage() || !_noteModalCreation) return;
+  const q = _normSugg(inp.value);
+  let box = document.getElementById('sugg-veh');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'sugg-veh';
+    box.style.cssText = 'position:fixed;z-index:10060;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:240px;overflow-y:auto;display:none;';
+    document.body.appendChild(box);
+  }
+  if (q.length < 2) { fermerSuggVehicules(); return; }
+  const tous = _vehiculesConnus();
+  // Immatriculation : commence par > contient ; nom de client : contient (tous les mots)
+  const mots = String(inp.value || '').trim().split(/\s+/).map(_normSugg).filter(Boolean);
+  const items = tous.map(v => {
+    const im = _normSugg(v.immat), cl = _normSugg(v.client);
+    let score = -1;
+    if (im.startsWith(q)) score = 3; else if (im.includes(q)) score = 2;
+    if (mots.length && mots.every(m => cl.includes(m))) score = Math.max(score, champ === 'client' ? 3 : 1);
+    return { v, score };
+  }).filter(x => x.score >= 0 && !(champ === 'immat' && _normSugg(x.v.immat) === q && tous.length === 1))
+    .sort((a, b) => b.score - a.score || b.v.d.localeCompare(a.v.d)).slice(0, 8).map(x => x.v);
+  _suggVeh = { items, idx: -1, champ };
+  if (!items.length) { fermerSuggVehicules(); return; }
+  box.innerHTML = items.map((v, i) => `<div class="sugg-veh-item" data-i="${i}" onmousedown="event.preventDefault();choisirSuggVehicule(${i})"
+      style="padding:7px 10px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:0.86rem;">
+      <b style="letter-spacing:.5px;">${escapeHtml(v.immat)}</b>${v.client ? ' — ' + escapeHtml(v.client) : ''}
+      ${v.marque ? `<span style="color:#64748b;font-size:0.78rem;"> · ${escapeHtml(v.marque)}</span>` : ''}</div>`).join('');
+  const r = inp.getBoundingClientRect();
+  box.style.left = r.left + 'px'; box.style.top = (r.bottom + 2) + 'px'; box.style.width = r.width + 'px';
+  box.style.display = 'block';
+}
+function _surlignerSugg() {
+  document.querySelectorAll('#sugg-veh .sugg-veh-item').forEach((el, i) => { el.style.background = i === _suggVeh.idx ? '#eff6ff' : ''; });
+}
+function navSuggVehicules(ev) {
+  const box = document.getElementById('sugg-veh');
+  if (!box || box.style.display === 'none' || !_suggVeh.items.length) return;
+  if (ev.key === 'ArrowDown') { ev.preventDefault(); _suggVeh.idx = Math.min(_suggVeh.items.length - 1, _suggVeh.idx + 1); _surlignerSugg(); }
+  else if (ev.key === 'ArrowUp') { ev.preventDefault(); _suggVeh.idx = Math.max(0, _suggVeh.idx - 1); _surlignerSugg(); }
+  else if (ev.key === 'Enter' && _suggVeh.idx >= 0) { ev.preventDefault(); choisirSuggVehicule(_suggVeh.idx); }
+  else if (ev.key === 'Escape') fermerSuggVehicules();
+}
+/* Perte du focus : ne ferme la liste que si on n'est pas passé dans l'autre champ (immatriculation ↔ client) */
+function fermerSuggSiQuitte() {
+  const a = document.activeElement && document.activeElement.id;
+  if (a === 'note-modal-immat' || a === 'note-modal-client') return;
+  fermerSuggVehicules();
+}
+function fermerSuggVehicules() { const box = document.getElementById('sugg-veh'); if (box) box.style.display = 'none'; }
+function choisirSuggVehicule(i) {
+  const v = _suggVeh.items[i];
+  if (!v) return;
+  fermerSuggVehicules();
+  const set = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+  set('note-modal-immat', v.immat);
+  // Véhicule choisi : ses informations remplacent celles saisies
+  ['note-modal-client', 'note-modal-marque', 'note-modal-vin'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  set('note-modal-client', v.client); set('note-modal-marque', v.marque); set('note-modal-vin', v.vin);
+  majNomCreation();
+  const op = document.getElementById('note-modal-oper');
+  if (op) op.focus();
+}
+
 /* Nom saisi dans la fenêtre de création : véhicule déjà connu → client, marque/modèle, VIN préremplis */
 function majNomCreation() {
   const imm = document.getElementById('note-modal-immat');
@@ -4517,12 +4604,14 @@ document.addEventListener('DOMContentLoaded', () => {
     <div id="note-modal-immat-bloc" style="display:none;">
       <label id="note-modal-immat-lbl" style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">🚗 Immatriculation (nom affiché au planning)</label>
       <input type="text" id="note-modal-immat" maxlength="60" list="note-modal-immat-liste" autocomplete="off" placeholder="AB-123-CD"
+        oninput="suggVehicules(this,'immat')" onfocus="suggVehicules(this,'immat')" onblur="setTimeout(fermerSuggSiQuitte,150)" onkeydown="navSuggVehicules(event)"
         onchange="majNomCreation()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;text-transform:uppercase;">
       <datalist id="note-modal-immat-liste"></datalist>
     </div>
     <div id="note-modal-garage-bloc" style="display:none;margin-bottom:4px;">
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">👤 Client (nom et prénom)</label>
-      <input type="text" id="note-modal-client" maxlength="60" placeholder="DUPONT Jean" onchange="sauverVehiculeOR()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
+      <input type="text" id="note-modal-client" maxlength="60" placeholder="DUPONT Jean" autocomplete="off" onchange="sauverVehiculeOR()"
+        oninput="suggVehicules(this,'client')" onblur="setTimeout(fermerSuggSiQuitte,150)" onkeydown="navSuggVehicules(event)" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Marque / modèle</label>
       <input type="text" id="note-modal-marque" maxlength="60" placeholder="Ex. Peugeot 308" onchange="sauverVehiculeOR()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;">
       <div style="display:flex;gap:8px;">
