@@ -3073,7 +3073,16 @@ function imprimerOR(k, exemplaire) {
     return `<tr><td>${esc(fmtD(_paveDateObj(c)))}</td><td>${esc(m ? nomSal(m[1]) : '')}</td><td>${esc(e.rdv || '')}</td><td class="n">${h ? esc(_libDuree(h)) : ''}</td></tr>`;
   }).join('');
   const notesJour = paves.map(c => heures[c].note ? `<li><strong>${esc(fmtD(_paveDateObj(c)))} :</strong> ${esc(heures[c].note)}</li>` : '').join('');
-  const noteGen = noteDuChantier(immat);
+  // Notes de chantier (fenêtre 🗒, « Ajouter une ligne ») : lignes « [JJ/MM/AAAA HH:MM – auteur] texte »
+  const notesGen = _lignesNoteChantier(immat).map(l => {
+    const m = l.match(/^\[([^\]]*)\]\s*(\[I:[^\]]*\]\s*)?(.*)$/);
+    return m ? { date: (m[1].match(/\d{2}\/\d{2}\/\d{4}/) || [''])[0], entretien: !!m[2], texte: m[3].trim() } : { date: '', entretien: false, texte: l.trim() };
+  }).filter(n => n.texte);
+  // Exemplaire client : demandes du client seulement (pas les lignes d'entretien ni « Suite du … » automatiques)
+  const notesClient = notesGen.filter(n => !n.entretien).map(n => n.texte)
+    .concat(paves.map(c => String(heures[c].note || '').trim()).filter(t => t && !/^Suite du \d/.test(t)));
+  const notesClientHTML = notesClient.length ? `<ul>${notesClient.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
+  const notesGenHTML = notesGen.length ? `<ul>${notesGen.map(n => `<li>${n.date ? `<strong>${esc(n.date)} :</strong> ` : ''}${esc(n.texte)}</li>`).join('')}</ul>` : '';
   const vide = (n, cols) => Array.from({ length: n }, () => '<tr>' + '<td>&nbsp;</td>'.repeat(cols) + '</tr>').join('');
   const adrGarage = [ent.adresse, [ent.codePostal, ent.ville].filter(Boolean).join(' ')].filter(Boolean).map(esc).join('<br>');
   const contactsGarage = [ent.telephone ? 'Tél. ' + esc(ent.telephone) : '', ent.email ? esc(ent.email) : '', ent.siret ? 'SIRET ' + esc(ent.siret) : ''].filter(Boolean).join(' · ');
@@ -3175,9 +3184,9 @@ function imprimerOR(k, exemplaire) {
   <div class="travaux">
     <div class="op">${op ? '🔧 ' + esc(op) : '&nbsp;'}</div>
     ${atelier ? `<div>Temps prévu : <strong>${esc(_libDuree(totalH))}</strong></div>
-    ${notesJour ? `<ul>${notesJour}</ul>` : ''}
-    ${noteGen ? `<div class="notegen">${esc(noteGen)}</div>` : ''}`
-    : `<div class="lignes-vides"><div></div><div></div><div></div></div>`}
+    ${notesGenHTML}
+    ${notesJour ? `<ul>${notesJour}</ul>` : ''}`
+    : `${notesClientHTML}<div class="lignes-vides"><div></div>${notesClient.length ? '' : '<div></div><div></div>'}</div>`}
   </div>
   ${atelier ? `<h2>Interventions planifiées</h2>
   <table><thead><tr><th>Date</th><th>Technicien</th><th>RDV</th><th class="n">Heures prévues</th></tr></thead>
