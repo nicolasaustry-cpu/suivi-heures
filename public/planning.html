@@ -3673,14 +3673,14 @@ function majAlerteReport(ev) {
    Rien n'est reporté sans validation. Reporter tout le temps du pavé = le déplacer. */
 let _repK = null;
 function verifDepassementGarage(k) {
-  if (!_modeGarage() || !heures[k]) return;
+  if (!_modeGarage() || !heures[k]) return false;
   const nom = String(heures[k].chantier || '').trim().toUpperCase();
-  if (!nom || nom === TNA) return;
+  if (!nom || nom === TNA) return false;
   const p = _kParts(k);
-  if (!p) return;
+  if (!p) return false;
   const dj = _dispoJour(p.salId, p.dateStr, k);
   const h = parseFloat(heures[k].heures) || 0;
-  if (!dj || h <= dj.libre + 0.001) return;
+  if (!dj || h <= dj.libre + 0.001) return false;
   const surplus = Math.round((h - dj.libre) * 100) / 100;
   _repK = k;
   let m = document.getElementById('rep-modal');
@@ -3723,6 +3723,7 @@ function verifDepassementGarage(k) {
   dRep.value = _jourPourReport(k, surplus); dRep.dataset.auto = '1';
   m.style.display = 'flex';
   majRepModal();
+  return true;
 }
 function majRepModal(source) {
   const k = _repK; if (!k || !heures[k]) return;
@@ -3791,8 +3792,12 @@ function validerRepModal() {
   }
   genererPlanning();
   if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
-  // Le nouveau créneau dépasse à son tour le contrat de son jour : même fenêtre, pour reporter encore
-  if (kSuite) setTimeout(() => verifDepassementGarage(kSuite), 80);
+  // Tant que le pavé d'origine dépasse encore le contrat de sa journée, la même fenêtre repropose
+  // un report du reste ; ensuite, si le nouveau créneau dépasse à son tour son jour, on le traite.
+  setTimeout(() => {
+    if (heures[k] && String(heures[k].chantier || '').trim() && verifDepassementGarage(k)) return;
+    if (kSuite) verifDepassementGarage(kSuite);
+  }, 80);
 }
 
 /* Crée le créneau de report (même salarié, date choisie) avec le même véhicule, client et opération */
