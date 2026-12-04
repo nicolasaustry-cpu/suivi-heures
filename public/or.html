@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <script>try{if(localStorage.getItem('syncMarquePartenaire')==='1'){var s=document.createElement('style');s.textContent='.vol-marque{display:none!important}';document.head.appendChild(s);}}catch(e){}</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Édition des OR – Suiv'Heures</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/theme-volitis.css">
+  <!-- QR code de pointage imprimé sur l'OR atelier -->
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <style>
+    /* Page « Édition des OR » — option administrateur « Client garagiste »
+       Liste des ordres de réparation (véhicules planifiés) avec la synthèse des saisies,
+       et réédition des OR sans passer par le planning prévu. */
+    .or-intro { font-size:0.88rem; color:#475569; margin:0 0 1rem; max-width:1100px; line-height:1.45; }
+    .or-barre { display:flex; gap:0.8rem; align-items:flex-end; flex-wrap:wrap; margin-bottom:1rem; }
+    .or-barre label { font-size:0.78rem; font-weight:600; display:block; margin-bottom:3px; color:#334155; text-transform:uppercase; letter-spacing:.3px; }
+    .or-barre input, .or-barre select { padding:6px 10px; border:1px solid #d1d5db; border-radius:6px; font:inherit; font-size:0.9rem; background:#fff; }
+    #or-recherche { width:220px; }
+    .or-btn { border:none; border-radius:7px; padding:8px 14px; font-size:0.85rem; font-weight:700; cursor:pointer; background:#0f3a8a; color:#fff; }
+    .or-btn:disabled { background:#cbd5e1; cursor:wait; }
+    .or-etat { font-size:0.82rem; color:#64748b; }
+    #table-or { width:100%; border-collapse:collapse; font-size:0.86rem; background:#fff; }
+    #table-or th { background:#0f3a8a; color:#fff; text-align:left; padding:8px 10px; font-weight:600; white-space:nowrap; position:sticky; top:0; z-index:1; }
+    #table-or th.n, #table-or td.n { text-align:right; }
+    #table-or td { border-bottom:1px solid #e5e7eb; padding:7px 10px; vertical-align:middle; }
+    #table-or tbody tr.or-ligne:hover td { background:#f8fafc; }
+    #table-or tfoot td { font-weight:700; background:#eff6ff; padding:8px 10px; }
+    .or-num { font-weight:700; color:#0f3a8a; white-space:nowrap; }
+    .or-num.vide { color:#94a3b8; font-weight:400; font-style:italic; }
+    .or-immat { display:inline-block; font-weight:800; letter-spacing:.6px; border:1.5px solid #0f172a; border-radius:4px; padding:0 6px; white-space:nowrap; }
+    .or-op { font-size:0.74rem; font-weight:700; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:999px; padding:0 7px; white-space:nowrap; }
+    .or-reel { display:inline-block; border-radius:5px; padding:0 6px; font-weight:700; border:1px solid; white-space:nowrap; }
+    .or-actions { white-space:nowrap; text-align:right; }
+    .or-act { background:#fff; border:1px solid #cbd5e1; border-radius:6px; padding:3px 9px; font-size:0.78rem; cursor:pointer; color:#0f3a8a; font-weight:600; margin-left:3px; }
+    .or-act:hover { border-color:#0f3a8a; background:#eff6ff; }
+    .or-act.ambre { color:#92400e; border-color:#fcd34d; background:#fffbeb; }
+    .or-act.ambre:hover { background:#fef3c7; }
+    tr.or-detail td { background:#f8fafc; padding:6px 12px 10px 34px; font-size:0.82rem; color:#334155; }
+    tr.or-detail table { border-collapse:collapse; }
+    tr.or-detail th { background:none !important; color:#64748b !important; position:static !important; font-size:0.72rem; text-transform:uppercase; padding:2px 16px 2px 0 !important; }
+    tr.or-detail td td { background:none; padding:2px 16px 2px 0; border:none; }
+    .or-vide { color:#94a3b8; text-align:center; padding:2rem; }
+    .or-legende { display:flex; flex-wrap:wrap; gap:1rem; font-size:0.74rem; color:#475569; margin-top:0.6rem; }
+    .or-legende i { display:inline-block; width:12px; height:12px; border:1px solid; border-radius:3px; vertical-align:-2px; margin-right:4px; }
+    .or-inactif { text-align:center; padding:3rem 1.5rem; color:#475569; }
+  </style>
+</head>
+<body>
+
+<header class="main-header">
+  <div class="vol-identite">
+    <img class="vol-logo" src="assets/suivheures-logo.svg" alt="Suiv'Heures">
+    <div class="vol-titres">
+      <span class="vol-marque">VOLITIS</span>
+      <span class="vol-nom">Suiv'Heures</span>
+      <span class="vol-baseline">La gestion des heures, tout simplement !</span>
+    </div>
+  </div>
+  <h1 class="page-title">Édition des OR</h1>
+  <div class="vol-droite">
+    <div class="entreprise-nom" id="entreprise-nom"></div>
+    <div id="licence-status"></div>
+  </div>
+</header>
+
+<div class="nav">
+  <a href="planning.html">Planning</a>
+  <a href="saisie-realise.html">Saisie du réalisé</a>
+  <a href="rapports.html">Rapports</a>
+</div>
+
+<section id="or-inactif" class="or-inactif" style="display:none;">
+  Cette page est réservée aux garages. Elle n'est pas activée pour votre entreprise.
+</section>
+
+<section id="or-actif" style="display:none;">
+  <p class="or-intro">
+    Tous les <strong>ordres de réparation</strong> des véhicules planifiés sur la période, avec le temps
+    <strong>prévu</strong> et le temps <strong>réalisé</strong> (saisies mobiles, QR code et saisie du réalisé).
+    Rééditez un OR client ou atelier sans passer par le planning, ou imprimez l'<strong>OR atelier complété</strong> :
+    son verso reprend les heures déjà saisies par les techniciens.
+  </p>
+
+  <div class="or-barre">
+    <div><label for="or-debut">Du</label><input type="date" id="or-debut" onchange="changerPeriode()"></div>
+    <div><label for="or-fin">Au</label><input type="date" id="or-fin" onchange="changerPeriode()"></div>
+    <div><label for="or-recherche">Rechercher</label><input type="text" id="or-recherche" placeholder="N° OR, immatriculation, client…" oninput="rendre()"></div>
+    <div><label for="or-statut">Saisies</label>
+      <select id="or-statut" onchange="rendre()">
+        <option value="">Tous les OR</option>
+        <option value="sans">Sans saisie</option>
+        <option value="avec">Avec saisies</option>
+      </select>
+    </div>
+    <button type="button" class="or-btn" id="btn-actualiser" onclick="charger()">↻ Actualiser</button>
+    <span class="or-etat" id="or-etat"></span>
+  </div>
+
+  <div style="overflow-x:auto;">
+    <table id="table-or">
+      <thead><tr>
+        <th>N° OR</th>
+        <th>Date(s)</th>
+        <th>Immatriculation</th>
+        <th>Client</th>
+        <th>Opération</th>
+        <th>Techniciens</th>
+        <th class="n">Prévu</th>
+        <th class="n">Réalisé</th>
+        <th class="n">Écart</th>
+        <th></th>
+      </tr></thead>
+      <tbody id="tbody-or"><tr><td colspan="10" class="or-vide">Chargement…</td></tr></tbody>
+      <tfoot id="tfoot-or"></tfoot>
+    </table>
+  </div>
+  <div class="or-legende">
+    <span>Réalisé / prévu :</span>
+    <span><i style="background:#dcfce7;border-color:#15803d;"></i>&lt; 90 %</span>
+    <span><i style="background:#ffedd5;border-color:#c2410c;"></i>90 à 100 %</span>
+    <span><i style="background:#fee2e2;border-color:#dc2626;"></i>&gt; 100 %</span>
+    <span>· Le n° d'OR est attribué à la première impression.</span>
+  </div>
+</section>
+
+<script src="assets/sync.js"></script>
+<script src="assets/coordonnees.js"></script>
+<script src="assets/or-garage.js"></script>
+<script src="assets/aide.js"></script>
+<script>
+const TNA = 'TEMPS NON AFFECTE';
+let H = {}, S = [], NOTES = {};   // planning, salariés, notes de chantier (localStorage)
+let _ors = [];                    // OR de la période (voir construireOR)
+const _ouverts = new Set();       // OR dont le détail des saisies est déplié
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+function lire(cle, def) { try { const v = JSON.parse(localStorage.getItem(cle) || 'null'); return v == null ? def : v; } catch (_) { return def; } }
+function pad(n) { return String(n).padStart(2, '0'); }
+function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function fr(d) { return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+function frCourt(d) { return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }); }
+function normImmat(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function fmtH(h) {
+  if (!(h > 0)) return '—';
+  let hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+  if (mm === 60) { hh++; mm = 0; }
+  return hh + 'h' + pad(mm);
+}
+function token() { return (window.SYNC && SYNC.getToken && SYNC.getToken()) || localStorage.getItem('syncToken'); }
+function garageActif() {
+  try {
+    return (window.SYNC && typeof SYNC.optionActive === 'function') ? SYNC.optionActive('garage')
+      : !!(lire('syncOptions', {}) || {}).garage;
+  } catch (_) { return false; }
+}
+function nomSal(id) {
+  const s = S.find(x => String(x.id) === String(id));
+  return s ? ((s.prenom || '') + ' ' + (s.nom || '')).trim() : '';
+}
+function couleur(real, prevu) {
+  if (!(prevu > 0)) return { bg: '#f1f5f9', fg: '#475569' };
+  const r = real / prevu * 100;
+  if (r < 90) return { bg: '#dcfce7', fg: '#15803d' };
+  if (r <= 100) return { bg: '#ffedd5', fg: '#c2410c' };
+  return { bg: '#fee2e2', fg: '#dc2626' };
+}
+
+/* Données du planning passées au module OR (une seule lecture, pas une par véhicule) */
+function lireDonnees() {
+  H = lire('heuresdata', {}) || {};
+  S = lire('salariesdata', []) || [];
+  NOTES = lire('notesChantiersdata', {}) || {};
+  ORGarage.contexte = () => ({
+    heures: H, salaries: S,
+    lignesNote: nom => String((nom && NOTES[nom]) || '').split('\n').filter(l => l.trim())
+  });
+}
+
+/* ── OR de la période : un OR = les pavés d'un même véhicule et d'une même opération
+   à ±30 jours (même regroupement que l'impression depuis le planning). Un OR est retenu
+   dès qu'une de ses dates tombe dans la période. ── */
+function construireOR(deb, fin) {
+  const cles = Object.keys(H).filter(k => {
+    const e = H[k];
+    if (!e || !/^\d+\d{4}_\d{2}_\d{2}ch\d+$/.test(k)) return false;
+    const nom = String(e.chantier || '').trim().toUpperCase();
+    return nom && nom !== TNA && nom !== 'ABSENCE';
+  }).sort((a, b) => ORGarage.paveDateObj(a) - ORGarage.paveDateObj(b));
+  const vus = new Set();
+  const res = [];
+  cles.forEach(k => {
+    if (vus.has(k)) return;
+    const paves = ORGarage.pavesIntervention(k).filter(c => !vus.has(c));
+    paves.forEach(c => vus.add(c));
+    if (!paves.length) return;
+    const dates = paves.map(c => ORGarage.paveDateObj(c));
+    const d0 = dates[0], d1 = dates[dates.length - 1];
+    if (iso(d1) < deb || iso(d0) > fin) return;
+    const val = champ => paves.map(c => H[c][champ]).find(Boolean) || '';
+    const techs = [...new Set(paves.map(c => nomSal((c.match(/^(\d+?)\d{4}_\d{2}_\d{2}ch\d+$/) || [])[1])).filter(Boolean))];
+    res.push({
+      k: paves[0], paves, d0, d1,
+      immat: String(H[paves[0]].chantier || '').trim().toUpperCase(),
+      client: val('clientNom'), op: val('operation'), orNum: val('orNum'),
+      techs, prevu: paves.reduce((t, c) => t + (parseFloat(H[c].heures) || 0), 0),
+      saisies: [], reel: 0
+    });
+  });
+  return res;
+}
+
+/* ── Saisies (mobile, QR code, saisie du réalisé) rattachées à chaque OR : même véhicule,
+   OR le plus proche en date (0 si la saisie tombe entre la 1re et la dernière date
+   planifiée), au plus 30 jours d'écart. ── */
+async function chargerSaisies(ors) {
+  if (!ors.length || !token()) return;
+  const parImmat = {};
+  ors.forEach(o => { (parImmat[normImmat(o.immat)] = parImmat[normImmat(o.immat)] || []).push(o); });
+  const auj = new Date();
+  let min = new Date(Math.min(...ors.map(o => o.d0))), max = new Date(Math.max(...ors.map(o => o.d1)));
+  max = new Date(max.getFullYear(), max.getMonth(), max.getDate() + 30);
+  if (max > auj) max = auj;
+  const mois = [];
+  for (let d = new Date(min.getFullYear(), min.getMonth(), 1); d <= max && mois.length < 36; d.setMonth(d.getMonth() + 1)) {
+    mois.push(d.getFullYear() + '-' + pad(d.getMonth() + 1));
+  }
+  const JOUR = 86400000;
+  for (const m of mois) {
+    let d = null;
+    try {
+      const r = await fetch('/api/saisies/' + m + '?sansPhotos=1', { headers: { 'Authorization': 'Bearer ' + token() } });
+      d = await r.json();
+    } catch (_) { continue; }
+    if (!d || !d.ok || !Array.isArray(d.saisies)) continue;
+    d.saisies.forEach(s => {
+      const ds = new Date(String(s.date).slice(0, 10) + 'T00:00:00');
+      (s.chantiers || []).forEach(c => {
+        const minutes = parseFloat(c.dureeMin) || 0;
+        if (!minutes) return;
+        const cand = parImmat[normImmat(c.nom)];
+        if (!cand) return;
+        let best = null, ecart = Infinity;
+        cand.forEach(o => {
+          const e = ds < o.d0 ? (o.d0 - ds) / JOUR : ds > o.d1 ? (ds - o.d1) / JOUR : 0;
+          if (e < ecart) { ecart = e; best = o; }
+        });
+        if (!best || ecart > 30) return;
+        best.saisies.push({
+          nom: s.salarieNom || nomSal(s.salarieId), dateObj: ds, date: fr(ds),
+          debut: c.heureArrivee || '', fin: c.heureDepart || '', h: minutes / 60
+        });
+        best.reel += minutes / 60;
+      });
+    });
+  }
+  ors.forEach(o => o.saisies.sort((a, b) => a.dateObj - b.dateObj || String(a.debut).localeCompare(String(b.debut))));
+}
+
+let _chargement = 0;
+async function charger() {
+  const deb = document.getElementById('or-debut').value, fin = document.getElementById('or-fin').value;
+  if (!deb || !fin) return;
+  const id = ++_chargement;
+  const btn = document.getElementById('btn-actualiser'), etat = document.getElementById('or-etat');
+  btn.disabled = true; etat.textContent = 'Chargement des saisies…';
+  lireDonnees();
+  const ors = construireOR(deb, fin);
+  try { await chargerSaisies(ors); } catch (_) {}
+  if (id !== _chargement) return;   // une autre période a été demandée entre-temps
+  _ors = ors;
+  btn.disabled = false;
+  etat.textContent = token() ? '' : 'Hors connexion : réalisé non disponible';
+  rendre();
+}
+
+function rendre() {
+  const tb = document.getElementById('tbody-or'), tf = document.getElementById('tfoot-or');
+  const q = (document.getElementById('or-recherche').value || '').trim().toUpperCase();
+  const qi = normImmat(q);
+  const statut = document.getElementById('or-statut').value;
+  const liste = _ors.filter(o => {
+    if (statut === 'sans' && o.saisies.length) return false;
+    if (statut === 'avec' && !o.saisies.length) return false;
+    if (!q) return true;
+    return (qi && normImmat(o.immat).includes(qi)) || String(o.client).toUpperCase().includes(q)
+      || String(o.orNum).toUpperCase().includes(q) || String(o.op).toUpperCase().includes(q);
+  }).sort((a, b) => b.d0 - a.d0);
+  if (!liste.length) {
+    tb.innerHTML = '<tr><td colspan="10" class="or-vide">Aucun OR sur la période</td></tr>';
+    tf.innerHTML = '';
+    return;
+  }
+  tb.innerHTML = liste.map(o => {
+    const i = _ors.indexOf(o);
+    const c = couleur(o.reel, o.prevu);
+    const ecart = o.reel - o.prevu;
+    const dates = +o.d0 === +o.d1 ? fr(o.d0) : frCourt(o.d0) + ' → ' + fr(o.d1);
+    let html = `<tr class="or-ligne">
+      <td>${o.orNum ? `<span class="or-num">${esc(o.orNum)}</span>` : '<span class="or-num vide">à l\'impression</span>'}</td>
+      <td style="white-space:nowrap;">${esc(dates)}</td>
+      <td><span class="or-immat">${esc(o.immat)}</span></td>
+      <td>${esc(o.client) || '<span style="color:#94a3b8;">—</span>'}</td>
+      <td>${o.op ? `<span class="or-op">🔧 ${esc(o.op)}</span>` : ''}</td>
+      <td style="font-size:0.8rem;">${esc(o.techs.join(', '))}</td>
+      <td class="n">${fmtH(o.prevu)}</td>
+      <td class="n">${o.reel > 0 ? `<span class="or-reel" style="background:${c.bg};color:${c.fg};border-color:${c.fg};" title="${o.prevu > 0 ? Math.round(o.reel / o.prevu * 100) + ' % du prévu' : ''}">${fmtH(o.reel)}</span>` : '<span style="color:#94a3b8;">—</span>'}</td>
+      <td class="n" style="color:${o.reel > 0 ? c.fg : '#94a3b8'};font-weight:600;">${o.reel > 0 ? (Math.abs(ecart) < 1 / 120 ? '0h00' : (ecart > 0 ? '+' : '−') + fmtH(Math.abs(ecart))) : '—'}</td>
+      <td class="or-actions">
+        ${o.saisies.length ? `<button type="button" class="or-act" onclick="basculer(${i})" title="Voir les saisies">${_ouverts.has(i) ? '▾' : '▸'} ${o.saisies.length} saisie${o.saisies.length > 1 ? 's' : ''}</button>` : ''}
+        <button type="button" class="or-act" onclick="imprimer(${i},'client')" title="Exemplaire à faire signer par le client">🖨 Client</button>
+        <button type="button" class="or-act" onclick="imprimer(${i},'atelier')" title="Exemplaire atelier vierge (verso à remplir)">🖨 Atelier</button>
+        ${o.saisies.length ? `<button type="button" class="or-act ambre" onclick="imprimer(${i},'complete')" title="OR atelier avec les heures déjà saisies au verso">🖨 Atelier complété</button>` : ''}
+      </td>
+    </tr>`;
+    if (_ouverts.has(i) && o.saisies.length) {
+      html += `<tr class="or-detail"><td colspan="10"><table>
+        <tr><th>Technicien</th><th>Date</th><th>Début</th><th>Fin</th><th>Temps</th></tr>
+        ${o.saisies.map(s => `<tr><td>${esc(s.nom)}</td><td>${esc(s.date)}</td><td>${esc(s.debut || '—')}</td><td>${esc(s.fin || '—')}</td><td style="font-weight:700;color:#0f3a8a;">${fmtH(s.h)}</td></tr>`).join('')}
+      </table></td></tr>`;
+    }
+    return html;
+  }).join('');
+  const totP = liste.reduce((t, o) => t + o.prevu, 0), totR = liste.reduce((t, o) => t + o.reel, 0);
+  tf.innerHTML = `<tr><td colspan="6">${liste.length} OR</td><td class="n">${fmtH(totP)}</td><td class="n">${fmtH(totR)}</td><td></td><td></td></tr>`;
+}
+
+function basculer(i) {
+  if (_ouverts.has(i)) _ouverts.delete(i); else _ouverts.add(i);
+  rendre();
+}
+
+/* Impression via le module partagé avec le planning (assets/or-garage.js).
+   « complete » = OR atelier dont le verso reprend les saisies. La 1re impression attribue
+   le n° d'OR (enregistré dans le planning et synchronisé). */
+function imprimer(i, mode) {
+  const o = _ors[i];
+  if (!o) return;
+  lireDonnees();   // données à jour (une impression a pu attribuer un n° entre-temps)
+  if (!H[o.k]) { alert('Ce véhicule n\'est plus au planning : actualisez la page.'); return; }
+  const realise = mode === 'complete'
+    ? o.saisies.map(s => ({ nom: s.nom, date: s.date, debut: s.debut, fin: s.fin, total: ORGarage.libDuree(s.h), h: s.h }))
+    : null;
+  ORGarage.imprimer(o.k, mode === 'client' ? 'client' : 'atelier', realise);
+  const num = (H[o.k] || {}).orNum;
+  if (num && num !== o.orNum) { o.orNum = num; rendre(); }
+}
+
+/* Période : mois en cours par défaut */
+function changerPeriode() {
+  const d = document.getElementById('or-debut'), f = document.getElementById('or-fin');
+  if (!d.value || !f.value) return;
+  if (d.value > f.value) { const x = d.value; d.value = f.value; f.value = x; }
+  charger();
+}
+
+function initPage() {
+  const actif = garageActif();
+  document.getElementById('or-actif').style.display = actif ? '' : 'none';
+  document.getElementById('or-inactif').style.display = actif ? 'none' : '';
+  if (!actif) return;
+  const d = document.getElementById('or-debut'), f = document.getElementById('or-fin');
+  if (!d.value || !f.value) {
+    const n = new Date();
+    d.value = iso(new Date(n.getFullYear(), n.getMonth(), 1));
+    f.value = iso(new Date(n.getFullYear(), n.getMonth() + 1, 0));
+  }
+  charger();
+}
+window.addEventListener('DOMContentLoaded', initPage);
+window.addEventListener('donnees-chargees', initPage);
+</script>
+</body>
+</html>
