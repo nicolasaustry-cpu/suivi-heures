@@ -2956,9 +2956,16 @@ function _clientConnuGarage(nom, kExclu) {
 function majHeuresDepuisOperation() {
   const opSel = document.getElementById('note-modal-oper');
   const hSel = document.getElementById('note-modal-heures');
+  const info = document.getElementById('note-modal-oper-info');
+  if (info) info.style.display = 'none';
   if (!opSel || !hSel || !opSel.value) { majAlerteReport(); return; }
   const h = (window.OpsGarage ? OpsGarage.tempsPropose(opSel.value) : 0);
   if (h > 0) { hSel.innerHTML = genOptionsHeures(h); hSel.value = String(h); }
+  else if (info) {
+    // Pas encore de temps de référence pour ce type : les heures saisies le deviendront
+    info.textContent = 'Aucun temps de référence pour « ' + opSel.value + ' » : choisissez les heures ci-dessous, elles seront enregistrées comme son temps de référence.';
+    info.style.display = 'block';
+  }
   majAlerteReport();
 }
 /* État du report pour la fenêtre ouverte : { depasse, reporter, hTotal, hJour, hReport, date } */
@@ -3046,6 +3053,11 @@ function _appliquerChampsCreation(k, nom) {
     const opSel = document.getElementById('note-modal-oper');
     const op = opSel ? opSel.value : '';
     if (op) appliquerOperation(k, op);
+    // Type sans temps de référence : les heures choisies (avant report) deviennent son temps constructeur
+    if (op && window.OpsGarage && !(OpsGarage.tempsPropose(op) > 0)) {
+      const hTot = parseFloat(hSel ? hSel.value : 0) || 0;
+      if (hTot > 0) OpsGarage.setConstructeur(op, hTot);
+    }
     const cli = document.getElementById('note-modal-client');
     const client = cli ? (cli.value || '').trim().replace(/\s+/g, ' ') : '';
     if (heures[k]) {
@@ -3849,6 +3861,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <div id="note-modal-oper-bloc" style="display:none;">
         <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">🔧 Type d'opération</label>
         <select id="note-modal-oper" onchange="majHeuresDepuisOperation()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>
+        <div id="note-modal-oper-info" style="display:none;margin:-6px 0 10px;font-size:0.78rem;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;padding:6px 8px;"></div>
       </div>
       <label style="display:block;font-size:0.78rem;color:#6b7280;font-weight:600;margin-bottom:4px;">Heures prévues</label>
       <select id="note-modal-heures" class="h" onchange="majAlerteReport()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:10px;"></select>

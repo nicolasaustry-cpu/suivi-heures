@@ -97,6 +97,21 @@
     _sauverEnt(ent);
   }
 
+  /* Supprime un type : retiré de la liste et de ses temps de référence.
+     Les créneaux / lignes déjà classés gardent leur libellé (historique conservé). */
+  function supprimerType(type) {
+    const t = _norm(type);
+    if (!t) return;
+    const ent = _ent();
+    const liste = Array.isArray(ent.typesOperation) ? ent.typesOperation.map(_norm).filter(Boolean) : DEFAULT_LISTE();
+    ent.typesOperation = liste.filter(x => x.toLowerCase() !== t.toLowerCase());
+    if (ent.tempsReference && typeof ent.tempsReference === 'object') {
+      Object.keys(ent.tempsReference).forEach(k => { if (k.toLowerCase() === t.toLowerCase()) delete ent.tempsReference[k]; });
+    }
+    _sauverEnt(ent);
+  }
+  function DEFAULT_LISTE() { return DEFAUT.slice(); }
+
   /* Prévisionnel relu seulement s'il a changé (appelé pour chaque ligne des rapports) */
   let _prevBrut = null, _prevObj = {};
   function _prevCache() {
@@ -219,7 +234,7 @@
   }
 
   window.OpsGarage = {
-    DEFAUT, actif, types, refs, ref, tempsPropose, fmtH, ajouterType, setConstructeur,
+    DEFAUT, actif, types, refs, ref, tempsPropose, fmtH, ajouterType, setConstructeur, supprimerType,
     opPrevisionnel, calculerConstates, enregistrerConstates
   };
 })();

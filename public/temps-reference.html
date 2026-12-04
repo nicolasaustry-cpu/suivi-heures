@@ -34,6 +34,7 @@
     .tr-ecart.egal  { background:#f1f5f9; color:#475569; }
     .tr-act { background:none; border:1px solid #cbd5e1; border-radius:6px; padding:3px 9px; font-size:0.78rem; cursor:pointer; color:#0f3a8a; white-space:nowrap; }
     .tr-act:hover { border-color:#0f3a8a; }
+    .tr-act.tr-suppr { color:#b91c1c; } .tr-act.tr-suppr:hover { border-color:#b91c1c; background:#fef2f2; }
     tr.tr-detail td { background:#f8fafc; padding:6px 12px 10px 28px; font-size:0.82rem; color:#475569; }
     tr.tr-detail table { border-collapse:collapse; }
     tr.tr-detail td td { background:none; padding:2px 14px 2px 0; border:none; }
@@ -163,6 +164,7 @@ function rendre() {
       <td style="text-align:right;white-space:nowrap;">
         ${constate ? `<button type="button" class="tr-act" data-type="${esc(t)}" onclick="reprendreConstate(this.dataset.type)" title="Remplacer le temps constructeur par le temps constaté">↧ Reprendre le constaté</button>` : ''}
         ${c && c.nb ? `<button type="button" class="tr-act" data-type="${esc(t)}" onclick="basculerDetail(this.dataset.type)">${_ouverts.has(t) ? '▾' : '▸'} Détail</button>` : ''}
+        <button type="button" class="tr-act tr-suppr" data-type="${esc(t)}" onclick="supprimerLigne(this.dataset.type)" title="Supprimer ce type d'opération">🗑</button>
       </td>
     </tr>`;
     if (c && c.nb && _ouverts.has(t)) {
@@ -185,6 +187,17 @@ function reprendreConstate(type) {
   if (!(h > 0)) return;
   if (!confirm('Remplacer le temps constructeur de « ' + type + ' » par le temps constaté (' + OpsGarage.fmtH(h) + ') ?')) return;
   OpsGarage.setConstructeur(type, h);
+  rendre();
+}
+function supprimerLigne(type) {
+  const c = _constates && _constates[type];
+  const msg = 'Supprimer le type d\'opération « ' + type + ' » ?\n\n'
+    + 'Il disparaît de la liste proposée au planning et au prévisionnel, avec son temps constructeur.'
+    + (c && c.nb ? '\nLes ' + c.nb + ' intervention(s) déjà classées gardent ce libellé : la ligne réapparaîtra ici tant qu\'elles seront dans la période de calcul.' : '');
+  if (!confirm(msg)) return;
+  OpsGarage.supprimerType(type);
+  _ouverts.delete(type);
+  if (window.SYNC && SYNC.afficherNotif) SYNC.afficherNotif('✔ « ' + type + ' » supprimé');
   rendre();
 }
 function basculerDetail(type) {
