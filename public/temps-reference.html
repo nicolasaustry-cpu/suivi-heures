@@ -109,6 +109,8 @@
     <input type="text" id="nv-type" maxlength="40" placeholder="Nouveau type d'opération" style="flex:1 1 220px;max-width:320px;">
     <input type="number" id="nv-h" min="0" step="0.1" placeholder="Temps (h)" style="width:110px;">
     <button type="button" class="tr-btn tr-btn-ambre" onclick="creerType()">➕ Ajouter</button>
+    <button type="button" class="tr-btn tr-btn-bleu" onclick="document.getElementById('imp-fichier').click()" title="Fichier CSV (Excel : Enregistrer sous → CSV) : une ligne par opération, « type ; temps en heures »">📥 Importer une liste</button>
+    <input type="file" id="imp-fichier" accept=".csv,.txt" style="display:none;" onchange="importerListe(this)">
   </div>
 </section>
 
@@ -195,6 +197,56 @@ function creerType() {
   if (!nom.value.trim()) { nom.focus(); return; }
   OpsGarage.ajouterType(nom.value, h.value);
   nom.value = ''; h.value = '';
+  rendre();
+}
+
+/* Import d'une liste de temps constructeur : fichier CSV / texte, une ligne par opération,
+   « type ; heures » (séparateur ; , ou tabulation, virgule décimale acceptée).
+   Une ligne d'en-tête ou sans temps valable est ignorée. Les types existants voient
+   leur temps constructeur remplacé ; les autres sont ajoutés à la liste. */
+function _lignesImport(texte) {
+  const res = [];
+  String(texte || '').replace(/^\uFEFF/, '').split(/\r?\n/).forEach(l => {
+    if (!l.trim()) return;
+    const sep = l.includes(';') ? ';' : (l.includes('\t') ? '\t' : ',');
+    const cols = l.split(sep).map(c => c.trim().replace(/^"(.*)"$/, '$1').trim());
+    let nom = cols[0] || '', h = cols[1] || '';
+    if (sep === ',' && cols.length > 2) { h = cols.slice(1).join('.'); }   // « 1,5 » coupé par la virgule
+    const n = parseFloat(String(h).replace(',', '.'));
+    if (!nom || !(n > 0)) return;
+    res.push({ nom, h: Math.round(n * 100) / 100 });
+  });
+  return res;
+}
+function importerListe(inp) {
+  const f = inp.files && inp.files[0];
+  inp.value = '';
+  if (!f) return;
+  const lecteur = new FileReader();
+  lecteur.onload = () => {
+    let texte = String(lecteur.result || '');
+    if (texte.includes('\uFFFD')) {   // fichier Excel en Windows-1252 : on relit dans ce codage
+      const l2 = new FileReader();
+      l2.onload = () => traiterImport(String(l2.result || ''));
+      l2.readAsText(f, 'windows-1252');
+      return;
+    }
+    traiterImport(texte);
+  };
+  lecteur.readAsText(f, 'utf-8');
+}
+function traiterImport(texte) {
+  const lignes = _lignesImport(texte);
+  if (!lignes.length) { alert('Aucune ligne exploitable.\nFormat attendu : une ligne par opération, « type ; temps en heures ».'); return; }
+  const existants = OpsGarage.types().map(t => t.toLowerCase());
+  const nbNouveaux = lignes.filter(l => !existants.includes(l.nom.toLowerCase())).length;
+  const nbMaj = lignes.length - nbNouveaux;
+  if (!confirm(lignes.length + ' opération(s) trouvée(s) :\n• ' + nbNouveaux + ' nouvelle(s) ajoutée(s) à la liste\n• ' + nbMaj + ' existante(s) dont le temps constructeur sera remplacé\n\nImporter ?')) return;
+  lignes.forEach(l => {
+    const lib = OpsGarage.ajouterType(l.nom, l.h);
+    OpsGarage.setConstructeur(lib, l.h);
+  });
+  if (window.SYNC && SYNC.afficherNotif) SYNC.afficherNotif('✔ ' + lignes.length + ' temps constructeur importés');
   rendre();
 }
 
