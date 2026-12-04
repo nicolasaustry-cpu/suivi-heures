@@ -515,3 +515,56 @@ export async function envoyerMailInscriptionVolitis({ email, nomClient, code, da
     replyTo: email || undefined   // « Répondre » écrit directement au prospect
   });
 }
+
+// ════════════════ INVITATION D'UN CLIENT PAR UN PRESCRIPTEUR ════════════════
+// Envoyée depuis l'Espace prescripteur (routes/presc.js, POST /inviter).
+// Le client reçoit un bouton qui porte le lien d'inscription du prescripteur
+// (?p=IDENTIFIANT) : la licence créée lui est rattachée automatiquement.
+// « Répondre » écrit au prescripteur. Le prescripteur reçoit une copie de contrôle.
+export async function envoyerMailInvitationPrescripteur({ email, nomEntreprise, message, lien, prescripteurNom, prescripteurEmail }) {
+  const presc = (prescripteurNom || "").trim() || "Votre conseiller";
+  const ent   = (nomEntreprise || "").trim();
+  const perso = (message || "").trim();
+  const video = "https://www.youtube.com/watch?v=TkeWDXS-Usk";
+
+  const corps =
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;">Bonjour${ent ? " " + _esc(ent) : ""},</p>` +
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;"><strong>${_esc(presc)}</strong> vous recommande <strong>Suiv'Heures</strong>, l'outil qui suit les heures de vos équipes, du devis à la facture&nbsp;: prévisionnel, planning, pointage sur mobile et éléments variables de paie.</p>` +
+    (perso ? `<div style="font-size:15px;line-height:1.6;color:#334155;background:#f1f5f9;border-left:4px solid #0f3a8a;border-radius:6px;padding:12px 14px;margin:0 0 16px;">${_esc(perso).replace(/\r?\n/g, "<br>")}</div>` : "") +
+    `<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#334155;">Essayez-le <strong>gratuitement pendant 30 jours</strong>, avec toutes les fonctionnalités, sans engagement.</p>` +
+    _bouton("Démarrer mon essai gratuit", lien) +
+    `<p style="margin:16px 0 0;font-size:14px;color:#475569;">&#9654;&#65039; <a href="${video}" target="_blank" style="color:#0f3a8a;font-weight:bold;">Voir la présentation en vidéo (3 min)</a></p>` +
+    `<p style="margin:14px 0 0;font-size:13px;color:#94a3b8;">Une question&nbsp;? Répondez simplement à ce mail.</p>`;
+
+  const text =
+    `Bonjour${ent ? " " + ent : ""},\n\n` +
+    `${presc} vous recommande Suiv'Heures, l'outil qui suit les heures de vos équipes, du devis à la facture.\n\n` +
+    (perso ? perso + "\n\n" : "") +
+    `Essayez-le gratuitement pendant 30 jours, sans engagement :\n${lien}\n\n` +
+    `Présentation en vidéo (3 min) : ${video}\n\nL'équipe Suiv'Heures`;
+
+  await _envoyerResend({
+    to: email,
+    subject: `${presc} vous invite à essayer Suiv'Heures`,
+    html: _gabarit("Découvrez Suiv'Heures", corps),
+    text,
+    replyTo: prescripteurEmail || undefined
+  });
+
+  // Copie de contrôle au prescripteur : un échec ici ne doit pas faire échouer l'invitation
+  if (prescripteurEmail) {
+    try {
+      await _envoyerResend({
+        to: prescripteurEmail,
+        subject: `Copie — invitation envoyée à ${ent || email}`,
+        html: _gabarit("Invitation envoyée",
+          `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">Votre invitation à essayer Suiv'Heures est partie. Dès que votre client crée son essai, il apparaît dans votre Espace prescripteur.</p>` +
+          _lignes([["Destinataire", email], ["Entreprise", ent], ["Votre message", perso]])),
+        text: `Votre invitation à essayer Suiv'Heures a été envoyée à ${email}${ent ? " (" + ent + ")" : ""}.`
+      });
+    } catch (err) {
+      console.warn("Copie d'invitation au prescripteur non envoyée : " + err.message);
+    }
+  }
+  return true;
+}

@@ -30,6 +30,8 @@
   .login-box button:hover { background: #1d4ed8; }
   #ecran-admin.presc-mode .bloc-admin,
   #ecran-admin.presc-mode .col-admin { display: none !important; }
+  .bloc-presc { display: none; }
+  #ecran-admin.presc-mode .bloc-presc { display: block; }
   #login-error { color: #dc2626; font-size: 0.85rem; margin-top: 0.5rem; text-align: center; }
 
   /* ── ADMIN ── */
@@ -120,8 +122,8 @@
   <header>
     <h1 id="admin-titre">⚙ Administration – Suiv'Heures</h1>
     <div style="display:flex;gap:10px;align-items:center">
-      <a href="contrat-prerempli.html" style="background:rgba(255,255,255,0.2);color:#fff;text-decoration:none;padding:5px 14px;border-radius:5px;font-size:0.85rem">📝 Contrat / Signature</a>
-      <a href="restauration.html" style="background:rgba(255,255,255,0.2);color:#fff;text-decoration:none;padding:5px 14px;border-radius:5px;font-size:0.85rem">♻ Restauration client</a>
+      <a href="contrat-prerempli.html" class="bloc-admin" style="background:rgba(255,255,255,0.2);color:#fff;text-decoration:none;padding:5px 14px;border-radius:5px;font-size:0.85rem">📝 Contrat / Signature</a>
+      <a href="restauration.html" class="bloc-admin" style="background:rgba(255,255,255,0.2);color:#fff;text-decoration:none;padding:5px 14px;border-radius:5px;font-size:0.85rem">♻ Restauration client</a>
       <button onclick="seDeconnecter()">Déconnexion</button>
     </div>
   </header>
@@ -253,6 +255,24 @@
         <div>
           <button class="btn btn-success" onclick="creerLicence()">✔ Créer</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Inviter un client (Espace prescripteur uniquement) -->
+    <div class="card bloc-presc" style="background:#eff6ff;border:1px solid #bfdbfe;">
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:260px;">
+          <h2 style="margin:0 0 4px;color:#0f3a8a;">✉ Recommander Suiv'Heures à un client</h2>
+          <div style="font-size:0.88rem;color:#475569;line-height:1.5;">
+            Saisissez l'adresse e-mail de votre client : il reçoit une invitation à essayer Suiv'Heures gratuitement pendant 30 jours.
+            Dès qu'il crée son essai, il apparaît automatiquement dans la liste ci-dessous.
+          </div>
+        </div>
+        <button class="btn btn-warning" style="padding:10px 20px;font-size:0.95rem;" onclick="ouvrirInvitation()">✉ Inviter un client</button>
+      </div>
+      <div style="margin-top:8px;font-size:0.78rem;color:#64748b;">
+        Vous préférez envoyer le lien vous-même (SMS, WhatsApp…) ?
+        <a href="#" onclick="event.preventDefault();copierLienPresc()" style="color:#0f3a8a;font-weight:700;">Copier mon lien d'inscription</a>
       </div>
     </div>
 
@@ -586,6 +606,32 @@
   </div>
 </div>
 
+<!-- Modale invitation d'un client (prescripteur) -->
+<div id="modale-invit" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:2000;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:12px;padding:1.5rem;width:500px;max-width:95vw;box-shadow:0 8px 32px rgba(0,0,0,0.2);">
+    <h2 style="margin:0 0 1rem;font-size:1.05rem;color:#0f3a8a;">✉ Inviter un client à essayer Suiv'Heures</h2>
+    <div style="display:flex;flex-direction:column;gap:0.8rem;">
+      <div>
+        <label style="font-size:0.82rem;font-weight:600;color:#6b7280;display:block;margin-bottom:3px;">E-mail du client *</label>
+        <input id="invit-email" type="email" placeholder="contact@entreprise.fr" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:0.95rem;">
+      </div>
+      <div>
+        <label style="font-size:0.82rem;font-weight:600;color:#6b7280;display:block;margin-bottom:3px;">Nom de l'entreprise (facultatif)</label>
+        <input id="invit-entreprise" placeholder="Dupont Bâtiment" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:0.95rem;">
+      </div>
+      <div>
+        <label style="font-size:0.82rem;font-weight:600;color:#6b7280;display:block;margin-bottom:3px;">Petit mot personnel (facultatif)</label>
+        <textarea id="invit-message" rows="3" maxlength="1000" placeholder="Comme évoqué lors de notre rendez-vous…" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-family:inherit;font-size:0.92rem;resize:vertical;"></textarea>
+      </div>
+      <div id="invit-erreur" style="display:none;color:#b91c1c;font-size:0.85rem;"></div>
+    </div>
+    <div style="display:flex;gap:0.8rem;justify-content:flex-end;margin-top:1.2rem;">
+      <button class="btn btn-warning" onclick="fermerInvitation()" style="padding:7px 16px;">Annuler</button>
+      <button class="btn btn-success" id="invit-btn" onclick="envoyerInvitation()" style="padding:7px 16px;">✉ Envoyer l'invitation</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modale aperçu communication -->
 <div id="modale-comm" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:2000;align-items:center;justify-content:center;">
   <div style="background:#fff;border-radius:12px;padding:1rem;width:700px;max-width:95vw;height:88vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,0.2);">
@@ -606,6 +652,7 @@ let _token = localStorage.getItem('admin_token') || '';
 let _licences = [];
 let _role = 'admin';
 let _presNom = '';
+let _presLien = '';   // lien d'inscription du prescripteur (fourni par /api/presc/licences)
 let _prescripteurs = [];
 let _prescMdp = {};
 function chargerPrescMdpLocal() { try { _prescMdp = JSON.parse(localStorage.getItem('prescMdpLocal') || '{}'); } catch { _prescMdp = {}; } }
@@ -731,6 +778,7 @@ async function chargerLicences() {
     const d = await r.json();
     if (!d.ok) return;
     _licences = d.licences;
+    if (_role === 'prescripteur') _presLien = d.lien || '';
     majCompteurs(_licences);
     filtrerLicences();
     if (_role === 'admin') majDestinatairesComm();
@@ -1655,6 +1703,8 @@ Adresse : https://suivi-heures.volitis.net/admin.html
 Identifiant : ${pr.identifiant}
 Mot de passe : ${mdp}
 
+Pour recommander Suiv'Heures à un client, cliquez sur « ✉ Inviter un client » : il reçoit une invitation à l'essai gratuit de 30 jours et apparaît ensuite automatiquement dans votre liste.
+
 Vous y retrouverez la liste de vos clients équipés. Le bouton « Consulter » ouvre leur outil en lecture seule.`;
 }
 
@@ -1761,6 +1811,61 @@ async function consulterClient(code) {
     msg('Erreur : ' + e.message, '#dc2626');
   }
 }
+/* ── INVITATION D'UN CLIENT (Espace prescripteur) ── */
+function ouvrirInvitation() {
+  ['invit-email', 'invit-entreprise', 'invit-message'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('invit-erreur').style.display = 'none';
+  document.getElementById('modale-invit').style.display = 'flex';
+  setTimeout(() => document.getElementById('invit-email').focus(), 50);
+}
+function fermerInvitation() {
+  document.getElementById('modale-invit').style.display = 'none';
+}
+async function envoyerInvitation() {
+  const email      = document.getElementById('invit-email').value.trim();
+  const entreprise = document.getElementById('invit-entreprise').value.trim();
+  const message    = document.getElementById('invit-message').value.trim();
+  const err = document.getElementById('invit-erreur');
+  err.style.display = 'none';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    err.textContent = 'Adresse e-mail invalide.'; err.style.display = ''; return;
+  }
+  const btn = document.getElementById('invit-btn');
+  btn.disabled = true; btn.textContent = '… envoi';
+  try {
+    const r = await fetch(API + '/api/presc/inviter', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, entreprise, message })
+    });
+    const d = await r.json().catch(() => ({ ok: false, message: 'Réponse illisible du serveur (' + r.status + ')' }));
+    if (!d.ok) { err.textContent = d.message || 'Envoi impossible.'; err.style.display = ''; return; }
+    fermerInvitation();
+    msg('✔ Invitation envoyée à ' + email + (d.copie ? ' (copie dans votre boîte mail)' : ''));
+  } catch (e) {
+    err.textContent = 'Erreur : ' + e.message; err.style.display = '';
+  } finally {
+    btn.disabled = false; btn.textContent = "✉ Envoyer l'invitation";
+  }
+}
+async function copierLienPresc() {
+  if (!_presLien) { msg('Lien indisponible : cliquez sur « Actualiser » puis réessayez.', '#dc2626'); return; }
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(_presLien);
+    else throw new Error('clipboard indisponible');
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = _presLien; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch {}
+    document.body.removeChild(ta);
+  }
+  msg('✔ Lien copié : collez-le dans votre message');
+}
+document.getElementById('modale-invit').addEventListener('click', function (e) {
+  if (e.target === this) fermerInvitation();
+});
+
 /* ── GESTION DES Q/R DU CHATBOT ── */
 let _faqs = [];
 
