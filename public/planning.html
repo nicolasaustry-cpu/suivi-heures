@@ -486,6 +486,13 @@
   .btn-oper-ch:hover { border-color:#f59e0b;opacity:1; }
   .btn-oper-ch.actif { border-color:#fcd34d;background:#fffbeb;filter:none;opacity:1; }
   .btn-oper-ch.masque { display:none; }
+  .btn-or-ch { width:24px;height:30px;padding:0;border:1px solid #e5e7eb;background:#fff;border-radius:4px;cursor:pointer;line-height:1;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;font-size:0.8rem; }
+  .btn-or-ch:hover { border-color:#f59e0b;background:#fffbeb; }
+  .btn-or-ch.masque { display:none; }
+  #or-menu { position:fixed;z-index:2000;display:none;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.18);padding:6px;min-width:170px; }
+  #or-menu .or-menu-titre { font-size:0.74rem;color:#64748b;font-weight:700;padding:3px 6px 5px; }
+  #or-menu button { display:block;width:100%;text-align:left;border:none;background:none;padding:7px 8px;border-radius:5px;font-size:0.85rem;cursor:pointer;color:#0f172a; }
+  #or-menu button:hover { background:#fffbeb;color:#92400e; }
   .chip .client-lbl { margin-top:3px; font-size:0.74rem; font-weight:600; color:#334155; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .chip .oper-lbl { margin-top:4px; display:inline-block; font-size:0.74rem; font-weight:700; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:6px; padding:1px 7px; }
   #oper-pop { position:fixed;z-index:2000;display:none;background:#fff;border:1px solid #cbd5e1;
@@ -1203,6 +1210,7 @@ function pl2ChipHTML(sl){
       ${estTNA?'':(_modeGarage()
         ? `<button type="button" id="${sl.k}oper-btn" class="btn-oper-ch no-print${sl.rempli?'':' masque'}${data.operation?' actif':''}" title="${data.operation?'Type d\'opération : '+escapeHtml(data.operation)+' — cliquer pour modifier':'Type d\'opération'}" onclick="ouvrirOperation('${sl.k}')">🔧</button>`
         : `<button type="button" id="${sl.k}exclu-btn" class="btn-exclu-ch no-print${(sl.rempli && !estTNA)?'':' masque'}${data.exclu?' actif':''}" title="${data.exclu?'Temps EXCLU du calcul ('+escapeHtml(motifExcluAffiche(data.motifExclu)||'SAV')+') — cliquer pour modifier':'Exclure ce temps du calcul'}" onclick="ouvrirExclu('${sl.k}')"></button>`)}
+      ${(_modeGarage() && !estTNA) ? `<button type="button" id="${sl.k}or-btn" class="btn-or-ch no-print${sl.rempli?'':' masque'}" title="Éditer l'ordre de réparation (OR)" onclick="ouvrirMenuOR('${sl.k}',this)">🖨</button>` : ''}
       ${estTNA?'':`<button type="button" class="vider no-print" title="Supprimer ce pavé" onclick="pl2ViderPave(this,'${sl.k}')">✕</button>`}
     </div>
     ${alerteReservio}
@@ -1210,7 +1218,7 @@ function pl2ChipHTML(sl){
     ${_modeGarage() && !estTNA && data.clientNom ? `<div class="client-lbl" title="Client">👤 ${escapeHtml(data.clientNom)}</div>` : ''}
     ${_modeGarage() && !estTNA ? `<div id="${sl.k}oper-lbl" class="oper-lbl"${data.operation?'':' style="display:none"'}>🔧 ${escapeHtml(data.operation||'')}</div>` : ''}
     <div id="${sl.k}note-print" class="note-print">${noteImp?'📝 '+escapeHtml(noteImp):''}</div>
-    ${(typeof Coord!=='undefined' && nom) ? Coord.html(nom) : ''}
+    ${(typeof Coord!=='undefined' && nom && !_modeGarage()) ? Coord.html(nom) : ''}
   </div>`;
 }
 
@@ -2441,7 +2449,8 @@ function rafraichirLigne(salarieId, dateStr) {
         const ancienCoord = chip.querySelector('.chip-coord');
         if (ancienCoord) ancienCoord.remove();
         const nomCoord = (e.chantier || '').trim();
-        const htmlCoord = (typeof Coord !== 'undefined' && nomCoord) ? Coord.html(nomCoord) : '';
+        // Client garagiste : pas d'adresse ni d'itinéraire sur les pavés (le véhicule est au garage)
+        const htmlCoord = (typeof Coord !== 'undefined' && nomCoord && !_modeGarage()) ? Coord.html(nomCoord) : '';
         if (htmlCoord) chip.insertAdjacentHTML('beforeend', htmlCoord);
       }
     }
@@ -2457,6 +2466,11 @@ function rafraichirLigne(salarieId, dateStr) {
       bex.classList.toggle('masque', !nomOk);          // apparaît dès qu'un chantier est nommé
       bex.classList.toggle('actif', !!e.exclu);
       bex.title = e.exclu ? 'Temps EXCLU du calcul (' + (motifExcluAffiche(e.motifExclu) || 'SAV') + ') — cliquer pour modifier' : 'Exclure ce temps du calcul';
+    }
+    const bor = document.getElementById(k + 'or-btn');
+    if (bor) {
+      const nomOkOr = (e.chantier || '').trim() !== '' && (e.chantier || '').toUpperCase() !== TNA;
+      bor.classList.toggle('masque', !nomOkOr);
     }
     const bop = document.getElementById(k + 'oper-btn');
     if (bop) {
@@ -2979,6 +2993,30 @@ function _numeroOR(paves) {
   if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
   return num;
 }
+/* Bouton 🖨 du pavé (client garagiste) : choix de l'exemplaire d'OR à imprimer */
+function ouvrirMenuOR(k, btn) {
+  if (!heures[k] || !String(heures[k].chantier || '').trim()) return;
+  let m = document.getElementById('or-menu');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'or-menu';
+    m.className = 'no-print';
+    document.body.appendChild(m);
+    document.addEventListener('mousedown', ev => {
+      if (m.style.display !== 'none' && !m.contains(ev.target) && !(ev.target.classList && ev.target.classList.contains('btn-or-ch'))) m.style.display = 'none';
+    });
+  }
+  m.innerHTML = '<div class="or-menu-titre">Ordre de réparation</div>'
+    + `<button type="button" onclick="document.getElementById('or-menu').style.display='none';imprimerOR('${k}','client')">🖨 OR client</button>`
+    + `<button type="button" onclick="document.getElementById('or-menu').style.display='none';imprimerOR('${k}','atelier')">🖨 OR atelier</button>`;
+  m.style.display = 'block';
+  const r = btn.getBoundingClientRect();
+  const w = m.offsetWidth || 170, h = m.offsetHeight || 100;
+  let left = r.right + 6; if (left + w > window.innerWidth - 8) left = r.left - w - 6; if (left < 8) left = 8;
+  let top = r.top; if (top + h > window.innerHeight - 8) top = window.innerHeight - h - 8; if (top < 8) top = 8;
+  m.style.left = left + 'px'; m.style.top = top + 'px';
+}
+
 /* Silhouettes génériques (dessin propre, sans marque) pour repérer l'état du véhicule sur l'OR */
 const _OR_S = 'fill="none" stroke="#1f2937" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"';
 const _OR_W = 'fill="#fff" stroke="#1f2937" stroke-width="1.6"';
