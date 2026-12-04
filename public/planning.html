@@ -2524,8 +2524,79 @@ function onChantierCommit(k) {
   // les modifications ciblées ultérieures).
   const nomFinal = (heures[k] && heures[k].chantier || '').trim();
   if (etaitVide && nomFinal && nomFinal.toUpperCase() !== TNA) {
+    // Chantier prévu au prévisionnel : ses données (heures, type d'opération) sont reprises
+    // directement, sans ouvrir la fenêtre « Nouveau chantier » (toujours accessible par 🗒).
+    if (_insererDepuisPrevisionnel(k, nomFinal, s, salarieId, safe, dateStr)) return;
     ouvrirNoteChantier(k, true);   // true = mode création : la fiche 🗒 s'enrichit des champs heures/RDV/exclusion
   }
+}
+
+/* Ligne du prévisionnel (devis) pour ce chantier : mois du pavé d'abord, puis mois suivant,
+   puis mois précédent (même fenêtre que la liste déroulante des chantiers). Les lignes
+   jaunes / bleues (remontées du planning ou du mobile) ne sont pas des données de devis. */
+function _lignePrevisionnelPour(nom, dateRef) {
+  const n = String(nom || '').trim().toUpperCase();
+  if (!n) return null;
+  let prev = {};
+  try { prev = JSON.parse(localStorage.getItem('previsionnel_data') || '{}') || {}; } catch (e) { return null; }
+  for (const dec of [0, 1, -1]) {
+    const d = new Date(dateRef.getFullYear(), dateRef.getMonth() + dec, 1);
+    const dm = prev[d.getFullYear()] && prev[d.getFullYear()][d.getMonth()];
+    if (!dm || !Array.isArray(dm.chantiers)) continue;
+    const l = dm.chantiers.find(c => c && !c._depuisPlanning && !c._depuisMobile
+      && String(c.client || '').trim().toUpperCase() === n);
+    if (l) return { ligne: l, annee: d.getFullYear(), mois: d.getMonth() };
+  }
+  return null;
+}
+
+/* Nouveau pavé d'un chantier prévu au prévisionnel : heures = heures prévues restant à
+   planifier sur le mois de la ligne (déduction des pavés déjà posés pour ce chantier),
+   limitées au temps encore libre ce jour-là ; type d'opération repris (client garagiste).
+   Renvoie false (→ fenêtre « Nouveau chantier » comme avant) si le chantier n'est pas au
+   prévisionnel ou s'il ne reste aucune heure à planifier. */
+function _insererDepuisPrevisionnel(k, nom, s, salarieId, safe, dateStr) {
+  const trouve = _lignePrevisionnelPour(nom, _dateRefPave(k));
+  if (!trouve) return false;
+  const nomU = String(nom).trim().toUpperCase();
+  const hDevis = parseFloat(String(trouve.ligne.hPrevues || '').replace(',', '.')) || 0;
+  // Heures déjà planifiées pour ce chantier sur le mois de la ligne (hors ce pavé)
+  const prefMois = trouve.annee + '_' + String(trouve.mois + 1).padStart(2, '0') + '_';
+  let dejaPlan = 0;
+  Object.keys(heures).forEach(cle => {
+    if (cle === k || !/ch\d+$/.test(cle)) return;
+    const e = heures[cle];
+    if (!e || String(e.chantier || '').trim().toUpperCase() !== nomU) return;
+    const mDate = cle.match(/(\d{4}_\d{2}_)\d{2}ch\d+$/);
+    if (mDate && mDate[1] === prefMois) dejaPlan += parseFloat(e.heures) || 0;
+  });
+  let h = Math.max(0, hDevis - dejaPlan);
+  // Temps encore libre ce jour-là (contrat − absence − autres chantiers), s'il y a un contrat
+  const contrat = contratDuJour(s, dateStr) || 0;
+  if (contrat > 0) {
+    let autres = parseFloat(heures[`${salarieId}${safe}abs`]?.heures) || 0;
+    for (let i = 1; i <= NB_SLOTS; i++) {
+      const cle = `${salarieId}${safe}ch${i}`;
+      if (cle === k) continue;
+      const e = heures[cle];
+      const n = String(e?.chantier || '').trim().toUpperCase();
+      if (n && n !== TNA) autres += parseFloat(e.heures) || 0;
+    }
+    const libre = Math.max(0, contrat - autres);
+    if (libre > 0) h = Math.min(h, libre);
+  }
+  h = Math.round(h * 100) / 100;
+  if (!(h > 0)) return false;
+  saveHeure(k, nomU, h);
+  if (_modeGarage() && trouve.ligne.operation) appliquerOperation(k, String(trouve.ligne.operation).trim());
+  const hInline = document.getElementById(k + 'h');
+  if (hInline) hInline.innerHTML = genOptionsHeures(h);
+  onLigneRecalc(k);   // TNA + jauge suivent les heures reprises
+  if (window.SYNC && typeof SYNC.afficherNotif === 'function') {
+    SYNC.afficherNotif('✔ ' + nomU + ' : ' + _libDuree(h) + ' repris du prévisionnel'
+      + ((_modeGarage() && trouve.ligne.operation) ? ' (' + String(trouve.ligne.operation).trim() + ')' : ''));
+  }
+  return true;
 }
 
 /* Changement d'heures (chantier réel) ou d'absence : recalcul TNA. */
