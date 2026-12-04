@@ -892,6 +892,11 @@ const SYNC = (() => {
         nav.appendChild(a);
       }
     }
+    // Client garagiste : pages sans objet retirées de la barre de navigation (comme du menu)
+    if (_optionActive('garage')) {
+      ['planning-equipe.html', 'bev.html', 'notes.html', 'bons-intervention.html', 'masques-intervention.html']
+        .forEach(h => nav.querySelectorAll('a[href="' + h + '"]').forEach(a => a.remove()));
+    }
     construireMenuLateral();
   }
 
@@ -925,21 +930,21 @@ const SYNC = (() => {
       { href: 'chantiers.html', label: 'Prévisionnel' },
       { href: 'temps-reference.html', label: 'Temps de référence', requiertOption: 'garage' },   // option admin « Client garagiste »
       { href: 'clients.html',   label: 'Clients' },  // toujours visible : base alimentée aussi par le planning (Henrri facultatif)
-      { href: 'masques-intervention.html', label: 'Masques de bons', requiert: 'bonsInterventionActifs', plus: true }
+      { href: 'masques-intervention.html', label: 'Masques de bons', requiert: 'bonsInterventionActifs', plus: true, masqueOption: 'garage' }
     ] },
     { label: 'Planning', items: [
       { href: 'planning.html',         label: 'Planning prévu' },
-      { href: 'planning-equipe.html',  label: 'Vue équipe' },            // les deux licences
+      { href: 'planning-equipe.html',  label: 'Vue équipe', masqueOption: 'garage' },            // les deux licences
       { href: 'realise.html',          label: 'Planning réalisé', plus: true },
       { href: 'saisie-realise.html',   label: 'Saisie du réalisé', requiertOption: 'garage' },   // garagiste : réalisé saisi au PC (immat, salarié, date, total)
       { href: 'saisie.html',           label: 'Saisie mobile',    plus: true }
     ] },
     { label: 'Suivi', items: [
       { href: 'rapports.html', label: 'Rapports' },
-      { href: 'notes.html',    label: 'Notes', plus: true },
-      { href: 'bons-intervention.html', label: "Bons d'intervention", plus: true },   // toujours visible (Plus) ; activation sur la page Entreprise
+      { href: 'notes.html',    label: 'Notes', plus: true, masqueOption: 'garage' },
+      { href: 'bons-intervention.html', label: "Bons d'intervention", plus: true, masqueOption: 'garage' },   // toujours visible (Plus) ; activation sur la page Entreprise
       { href: 'suivi-entretiens.html', label: 'Suivi des entretiens', requiert: 'suiviEntretien' },
-      { href: 'bev.html',      label: 'Éléments Pointage Paie' }
+      { href: 'bev.html',      label: 'Éléments Pointage Paie', masqueOption: 'garage' }
     ] },
     { label: 'Contrat', items: [
       { href: 'tarifs.html', label: 'Tarifs' }
@@ -1052,6 +1057,7 @@ const SYNC = (() => {
     if (it.requiert && !_featureActive(it.requiert)) return true;
     if (it.requiertOption && !_optionActive(it.requiertOption)) return true;
     if (it.requiertHenrri && localStorage.getItem('syncHenrriActif') !== '1') return true;
+    if (it.masqueOption && _optionActive(it.masqueOption)) return true;   // page masquée quand l'option est active (ex. garagiste)
     return false;
   }
 
