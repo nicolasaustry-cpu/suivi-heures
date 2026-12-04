@@ -2788,6 +2788,8 @@ function ouvrirNoteChantier(k, modeCreation) {
   txt.value = '';
   const btnAjout = document.getElementById('note-modal-ajouter');
   if (btnAjout) { btnAjout.disabled = !nom && !_noteModalCreation; btnAjout.textContent = _noteModalCreation ? 'Créer' : 'Ajouter'; }
+  const btnRen = document.getElementById('note-modal-renommer');
+  if (btnRen) btnRen.style.display = nom ? '' : 'none';   // rien à renommer tant que le pavé n'a pas de nom
   if (_noteModalCreation && !nom) {
     const p = _kParts(k);
     const sal = p ? salaries.find(x => String(x.id) === String(p.salId)) : null;
@@ -3258,6 +3260,19 @@ function _remplirVehiculeModal(k) {
       el.placeholder = dernier ? 'dernier : ' + Number(dernier).toLocaleString('fr-FR') : 'km';
     }
   });
+}
+/* Nom à utiliser pour la fiche coordonnées depuis la fenêtre : celui du pavé, ou, pour un
+   pavé encore vide (fenêtre ouverte par « ➕ chantier »), celui saisi en haut de la fenêtre */
+function _nomPourFiche() {
+  const n = _nomChantierCell(_noteCleCourante);
+  if (n) return n;
+  const imm = document.getElementById('note-modal-immat');
+  return imm ? (imm.value || '').trim().toUpperCase().replace(/\s+/g, ' ') : '';
+}
+function ouvrirCoordModal() {
+  const n = _nomPourFiche();
+  if (!n) { alert(_modeGarage() ? 'Saisissez d’abord l’immatriculation en haut de la fenêtre.' : 'Saisissez d’abord le nom du chantier en haut de la fenêtre.'); return; }
+  Coord.ouvrir(n, function () { if (_nomChantierCell(_noteCleCourante) && typeof genererPlanning === 'function') genererPlanning(); });
 }
 /* Nom saisi dans la fenêtre de création : véhicule déjà connu → client, marque/modèle, VIN préremplis */
 function majNomCreation() {
@@ -4282,8 +4297,8 @@ document.addEventListener('DOMContentLoaded', () => {
       <button type="button" onclick="imprimerOR(_noteCleCourante, 'client')" title="Exemplaire à faire signer par le client : travaux demandés, sans temps ni planning" style="flex:1;box-sizing:border-box;padding:9px;border:1px solid #fcd34d;border-radius:8px;font-size:0.86rem;background:#fffbeb;color:#92400e;cursor:pointer;font-weight:700;">🖨 OR client</button>
       <button type="button" onclick="imprimerOR(_noteCleCourante, 'atelier')" title="Exemplaire des équipes : temps prévus, interventions planifiées, verso heures / fournitures / remarques" style="flex:1;box-sizing:border-box;padding:9px;border:1px solid #fcd34d;border-radius:8px;font-size:0.86rem;background:#fffbeb;color:#92400e;cursor:pointer;font-weight:700;">🖨 OR atelier</button>
     </div>
-    <button type="button" onclick="{ const _n=_nomChantierCell(_noteCleCourante); if(_n) Coord.ouvrir(_n, function(){ if(typeof genererPlanning==='function') genererPlanning(); }); else alert('Renseignez d\'abord un chantier dans la cellule.'); }" style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:0.86rem;background:#eef2f7;color:#475569;cursor:pointer;text-align:left;">📍 Coordonnées du client (adresse &amp; téléphones)</button>
-    <button type="button" onclick="{ const _n=_nomChantierCell(_noteCleCourante); if(_n) RenommerChantier.ouvrir(_n); else alert('Renseignez d\'abord un chantier dans la cellule.'); }" style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:0.86rem;background:#eef2f7;color:#475569;cursor:pointer;text-align:left;">✏️ Renommer le chantier (partout)</button>
+    <button type="button" onclick="ouvrirCoordModal()" style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:0.86rem;background:#eef2f7;color:#475569;cursor:pointer;text-align:left;">📍 Coordonnées du client (adresse &amp; téléphones)</button>
+    <button type="button" id="note-modal-renommer" onclick="{ const _n=_nomChantierCell(_noteCleCourante); if(_n) RenommerChantier.ouvrir(_n); else alert('Renseignez d\'abord un chantier dans la cellule.'); }" style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;font-size:0.86rem;background:#eef2f7;color:#475569;cursor:pointer;text-align:left;">✏️ Renommer le chantier (partout)</button>
     <div id="note-modal-docs" style="margin-bottom:12px;"></div>
     <div id="note-modal-entr-lbl" style="display:flex;align-items:center;gap:14px;font-size:0.82rem;color:#92400e;margin-bottom:8px;">
       <span>Entretien :</span>
