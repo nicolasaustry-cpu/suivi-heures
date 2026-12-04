@@ -128,7 +128,12 @@
       const h = parseFloat(e.heures) || 0; totalH += h;
       return `<tr><td>${esc(fmtD(_paveDateObj(c)))}</td><td>${esc(m ? nomSal(m[1]) : '')}</td><td>${esc(e.rdv || '')}</td><td class="n">${h ? esc(_libDuree(h)) : ''}</td></tr>`;
     }).join('');
-    const notesJour = paves.map(c => heures[c].note ? `<li><strong>${esc(fmtD(_paveDateObj(c)))} :</strong> ${esc(heures[c].note)}</li>` : '').join('');
+    // Notes du jour, sans les mentions automatiques de report (« Suite du … », « Report de … du … ») :
+    // les dates et les temps figurent déjà dans « Interventions planifiées »
+    const notesJour = paves.map(c => {
+      const t = String(heures[c].note || '').trim();
+      return (t && !/^(Suite du \d|Report de .* du \d)/.test(t)) ? `<li><strong>${esc(fmtD(_paveDateObj(c)))} :</strong> ${esc(t)}</li>` : '';
+    }).join('');
     // Notes de chantier (fenêtre 🗒, « Ajouter une ligne ») : lignes « [JJ/MM/AAAA HH:MM – auteur] texte »
     const notesGen = _lignesNoteChantier(immat).map(l => {
       const m = l.match(/^\[([^\]]*)\]\s*(\[I:[^\]]*\]\s*)?(.*)$/);
@@ -268,7 +273,7 @@
     <h2>Travaux demandés</h2>
     <div class="travaux">
       <div class="op">${op ? '🔧 ' + esc(op) : '&nbsp;'}</div>
-      ${atelier ? `<div>Temps prévu : <strong>${esc(_libDuree(totalH))}</strong></div>
+      ${atelier ? `
       ${notesGenHTML}
       ${notesJour ? `<ul>${notesJour}</ul>` : ''}
       <div class="lignes-vides">${'<div></div>'.repeat(30)}</div>`
