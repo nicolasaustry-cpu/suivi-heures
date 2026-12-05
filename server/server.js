@@ -20,6 +20,7 @@ import bonInterventionRoutes from "./routes/bonIntervention.js";
 import signatureSalarieRoutes from "./routes/signatureSalarie.js";
 import henrriRoutes from "./routes/henrri.js";
 import equipementRoutes from "./routes/equipement.js";
+import scanPiecesRoutes from "./routes/scanPieces.js";
 import { planifierSauvegardeQuotidienne } from "./jobs/backupQuotidien.js";
 import { planifierRappelsRdv } from "./jobs/rappelsRdv.js";
 import { planifierSynchroReservio } from "./jobs/syncReservio.js";
@@ -50,6 +51,7 @@ app.use("/api/bons-intervention", bonInterventionRoutes);
 app.use("/api/signature-salarie", signatureSalarieRoutes);
 app.use("/api/henrri", henrriRoutes);
 app.use("/api/equipements", equipementRoutes);
+app.use("/api/scan-pieces", scanPiecesRoutes);
 
 // Endpoint de santé : vérifie l'état du serveur et de la base.
 // Utile pour le monitoring (UptimeRobot…) et le diagnostic de panne.

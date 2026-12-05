@@ -25,14 +25,18 @@ const _U = s => String(s == null ? "" : s).trim().toUpperCase();
 
 /* Options décidées par l'administrateur pour ce client (licence.options, admin.html).
    Lecture tolérante : le champ peut ne pas être déclaré dans le modèle Licence. */
-function optionsLicence(licence) {
+export function optionsLicence(licence) {
   const o = licence ? (licence.get ? licence.get("options") : licence.options) : null;
   const brut = o && typeof o === "object" ? (o.toObject ? o.toObject() : o) : {};
-  return { repasPause: !!brut.repasPause, garage: !!brut.garage };   // garage : vue mobile simplifiée (début / fin)
+  return {
+    repasPause: !!brut.repasPause,
+    garage:     !!brut.garage,       // garage : vue mobile simplifiée (début / fin)
+    scanPieces: !!brut.scanPieces    // Scan'Pièces (option payante) : pièces par photo / scan, chantier par plaque
+  };
 }
 const NB_SLOTS = 60;                                 // créneaux chantier par salarié et par jour — miroir de NB_SLOTS (planning.html)
 
-async function resoudreEntrepriseParCode(Donnees, codeEmploye) {
+export async function resoudreEntrepriseParCode(Donnees, codeEmploye) {
   const code = _U(codeEmploye);
   if (!code) return { err: [400, "Code employé manquant"] };
 
@@ -517,6 +521,39 @@ function assainirPhotos(p, max = 3) {
     .slice(0, max);
 }
 
+/* Scan'Pièces : pièces prises en stock, motifs de petits travaux et taux de main-d'œuvre.
+   Même règle que les photos : null = rien envoyé (l'existant est conservé à la fusion). */
+const _SOURCES_PIECE = ["photo", "scan", "manuel"];
+function assainirPieces(p) {
+  if (p == null) return null;
+  if (!Array.isArray(p)) return [];
+  const t = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
+  return p.slice(0, 50).map(x => {
+    x = x || {};
+    const ean = String(x.ean || "").replace(/\D/g, "");
+    const qte = parseInt(x.qte, 10);
+    const photo = typeof x.photo === "string" && x.photo.startsWith("data:image/") && x.photo.length <= 250000 ? x.photo : "";
+    return {
+      designation: t(x.designation, 120),
+      reference:   t(x.reference, 60),
+      marque:      t(x.marque, 60),
+      ean:         (ean.length === 8 || ean.length === 13) ? ean : "",
+      qte:         qte > 0 && qte < 1000 ? qte : 1,
+      source:      _SOURCES_PIECE.includes(x.source) ? x.source : "manuel",
+      photo
+    };
+  }).filter(x => x.designation || x.reference);
+}
+function assainirMotifs(m) {
+  if (m == null) return null;
+  if (!Array.isArray(m)) return [];
+  return m.map(x => String(x || "").replace(/\s+/g, " ").trim().slice(0, 80)).filter(Boolean).slice(0, 10);
+}
+function assainirTarif(t) {
+  if (t == null) return null;
+  return /^T[1-4]$/.test(t) ? t : "";
+}
+
 /* Recalcule la durée (minutes, pause déduite) à partir des heures d'arrivée et de
    départ. Source de vérité : les horaires. Évite qu'une durée envoyée par le mobile
    (parfois 0 après une saisie progressive) reste figée alors que les heures sont bonnes. */
@@ -554,13 +591,23 @@ router.post("/envoyer", async (req, res) => {
       // même journée : sans ce champ, elles fusionnaient en une seule entrée et la
       // seconde écrasait les heures de la première.
       chantier.occurrence = parseInt(chantier.occurrence, 10) || 1;
+      // Scan'Pièces : acceptés seulement si l'option est active (sinon ignorés, l'existant reste)
+      const scanEnvoye = chantier.pieces != null || chantier.motifs != null || chantier.tarifMO != null;
+      const scanActif = scanEnvoye &&
+        optionsLicence(await Licence.findOne({ codeClient: _U(doc.clientId) })).scanPieces;
+      chantier.pieces  = scanActif ? assainirPieces(chantier.pieces)  : null;
+      chantier.motifs  = scanActif ? assainirMotifs(chantier.motifs)  : null;
+      chantier.tarifMO = scanActif ? assainirTarif(chantier.tarifMO)  : null;
     }
 
     // Chercher la saisie du jour ou la créer
     let saisie = await Saisie.findOne({ clientId: doc.clientId, salarieId, date });
 
+    // Champs Scan'Pièces non envoyés : on ne les écrit pas (valeurs par défaut du modèle)
+    const sansNull = c => { ["pieces", "motifs", "tarifMO"].forEach(k => { if (c && c[k] == null) delete c[k]; }); return c; };
+
     if (!saisie) {
-      recalcDuree(chantier);
+      recalcDuree(sansNull(chantier));
       saisie = new Saisie({
         clientId: doc.clientId, salarieId, salarieNom, date,
         chantiers: [chantier],
@@ -588,11 +635,14 @@ router.post("/envoyer", async (req, res) => {
           photos:         chantier.photos         != null ? chantier.photos         : (existant.photos         || []),
           isPrevisionnel: chantier.isPrevisionnel != null ? chantier.isPrevisionnel : (existant.isPrevisionnel || false),
           repas:          chantier.repas          != null ? !!chantier.repas        : !!existant.repas,
+          pieces:         chantier.pieces         != null ? chantier.pieces         : (existant.pieces         || []),
+          motifs:         chantier.motifs         != null ? chantier.motifs         : (existant.motifs         || []),
+          tarifMO:        chantier.tarifMO        != null ? chantier.tarifMO        : (existant.tarifMO        || ""),
           occurrence:     chantier.occurrence
         };
         recalcDuree(saisie.chantiers[idx]);
       } else {
-        recalcDuree(chantier);
+        recalcDuree(sansNull(chantier));
         saisie.chantiers.push(chantier);
       }
       saisie.totalMin = saisie.chantiers.reduce((s, c) => s + (c.dureeMin || 0) + (c.deplacement || 0), 0);

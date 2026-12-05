@@ -1,5 +1,16 @@
 import mongoose from "mongoose";
 
+// Scan'Pièces : une pièce prise en stock (photo d'étiquette, scan de code-barres ou saisie)
+const pieceSchema = new mongoose.Schema({
+  designation: { type: String, default: "" },
+  reference:   { type: String, default: "" },
+  marque:      { type: String, default: "" },
+  ean:         { type: String, default: "" },
+  qte:         { type: Number, default: 1 },
+  source:      { type: String, default: "manuel" },   // "photo" | "scan" | "manuel"
+  photo:       { type: String, default: "" }          // miniature de l'étiquette (data URL), pour vérification
+}, { _id: false });
+
 const saisieChantierSchema = new mongoose.Schema({
   nom:          { type: String, required: true },
   heureArrivee: { type: String, default: "" },  // "HH:MM"
@@ -12,6 +23,12 @@ const saisieChantierSchema = new mongoose.Schema({
   noteFaite:    { type: Boolean, default: false }, // note marquée « réalisée »
   repas:        { type: Boolean, default: false }, // « Indemnité repas » cochée sous la pause du chantier (option client repasPause)
   isPrevisionnel: { type: Boolean, default: false },
+  // ── Scan'Pièces (option payante) ──
+  // Pièces prises en stock sur ce chantier (photo d'étiquette, scan de code-barres ou saisie).
+  // Les pièces commandées chez le fournisseur restent dans l'OR du logiciel du garage.
+  pieces:  { type: [pieceSchema], default: [] },
+  motifs:  { type: [String], default: [] },  // petits travaux sans OR (crevaison, batterie…)
+  tarifMO: { type: String, default: "" },    // taux de main-d'œuvre retenu : "T1" à "T4"
   // Rang du passage sur ce chantier CE JOUR-LÀ (1 = premier passage, 2 = deuxième…).
   // Permet de distinguer deux visites du même chantier séparées par un autre chantier
   // dans la même journée, qui sans ce champ étaient fusionnées en une seule entrée
