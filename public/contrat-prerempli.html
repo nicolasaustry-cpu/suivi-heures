@@ -196,6 +196,10 @@
         <label class="radio on" id="rad-std"><input type="radio" name="formule" value="Standard" checked onchange="render()"><span>Standard<small>90 € HT / semestre — forfait fixe</small></span></label>
         <label class="radio" id="rad-plus"><input type="radio" name="formule" value="Plus" onchange="render()"><span>Plus<small>par salarié + 150 € HT d'ouverture</small></span></label>
       </div>
+      <div class="radios" style="margin-top:10px">
+        <label class="radio" id="rad-garage"><input type="checkbox" id="f_garage" onchange="render()"><span>Contrat garage<small>description et grille Suiv'Heures Garage</small></span></label>
+        <label class="radio" id="rad-scan"><input type="checkbox" id="f_scan" onchange="render()"><span>Option Scan'Pièces<small>+ 1,50 € HT / salarié / mois — garage, formule Plus</small></span></label>
+      </div>
 
       <div class="grid2" style="margin-top:16px">
         <div class="field"><span class="lab">Effectif (salariés — formule Plus)</span><input id="f_eff" type="number" min="1" value="3" oninput="render()"></div>
@@ -252,6 +256,13 @@
   // ---- Grille tarifaire (Annexe 1 du contrat) ----
   const TVA = 0.20;
   function tarifPlus(eff){ if(eff<=4) return 8; if(eff<=8) return 7; if(eff<=15) return 6; return 5; }
+  const SCAN_PIECES = 1.5;   // option Scan'Pièces (garage, formule Plus) : € HT / salarié / mois
+  // L'option n'existe que pour un contrat garage en formule Plus.
+  function optionsGarage(plus){
+    const garage = q('f_garage').checked;
+    const scan = garage && plus && q('f_scan').checked;
+    return { garage, scan };
+  }
   function euro(n){ return n.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
 
   // ---- Catégories juridiques INSEE les plus courantes (fallback éditable) ----
@@ -335,18 +346,25 @@
     const plus = document.querySelector('input[name=formule]:checked').value==='Plus';
     q('rad-std').classList.toggle('on', !plus);
     q('rad-plus').classList.toggle('on', plus);
+    const og = optionsGarage(plus);
+    q('rad-garage').classList.toggle('on', og.garage);
+    q('f_scan').disabled = !(og.garage && plus);
+    q('rad-scan').classList.toggle('on', og.scan);
+    q('rad-scan').style.opacity = (og.garage && plus) ? '' : '.5';
 
     const eff = Math.max(1, parseInt(q('f_eff').value||'1',10));
-    let htSem, mens=0, taux=0;
+    let htSem, mens=0, taux=0, htScan=0;
     if(plus){ taux=tarifPlus(eff); mens=eff*taux; htSem=mens*6; }
     else { htSem=90; }
+    if(og.scan){ htScan=Math.round(eff*SCAN_PIECES*6*100)/100; htSem+=htScan; }
     const ttcSem = htSem*(1+TVA);
     const fraisHT=150, fraisTTC=fraisHT*(1+TVA);
 
     // bloc montant
     let m = '';
     if(plus){
-      m += `<div class="row"><span>Redevance <small>${eff} salarié(s) × ${taux} € HT × 6 mois</small></span><span>${euro(htSem)} € HT</span></div>`;
+      m += `<div class="row"><span>Redevance <small>${eff} salarié(s) × ${taux} € HT × 6 mois</small></span><span>${euro(mens*6)} € HT</span></div>`;
+      if(og.scan) m += `<div class="row"><span>Option Scan'Pièces <small>${eff} salarié(s) × 1,50 € HT × 6 mois</small></span><span>${euro(htScan)} € HT</span></div>`;
     }else{
       m += `<div class="row"><span>Forfait Standard <small>15 € HT/mois × 6</small></span><span>${euro(htSem)} € HT</span></div>`;
     }
@@ -372,6 +390,7 @@
     html += `<h4>Article 6 — Conditions particulières</h4><ul>`;
     html += `<li>Formule retenue : ${val(plus?'Plus':'Standard')}.</li>`;
     if(plus) html += `<li>Effectif pris en compte : ${val(eff+' salarié(s)')}.</li>`;
+    if(og.scan) html += `<li>Option Scan'Pièces : ${val('souscrite')}, à 1,50 € HT par salarié et par mois, soit ${val(euro(htScan)+' € HT')} par semestre, comprise dans le forfait ci-dessous.</li>`;
     html += `<li>Forfait semestriel : ${val(euro(htSem)+' € HT')}, soit ${val(euro(ttcSem)+' € TTC')}, payable d'avance.</li>`;
     if(plus) html += `<li>Frais d'ouverture (formule Plus) : ${val(euro(fraisHT)+' € HT')} soit ${val(euro(fraisTTC)+' € TTC')}, facturés une seule fois à la souscription.</li>`;
     html += `</ul>`;
@@ -399,9 +418,11 @@
   function buildContrat(){
     const plus = document.querySelector('input[name=formule]:checked').value==='Plus';
     const eff = Math.max(1, parseInt(q('f_eff').value||'1',10));
-    const htSem = plus ? eff*tarifPlus(eff)*6 : 90;
+    const og = optionsGarage(plus);
+    const htSem = plus ? Math.round(eff*(tarifPlus(eff) + (og.scan ? SCAN_PIECES : 0))*6*100)/100 : 90;
     const ttcSem = Math.round(htSem*(1+TVA)*100)/100;
     return {
+      garage: og.garage, scanPieces: og.scan,
       raisonSociale:q('f_raison').value.trim(), formeJuridique:q('f_forme').value.trim(),
       capital:q('f_capital').value.trim(), siren:q('f_siren').value.trim(),
       greffe:q('f_greffe').value.trim(), adresseSiege:q('f_adresse').value.trim(),
@@ -471,7 +492,7 @@
         const montant = Number(c.forfaitTTC||0) + Number(c.fraisOuvertureTTC||0);
         const infos = [
           esc(x.signataire?.nom||''),
-          esc(c.formule||'') + (c.formule==='Plus' && c.effectif ? ' · ' + esc(c.effectif) + ' sal.' : ''),
+          esc(c.formule||'') + (c.formule==='Plus' && c.effectif ? ' · ' + esc(c.effectif) + ' sal.' : '') + (c.garage ? ' · garage' : '') + (c.scanPieces ? ' · Scan\'Pièces' : ''),
           montant ? euro(montant) + ' € TTC' : '',
           (web ? 'commandée' : 'créée') + ' le ' + dt
         ].filter(Boolean).join(' · ');

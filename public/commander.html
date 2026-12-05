@@ -115,7 +115,7 @@
 
   <div class="hero">
     <div class="kicker">Souscription</div>
-    <h1>Commander Suiv'Heures</h1>
+    <h1 id="titreCommande">Commander Suiv'Heures</h1>
     <p>Complétez votre contrat en quelques instants : entrez votre SIRET, vos coordonnées se remplissent
        automatiquement. Vérifiez, signez votre contrat en ligne, puis finalisez par virement. Votre accès est activé à réception.</p>
   </div>
@@ -127,6 +127,10 @@
       <div class="radios">
         <label class="radio" id="rad-std"><input type="radio" name="formule" value="Standard" onchange="render()"><span>Standard<small>90 € HT / semestre — forfait fixe</small></span></label>
         <label class="radio" id="rad-plus"><input type="radio" name="formule" value="Plus" onchange="render()"><span>Plus<small>par salarié + 150 € HT d'ouverture</small></span></label>
+      </div>
+      <!-- Garage uniquement : option Scan'Pièces, liée à la formule Plus -->
+      <div class="radios" id="bloc-scan" style="display:none;margin-top:10px">
+        <label class="radio" id="rad-scan"><input type="checkbox" id="f_scan" onchange="render()"><span>Option Scan'Pièces<small>+ 1,50 € HT / salarié / mois — avec la formule Plus uniquement</small></span></label>
       </div>
     </div>
   </section>
@@ -213,6 +217,12 @@
     }catch(e){ return ''; }
   }
   const CODE_ESPACE = codeEspaceConnecte();
+  const SCAN_PIECES = 1.5;   // option Scan'Pièces : € HT / salarié / mois
+  // Commande garage : lien depuis la page tarifs garage (?garage=1) ou client garagiste connecté.
+  const GARAGE = (function(){
+    if(new URLSearchParams(location.search).get('garage')==='1') return true;
+    try{ return !!(JSON.parse(localStorage.getItem('syncOptions')||'{}')||{}).garage; }catch(e){ return false; }
+  })();
   const q = id => document.getElementById(id);
   const euro = n => Number(n||0).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const dateLongue = d => new Date(d).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
@@ -225,6 +235,11 @@
     const f = (p.get('formule')||'standard').toLowerCase()==='plus' ? 'Plus' : 'Standard';
     document.querySelector(`input[name=formule][value="${f}"]`).checked = true;
     if(p.get('effectif')) q('f_eff').value = p.get('effectif');
+    if(GARAGE){
+      q('bloc-scan').style.display = '';
+      q('titreCommande').textContent = "Commander Suiv'Heures Garage";
+      if(p.get('scan')==='1') q('f_scan').checked = true;
+    }
   })();
 
   async function rechercher(){
@@ -258,18 +273,27 @@
   function calc(){
     const plus = document.querySelector('input[name=formule]:checked').value==='Plus';
     const eff = Math.max(1, parseInt(q('f_eff').value||'1',10));
-    const htSem = plus ? eff*tarifPlus(eff)*6 : 90;
-    return { plus, eff, htSem, ttcSem:htSem*(1+TVA), fraisHT:plus?150:0, fraisTTC:plus?180:0 };
+    const scan = GARAGE && plus && q('f_scan').checked;
+    const htBase = plus ? eff*tarifPlus(eff)*6 : 90;
+    const htScan = scan ? Math.round(eff*SCAN_PIECES*6*100)/100 : 0;
+    const htSem = htBase + htScan;
+    return { plus, eff, scan, htBase, htScan, htSem, ttcSem:htSem*(1+TVA), fraisHT:plus?150:0, fraisTTC:plus?180:0 };
   }
 
   function render(){
     const c = calc();
     q('rad-std').classList.toggle('on', !c.plus);
     q('rad-plus').classList.toggle('on', c.plus);
+    if(GARAGE){
+      q('f_scan').disabled = !c.plus;
+      q('rad-scan').classList.toggle('on', c.scan);
+      q('rad-scan').style.opacity = c.plus ? '' : '.5';
+    }
 
     // montant
     let m = c.plus
-      ? `<div class="row"><span>Redevance <small>${c.eff} salarié(s) × ${tarifPlus(c.eff)} € HT × 6 mois</small></span><span>${euro(c.htSem)} € HT</span></div>`
+      ? `<div class="row"><span>Redevance <small>${c.eff} salarié(s) × ${tarifPlus(c.eff)} € HT × 6 mois</small></span><span>${euro(c.htBase)} € HT</span></div>`
+        + (c.scan ? `<div class="row"><span>Option Scan'Pièces <small>${c.eff} salarié(s) × 1,50 € HT × 6 mois</small></span><span>${euro(c.htScan)} € HT</span></div>` : '')
       : `<div class="row"><span>Forfait Standard <small>15 € HT/mois × 6</small></span><span>${euro(c.htSem)} € HT</span></div>`;
     m += `<div class="row"><span>TVA 20 %</span><span>${euro(c.ttcSem-c.htSem)} €</span></div>`;
     if(c.plus) m += `<div class="row"><span>Frais d'ouverture <small>une seule fois</small></span><span>${euro(c.fraisTTC)} € TTC</span></div>`;
@@ -290,7 +314,7 @@
     const dateFR = q('f_ville') && q('f_date') ? '' : '';
     return `
       <h3 class="tt">Contrat de licence et d'abonnement</h3>
-      <div class="sub">Application Suiv'Heures — application en ligne hébergée</div>
+      <div class="sub">Application Suiv'Heures${GARAGE?' Garage':''} — application en ligne hébergée</div>
       <h4>Entre les soussignés</h4>
       <p>La société <b>VOLITIS</b>, SASU au capital de 5 000,00 €, siège 370 route de Bonnétable, 72190 Sargé-lès-le-Mans,
       SIREN 837 537 570, représentée par M. Nicolas AUSTRY, Président (« l'Éditeur »),</p>
@@ -298,12 +322,13 @@
       ${v(g('f_greffe'))} sous le numéro ${v(g('f_siren'))}, siège ${v(g('f_adresse'))}, représentée par ${civ}
       ${v(g('f_dir_nom'))}, ${v(g('f_qualite'))} (« le Client »).</p>
       <h4>Article 1 — Objet</h4>
-      <p>L'Éditeur concède au Client une licence d'utilisation de l'application Suiv'Heures (suivi des heures sur chantier),
+      <p>L'Éditeur concède au Client une licence d'utilisation de l'application Suiv'Heures (suivi des heures ${GARAGE?'en atelier':'sur chantier'}),
       à titre non exclusif, personnel et non cessible, pour ses seuls besoins propres.</p>
       <h4>Article 2 — Formule &amp; conditions financières</h4>
       <ul>
         <li>Formule retenue : ${v(c.plus?'Plus':'Standard')}.</li>
         ${c.plus?`<li>Effectif pris en compte : ${v(c.eff+' salarié(s)')}.</li>`:''}
+        ${c.scan?`<li>Option Scan'Pièces : ${v('souscrite')}, 1,50 € HT / salarié / mois, soit ${v(euro(c.htScan)+' € HT')} par semestre, comprise dans le forfait.</li>`:''}
         <li>Forfait semestriel : ${v(euro(c.htSem)+' € HT')} soit ${v(euro(c.ttcSem)+' € TTC')}, payable d'avance.</li>
         ${c.plus?`<li>Frais d'ouverture (Plus) : 150 € HT soit 180 € TTC, une seule fois.</li>`:''}
       </ul>
@@ -333,6 +358,7 @@
         <tr><td>Plus / salarié</td><td>5 à 8</td><td>+ 7 € /mois</td></tr>
         <tr><td>Plus / salarié</td><td>9 à 15</td><td>+ 6 € /mois</td></tr>
         <tr><td>Plus / salarié</td><td>16 et +</td><td>+ 5 € /mois</td></tr>
+        ${GARAGE?`<tr><td>Option Scan'Pièces (Plus)</td><td>tout effectif</td><td>+ 1,50 € /salarié /mois</td></tr>`:''}
       </table>
       <p style="margin-top:12px;color:var(--slate);font-style:italic">Le contrat complet s'affiche à l'étape suivante, pour signature électronique.</p>
     `;
@@ -366,6 +392,8 @@
         body: JSON.stringify({
           formule: c.plus ? 'Plus' : 'Standard',
           effectif: c.eff,
+          garage: GARAGE,
+          scanPieces: c.scan,
           email: g('f_email'),
           villeSignature: g('f_ville'),
           codeClient: CODE_ESPACE,

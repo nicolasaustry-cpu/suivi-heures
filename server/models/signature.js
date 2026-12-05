@@ -53,6 +53,8 @@ const signatureSchema = new mongoose.Schema({
     forfaitTTC:           { type: Number, default: 0 },
     fraisOuvertureHT:     { type: Number, default: 0 },
     fraisOuvertureTTC:    { type: Number, default: 0 },
+    garage:               { type: Boolean, default: false },  // contrat « Suiv'Heures Garage » (description et annexe garage)
+    scanPieces:           { type: Boolean, default: false },  // option Scan'Pièces (formule Plus, 1,50 € HT / salarié / mois)
     villeSignature:       { type: String, default: "" },
     dateContrat:          { type: String, default: "" }  // AAAA-MM-JJ tel que saisi
   },

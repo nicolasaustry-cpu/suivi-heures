@@ -182,6 +182,8 @@
   // Construit le texte complet du contrat à partir des conditions figées
   function rendreContrat(c, statut, signeLe, nomSignataire){
     const plus = c.formule === 'Plus';
+    const garage = !!c.garage;
+    const scan = !!c.scanPieces;
     const civ = (c.representantCivilite||'').toLowerCase()==='madame' ? 'madame' : 'monsieur';
     const dateFR = c.dateContrat ? dateLongue(c.dateContrat+'T00:00:00') : '……………';
     const v = t => `<span class="v">${(t===0||t)?t:'……'}</span>`;
@@ -192,7 +194,7 @@
 
     return `
       <h3 class="tt">Contrat de licence et d'abonnement</h3>
-      <div class="sub">Application Suiv'Heures — application en ligne hébergée</div>
+      <div class="sub">Application Suiv'Heures${garage?' Garage':''} — application en ligne hébergée</div>
 
       <h4>Entre les soussignés</h4>
       <p>La société <b>VOLITIS</b>, SASU au capital social de 5 000,00 €, dont le siège social est situé
@@ -204,8 +206,8 @@
       ${civ} ${v(c.representantNom)}, ${v(c.representantQualite)}, domicilié audit siège, ci-après « le Client », d'autre part.</p>
 
       <h4>Préambule</h4>
-      <p>L'Éditeur édite et exploite Suiv'Heures, application web de suivi des heures de travail sur chantier,
-      accessible en ligne, à destination des entreprises du bâtiment et des TPE/PME. Le Client souhaite bénéficier
+      <p>L'Éditeur édite et exploite Suiv'Heures, application web de suivi des heures de travail ${garage?'en atelier':'sur chantier'},
+      accessible en ligne, à destination ${garage?'des garages et ateliers de réparation automobile':'des entreprises du bâtiment et des TPE/PME'}. Le Client souhaite bénéficier
       d'un droit d'utilisation dans les conditions définies au présent contrat.</p>
 
       <h4>Article 1 — Définitions</h4>
@@ -224,7 +226,28 @@
       personnel, non cessible et pour les seuls besoins propres du Client.</p>
 
       <h4>Article 3 — Description du Service et formules</h4>
+      ${garage?`
       <p>Le Service est proposé selon deux formules :</p>
+      <p><b>Licence Standard</b> — l'atelier organisé depuis le poste informatique :</p>
+      <ul>
+        <li>Planning de l'atelier : programmation des véhicules par technicien, avec proposition de report lorsque l'atelier est complet.</li>
+        <li>Temps de référence : temps constructeur par type d'opération, enrichis des temps réellement passés.</li>
+        <li>Édition des ordres de réparation (OR) : exemplaire client et exemplaire atelier.</li>
+        <li>Clients : fichier par immatriculation, avec la dernière opération réalisée.</li>
+        <li>Prévisionnel de la charge de l'atelier et rapports.</li>
+      </ul>
+      <p><b>Licence Plus</b> — tout le Standard, plus le pointage depuis l'atelier :</p>
+      <ul>
+        <li>Pointage mobile : début et fin d'intervention par véhicule, depuis le téléphone du technicien.</li>
+        <li>QR code de pointage imprimé sur l'OR atelier.</li>
+        <li>Reprise automatique des temps passés et des pièces sur l'OR.</li>
+        <li>Productivité : efficience par technicien, taux de prise T1 à T4, comparaison du planifié et du réalisé par type d'opération.</li>
+      </ul>
+      <p><b>Option Scan'Pièces</b> — réservée à la formule Plus : enregistrement sur le véhicule des pièces prises en stock,
+      par lecture du code-barres ou photographie de l'étiquette ; création d'un véhicule sans OR par photographie de la plaque
+      d'immatriculation, avec le motif de l'intervention et son taux de main-d'œuvre. La lecture des étiquettes et des plaques
+      est une aide à la saisie : le Client vérifie les informations reprises avant facturation.</p>
+      `:`<p>Le Service est proposé selon deux formules :</p>
       <p><b>Licence Standard</b> — l'essentiel pour organiser et suivre l'activité :</p>
       <ul>
         <li>Salariés : création des équipes et de leurs horaires de référence (y compris alternance semaine A/B).</li>
@@ -239,7 +262,7 @@
         <li>Planning réalisé : comparaison automatique du prévu et du réalisé, avec indicateurs de performance.</li>
         <li>Notes de chantier : remarques et photos du terrain, consultables, imprimables et exportables.</li>
         <li>BEV : bordereau d'éléments variables reprenant les heures réellement réalisées.</li>
-      </ul>
+      </ul>`}
 
       <h4>Article 4 — Accès et identifiants</h4>
       <p>L'accès s'effectue au moyen d'un identifiant (côté dirigeant) et d'un code personnel à quatre chiffres
@@ -258,12 +281,15 @@
       <ul>
         <li>Formule retenue : ${v(plus?'Plus':'Standard')}.</li>
         ${plus?`<li>Effectif pris en compte : ${v(c.effectif+' salarié(s)')}.</li>`:''}
+        ${scan?`<li>Option Scan'Pièces : ${v('souscrite')}, à 1,50 € HT par salarié et par mois, soit ${v(euro(c.effectif*1.5*6)+' € HT')} par semestre, comprise dans le forfait ci-dessous.</li>`:''}
         <li>Forfait semestriel : ${v(euro(c.forfaitHT)+' € HT')}, soit ${v(euro(c.forfaitTTC)+' € TTC')}, payable d'avance.</li>
         ${plus?`<li>Frais d'ouverture (formule Plus) : ${v(euro(c.fraisOuvertureHT)+' € HT')} soit ${v(euro(c.fraisOuvertureTTC)+' € TTC')}, facturés une seule fois à la souscription.</li>`:''}
       </ul>
       <p>Les redevances sont facturées par périodes successives de six (6) mois, payables d'avance ; la première
       facture couvre les six premiers mois à compter de la date d'effet. La formule Plus comprend des frais
-      d'ouverture uniques de 150 € HT. Toute augmentation d'effectif est recalculée selon la grille de l'Annexe 1
+      d'ouverture uniques de 150 € HT.${garage?` L'option Scan'Pièces n'est accessible qu'avec la formule Plus ; elle est facturée
+      sur le même effectif que la formule Plus et peut être ajoutée en cours de contrat (au prorata du temps restant) ou retirée
+      pour la période suivante.`:''} Toute augmentation d'effectif est recalculée selon la grille de l'Annexe 1
       au prorata du temps restant ; toute diminution est prise en compte pour la période suivante, sans remboursement
       de la période en cours. Les tarifs peuvent être révisés une fois par an, moyennant un préavis écrit de trente (30) jours.</p>
 
@@ -344,6 +370,7 @@
         <tr><td>Plus — par salarié</td><td>5 à 8 salariés</td><td>+ 7,00 € HT / salarié / mois</td></tr>
         <tr><td>Plus — par salarié</td><td>9 à 15 salariés</td><td>+ 6,00 € HT / salarié / mois</td></tr>
         <tr><td>Plus — par salarié</td><td>16 salariés et +</td><td>+ 5,00 € HT / salarié / mois</td></tr>
+        ${garage?`<tr><td>Option Scan'Pièces (formule Plus)</td><td>Quel que soit l'effectif</td><td>+ 1,50 € HT / salarié / mois</td></tr>`:''}
       </table>
 
       <h4>Signatures</h4>

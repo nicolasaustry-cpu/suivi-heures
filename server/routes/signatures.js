@@ -25,8 +25,11 @@ function empreinteContrat(c = {}) {
     c.representantCivilite, c.representantNom, c.representantQualite,
     c.formule, c.effectif, c.forfaitHT, c.forfaitTTC, c.fraisOuvertureHT, c.fraisOuvertureTTC,
     c.villeSignature, c.dateContrat
-  ].join("|");
-  return crypto.createHash("sha256").update(canon, "utf8").digest("hex");
+  ];
+  // Contrat garage : ajouté seulement s'il y a lieu, pour que l'empreinte
+  // des contrats existants (sans ces champs) reste inchangée.
+  if (c.garage || c.scanPieces) canon.push("garage=" + (c.garage ? 1 : 0), "scanPieces=" + (c.scanPieces ? 1 : 0));
+  return crypto.createHash("sha256").update(canon.join("|"), "utf8").digest("hex");
 }
 
 // Adresse IP réelle du signataire (Railway place un proxy devant l'app).
@@ -84,13 +87,18 @@ router.post("/", verifyToken, verifyAdmin, async (req, res) => {
 // le navigateur n'envoie que la formule et l'effectif, jamais un montant.
 const TVA = 0.20;
 function tarifPlus(e) { if (e <= 4) return 8; if (e <= 8) return 7; if (e <= 15) return 6; return 5; }
+const TARIF_SCAN_PIECES = 1.5;   // option Scan'Pièces (garage, formule Plus) : € HT / salarié / mois
 const arrondi2 = n => Math.round(n * 100) / 100;
 
-function conditionsFinancieres(formule, effectif) {
+function conditionsFinancieres(formule, effectif, garage = false, scanPieces = false) {
   const plus = formule === "Plus";
   const eff = plus ? effectif : 0;
-  const forfaitHT = plus ? eff * tarifPlus(eff) * 6 : 90;   // Standard : 15 € HT × 6 mois
+  const scan = !!(garage && plus && scanPieces);              // l'option n'existe qu'avec la formule Plus
+  const mensuelSalarie = plus ? tarifPlus(eff) + (scan ? TARIF_SCAN_PIECES : 0) : 0;
+  const forfaitHT = plus ? arrondi2(eff * mensuelSalarie * 6) : 90;   // Standard : 15 € HT × 6 mois
   return {
+    garage: !!garage,
+    scanPieces: scan,
     formule: plus ? "Plus" : "Standard",
     effectif: eff,
     forfaitHT,
@@ -149,6 +157,8 @@ router.post("/commande", async (req, res) => {
     const email          = texte(b.email, 160).toLowerCase();
     const formule        = b.formule === "Plus" ? "Plus" : (b.formule === "Standard" ? "Standard" : "");
     const effectif       = parseInt(b.effectif, 10);
+    const garage         = b.garage === true;
+    const scanPieces     = b.scanPieces === true;
 
     const manque = [];
     if (!raisonSociale) manque.push("la raison sociale");
@@ -176,7 +186,7 @@ router.post("/commande", async (req, res) => {
       representantCivilite: civ === "Madame" ? "Madame" : "Monsieur",
       representantNom,
       representantQualite:  texte(e.representantQualite, 80),
-      ...conditionsFinancieres(formule, effectif),
+      ...conditionsFinancieres(formule, effectif, garage, scanPieces),
       villeSignature:       texte(b.villeSignature, 120) || greffe,
       dateContrat:          new Date().toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" }) // AAAA-MM-JJ
     };
