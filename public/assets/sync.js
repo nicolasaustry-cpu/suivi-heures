@@ -14,7 +14,7 @@
 const SYNC = (() => {
 
   // Version visible (pour savoir ce qui tourne réellement en ligne)
-  const VERSION = 'v2026.12.05-sync12';
+  const VERSION = 'v2026.12.05-sync13';
 
   const API = '';
   let _token    = null;
@@ -967,13 +967,14 @@ const SYNC = (() => {
     { label: 'Gestion', items: [
       { href: 'index.html',     label: 'Entreprise' },
       { href: 'salaries.html',  label: 'Salariés' },
-      { href: 'chantiers.html', label: 'Prévisionnel' },
+      { href: 'chantiers.html', label: 'Prévisionnel', masqueOption: 'garage' },   // garagiste : déplacé sous « Planning prévu » (page de constat)
       { href: 'temps-reference.html', label: 'Temps de référence', requiertOption: 'garage' },   // option admin « Client garagiste »
       { href: 'clients.html',   label: 'Clients' },  // toujours visible : base alimentée aussi par le planning (Henrri facultatif)
       { href: 'masques-intervention.html', label: 'Masques de bons', requiert: 'bonsInterventionActifs', plus: true, masqueOption: 'garage' }
     ] },
     { label: 'Planning', items: [
       { href: 'planning.html',         label: 'Planning prévu' },
+      { href: 'chantiers.html',        label: 'Prévisionnel',      requiertOption: 'garage' },   // garagiste : charge constatée à partir du planning prévu
       { href: 'planning-equipe.html',  label: 'Vue équipe', masqueOption: 'garage' },            // les deux licences
       { href: 'realise.html',          label: 'Planning réalisé', plus: true },
       { href: 'saisie-realise.html',   label: 'Saisie du réalisé', requiertOption: 'garage' },   // garagiste : réalisé saisi au PC (immat, salarié, date, total)
@@ -1175,7 +1176,7 @@ const SYNC = (() => {
     brand.textContent = "Suiv'Heures";
     bar.appendChild(brand);
     MENU_GROUPES.forEach(g => {
-      const actif = g.items.some(it => it.href === page);
+      const actif = g.items.some(it => it.href === page && !_entreeMasquee(it));
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'sh-tb-btn' + (actif ? ' active' : '');
