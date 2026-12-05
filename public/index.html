@@ -441,7 +441,7 @@ body.mode-garage .masque-garage { display:none !important; }
 
 <!-- Agenda du dirigeant : rendez-vous saisis sur le mobile du gérant (agenda.html),
      envoyés automatiquement au planning. Lu côté mobile via /api/saisies/connect. -->
-<section class="ent-tuile" style="background:#fffbeb;border-left-color:#0f3a8a;">
+<section class="ent-tuile masque-garage" style="background:#fffbeb;border-left-color:#0f3a8a;">
   <h2 style="color:#0f3a8a;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">Agenda du dirigeant
     <span style="font-size:0.68rem;font-weight:700;background:#0f3a8a;color:#fff;border-radius:999px;padding:3px 10px;letter-spacing:0.03em;">RÉSERVÉ AU DIRIGEANT</span>
   </h2>
@@ -1079,7 +1079,7 @@ window.addEventListener('DOMContentLoaded', majVisibiliteOperations);
 window.addEventListener('donnees-chargees', majVisibiliteOperations);
 
 /* Client garagiste : page Entreprise réduite à ce qui sert au garage.
-   Masqués (classe masque-garage) : Reservio, Henrri, suivi des entretiens, congés CIBTP, compteur d'heures,
+   Masqués (classe masque-garage) : Reservio, Henrri, suivi des entretiens, agenda du dirigeant, congés CIBTP, compteur d'heures,
    jours fériés, zones de trajet (paie BTP, page Éléments Pointage Paie absente du menu
    garage) et bons d'intervention (remplacés par les OR). Les réglages déjà enregistrés
    ne sont pas modifiés : ils réapparaissent si l'option est retirée. */
@@ -1635,8 +1635,12 @@ function ouvrirGuide() {
   var larg = 940;
   var haut = Math.min(880, (screen.availHeight || 900) - 40);
   var gauche = Math.max(0, (screen.availWidth || 1280) - larg - 24);
+  // Client garagiste : guide de démarrage dédié (même fenêtre, mêmes dimensions)
+  var garage = false;
+  try { garage = (window.SYNC && typeof SYNC.optionActive === 'function') ? SYNC.optionActive('garage')
+                 : !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage; } catch (e) {}
   var w = window.open(
-    'mode-emploi.html',
+    garage ? 'mode-emploi-garage.html' : 'mode-emploi.html',
     'guideSuivHeures',
     'width=' + larg + ',height=' + haut + ',left=' + gauche + ',top=40,resizable=yes,scrollbars=yes,menubar=no,toolbar=no,location=no,status=no'
   );

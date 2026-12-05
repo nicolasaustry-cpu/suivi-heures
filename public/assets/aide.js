@@ -25,6 +25,30 @@
     'rapports.html': 'tuto-rapports.html',                // Rapports
     'bev.html': 'tuto-bev.html'                           // BEV
   };
+  // Client garagiste (option administrateur « Client garagiste ») : tutos réécrits pour le garage.
+  // Les pages sans objet pour un garage (Vue équipe, Éléments Pointage Paie…) ne sont plus dans son menu.
+  const GUIDE_FICHIERS_GARAGE = {
+    'index.html': 'tuto-garage-entreprise.html',
+    'salaries.html': 'tuto-garage-salaries.html',
+    'chantiers.html': 'tuto-garage-previsionnel.html',
+    'planning.html': 'tuto-garage-planning.html',
+    'planning-classique.html': 'tuto-garage-planning.html',
+    'planning-synthese.html': 'tuto-garage-planning.html',
+    'or.html': 'tuto-garage-or.html',
+    'realise.html': 'tuto-garage-rapports.html',
+    'saisie.html': 'tuto-garage-saisie-mobile.html',
+    'rapports.html': 'tuto-garage-rapports.html'
+  };
+  function _modeGarage() {
+    try {
+      if (window.SYNC && typeof SYNC.optionActive === 'function') return !!SYNC.optionActive('garage');
+      return !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage;
+    } catch (e) { return false; }
+  }
+  function _tutoPage() {
+    const p = _pageActuelle();
+    return _modeGarage() ? (GUIDE_FICHIERS_GARAGE[p] || null) : (GUIDE_FICHIERS[p] || null);
+  }
   function _pageActuelle() {
     return (window.location.pathname.split('/').pop() || 'index.html');
   }
@@ -212,14 +236,14 @@
     const wrap = document.createElement('span');
     wrap.className = 'sh-entete-actions';
 
-    const fichier = GUIDE_FICHIERS[_pageActuelle()];
+    const fichier = _tutoPage();
     if (fichier) {
       const bTuto = document.createElement('button');
       bTuto.type = 'button';
       bTuto.className = 'sh-btn-tuto';
       bTuto.innerHTML = '📘 Tuto de la page';
       bTuto.title = 'Ouvrir le tuto de cette page';
-      bTuto.addEventListener('click', function () { _ouvrirGuide(fichier); });
+      bTuto.addEventListener('click', function () { _ouvrirGuide(_tutoPage() || fichier); });   // relu au clic : option chargée entre-temps
       wrap.appendChild(bTuto);
     }
 
