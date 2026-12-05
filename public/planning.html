@@ -1132,14 +1132,19 @@ function imprimerSemaineChoix(){
 window.addEventListener('afterprint', ()=>{ document.querySelectorAll('.wblock.print-hide').forEach(b=>b.classList.remove('print-hide')); });
 /* Afficher / masquer le samedi : choix mémorisé sur cet ordinateur (gardé d'une page à l'autre
    et d'un mois à l'autre ; avant, il revenait à « masqué » à chaque changement). */
-let _afficherSamedi=(function(){ try{ return localStorage.getItem('planningAfficherSamedi')==='1'; }catch(e){ return false; } })();
+/* Choix « Afficher le samedi » : gardé dans un cookie (1 an), qui survit à la déconnexion
+   (la déconnexion vide le stockage local). L'ancien réglage local est repris s'il existe. */
+let _afficherSamedi=(function(){
+  try{ const m=document.cookie.match(/(?:^|;\s*)planningSamedi=([01])/); if(m) return m[1]==='1'; }catch(e){}
+  try{ return localStorage.getItem('planningAfficherSamedi')==='1'; }catch(e){ return false; }
+})();
 function pl3MajSamedi(){
   const cont=document.getElementById('planning-wrapper');
   if(cont) cont.classList.toggle('masquer-samedi', !_afficherSamedi);
   const btn=document.getElementById('btn-samedi');
   if(btn){ btn.textContent=_afficherSamedi?'🙈 Masquer le samedi':'👁 Afficher le samedi'; btn.classList.toggle('actif', _afficherSamedi); }
 }
-function pl3ToggleSamedi(){ _afficherSamedi=!_afficherSamedi; try{ localStorage.setItem('planningAfficherSamedi', _afficherSamedi?'1':'0'); }catch(e){} pl3MajSamedi(); }
+function pl3ToggleSamedi(){ _afficherSamedi=!_afficherSamedi; const v=_afficherSamedi?'1':'0'; try{ document.cookie='planningSamedi='+v+'; max-age=31536000; path=/; SameSite=Lax'; }catch(e){} try{ localStorage.setItem('planningAfficherSamedi', v); }catch(e){} pl3MajSamedi(); }
 function pl3MoisCourant(){
   const n=new Date(); document.getElementById('moisPlanning').value=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}`;
   chargerSemaines(); initFiltre(); genererPlanning(true); majMoisImpression(); pl2MajMoisLabel();
