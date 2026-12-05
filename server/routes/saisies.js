@@ -597,21 +597,34 @@ async function planifierAjoutGarage(Donnees, doc, salarieId, date, c) {
   return libre;
 }
 
-/* Scan'Pièces → OR : l'OR est imprimé à partir de la case du planning prévu.
-   Les pièces saisies sur le mobile y sont recopiées (sans les photos, trop lourdes),
-   que la case ait été posée au bureau ou ajoutée depuis le mobile.
-   Seul le champ « pieces » de la case est écrit : heures, opération, n° d'OR… intacts. */
-async function recopierPiecesPlanning(Donnees, doc, salarieId, date, nom, pieces, cle) {
+/* Client garagiste → OR : l'OR est imprimé à partir de la case du planning prévu.
+   On y recopie ce que le salarié a saisi sur le mobile pour ce véhicule ce jour-là :
+   - realise : ses passages [{debut, fin, min}] → verso « Heures des techniciens » ;
+   - pieces  : pièces prises en stock (sans les photos) → « Fournitures utilisées ».
+   Case posée au bureau ou ajoutée depuis le mobile. Seuls ces champs sont écrits :
+   heures prévues, opération, n° d'OR… restent intacts. */
+function _passagesVehicule(saisie, nom) {
   nom = String(nom || "").trim().toUpperCase();
-  if (!nom || !Array.isArray(pieces) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return null;
+  return ((saisie && saisie.chantiers) || []).filter(x => String(x.nom || "").trim().toUpperCase() === nom);
+}
+function _realisePassages(passages) {
+  return passages.filter(x => x.heureArrivee)
+    .sort((a, b) => String(a.heureArrivee).localeCompare(String(b.heureArrivee)))
+    .map(x => ({ debut: x.heureArrivee || "", fin: x.heureDepart || "", min: x.dureeMin || 0 }));
+}
+async function recopierSurPlanning(Donnees, doc, salarieId, date, nom, champs, cle) {
+  nom = String(nom || "").trim().toUpperCase();
+  if (!nom || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return null;
   const heures = doc.heures || {};
   const k = cle || _clesJour(salarieId, date).find(x => heures[x] && String(heures[x].chantier || "").trim().toUpperCase() === nom);
   if (!k) return null;
-  const liste = pieces.map(p => ({
+  const $set = { updatedAt: new Date() };
+  if (Array.isArray(champs.realise)) $set["heures." + k + ".realise"] = champs.realise;
+  if (Array.isArray(champs.pieces)) $set["heures." + k + ".pieces"] = champs.pieces.map(p => ({
     designation: p.designation || "", reference: p.reference || "", marque: p.marque || "",
     ean: p.ean || "", qte: p.qte || 1, source: p.source || "manuel"
   }));
-  await Donnees.updateOne({ _id: doc._id }, { $set: { ["heures." + k + ".pieces"]: liste, updatedAt: new Date() } });
+  await Donnees.updateOne({ _id: doc._id }, { $set });
   return k;
 }
 
@@ -655,7 +668,7 @@ router.post("/envoyer", async (req, res) => {
       chantier.occurrence = parseInt(chantier.occurrence, 10) || 1;
       // Scan'Pièces : acceptés seulement si l'option est active (sinon ignorés, l'existant reste)
       const scanEnvoye = chantier.pieces != null || chantier.motifs != null || chantier.tarifMO != null;
-      if (scanEnvoye || !chantier.isPrevisionnel) optsEnvoi = optionsLicence(await Licence.findOne({ codeClient: _U(doc.clientId) }));
+      optsEnvoi = optionsLicence(await Licence.findOne({ codeClient: _U(doc.clientId) }));
       const scanActif = scanEnvoye && optsEnvoi.scanPieces;
       chantier.pieces  = scanActif ? assainirPieces(chantier.pieces)  : null;
       chantier.motifs  = scanActif ? assainirMotifs(chantier.motifs)  : null;
@@ -721,16 +734,13 @@ router.post("/envoyer", async (req, res) => {
       try { casePlanning = await planifierAjoutGarage(Donnees, doc, salarieId, date, c || chantier); }
       catch (e) { console.error("[planning garage]", e.message); }   // la saisie est enregistrée quoi qu'il arrive
     }
-    // Pièces prises en stock → recopiées sur la case du planning, pour figurer sur l'OR
-    if (chantier && chantier.pieces != null && optsEnvoi.garage) {
-      const c = saisie.chantiers.find(x => (x.nom || "").trim() === (chantier.nom || "").trim()
-                                         && (parseInt(x.occurrence, 10) || 1) === chantier.occurrence);
-      // tous les passages du jour sur ce véhicule : une seule liste sur l'OR
-      const toutes = saisie.chantiers
-        .filter(x => (x.nom || "").trim().toUpperCase() === (chantier.nom || "").trim().toUpperCase())
-        .reduce((l, x) => l.concat(Array.isArray(x.pieces) ? x.pieces : []), []);
-      try { await recopierPiecesPlanning(Donnees, doc, salarieId, date, (c || chantier).nom, toutes, casePlanning); }
-      catch (e) { console.error("[pièces → OR]", e.message); }
+    // Temps passés et pièces prises en stock → recopiés sur la case du planning, pour l'OR
+    if (chantier && optsEnvoi.garage) {
+      const passages = _passagesVehicule(saisie, chantier.nom);
+      const champs = { realise: _realisePassages(passages) };
+      if (chantier.pieces != null) champs.pieces = passages.reduce((l, x) => l.concat(Array.isArray(x.pieces) ? x.pieces : []), []);
+      try { await recopierSurPlanning(Donnees, doc, salarieId, date, chantier.nom, champs, casePlanning); }
+      catch (e) { console.error("[saisie → OR]", e.message); }
     }
     res.json({ ok: true, saisie, casePlanning });
   } catch (err) {
@@ -811,7 +821,17 @@ router.post("/supprimer-chantier", async (req, res) => {
       const k = _clesJour(salarieId, date).find(x => heures[x] && heures[x].ajoutMobile && !heures[x].orNum
         && String(heures[x].chantier || "").trim().toUpperCase() === cible.toUpperCase());
       if (k) await Donnees.updateOne({ _id: doc._id }, { $unset: { ["heures." + k]: "" }, $set: { updatedAt: new Date() } });
+      var _caseRetiree = !!k;
     }
+    // Case conservée (posée au bureau, ou OR déjà imprimé) : temps et pièces mis à jour sans ce passage
+    try {
+      const garage = !_caseRetiree && optionsLicence(await Licence.findOne({ codeClient: _U(doc.clientId) })).garage;
+      const passages = _passagesVehicule(saisie, cible);
+      if (garage) await recopierSurPlanning(Donnees, doc, salarieId, date, cible, {
+        realise: _realisePassages(passages),
+        pieces: passages.reduce((l, x) => l.concat(Array.isArray(x.pieces) ? x.pieces : []), [])
+      });
+    } catch (e) { console.error("[saisie → OR]", e.message); }
 
     if (saisie.chantiers.length === 0) {
       // Plus aucun chantier : on ne supprime la saisie que s'il n'y a pas non plus

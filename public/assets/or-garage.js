@@ -144,7 +144,16 @@
       .concat(paves.map(c => String(heures[c].note || '').trim()).filter(t => t && !/^(Suite du \d|Report de .* du \d)/.test(t)));
     const notesClientHTML = notesClient.length ? `<ul>${notesClient.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
     const notesGenHTML = notesGen.length ? `<ul>${notesGen.map(n => `<li>${n.date ? `<strong>${esc(n.date)} :</strong> ` : ''}${esc(n.texte)}</li>`).join('')}</ul>` : '';
-    const lignesReal = Array.isArray(realise) ? realise : [];
+    // Temps passés : fournis par la page (or.html), sinon ceux saisis sur le mobile et recopiés sur les pavés
+    const lignesReal = (Array.isArray(realise) && realise.length) ? realise : [];
+    if (!lignesReal.length) paves.forEach(c => {
+      const m = c.match(/^(\d+?)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
+      (Array.isArray(heures[c].realise) ? heures[c].realise : []).forEach(r => {
+        const h = (parseFloat(r && r.min) || 0) / 60;
+        lignesReal.push({ nom: m ? nomSal(m[1]) : '', date: m ? m[4] + '/' + m[3] + '/' + m[2] : '',
+          debut: r.debut || '', fin: r.fin || '', total: r.fin ? _libDuree(h) : 'en cours', h });
+      });
+    });
     // Pièces prises en stock, saisies sur le mobile (Scan'Pièces) : regroupées sur tous les pavés de l'OR
     const fournitures = [];
     paves.forEach(c => (Array.isArray(heures[c].pieces) ? heures[c].pieces : []).forEach(p => {
