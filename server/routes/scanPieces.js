@@ -1,6 +1,7 @@
 import express from "express";
 import Licence from "../models/licence.js";
 import { PieceRef, ScanCompteur, MotifPerso, cleMotif } from "../models/scanPieces.js";
+import Saisie from "../models/saisies.js";
 import { resoudreEntrepriseParCode, optionsLicence } from "./saisies.js";
 import { lireEtiquette, lirePlaque } from "../services/lectureEtiquette.js";
 
@@ -62,6 +63,37 @@ async function motifsProposes(doc) {
   return base.concat(ajouts);
 }
 
+/* Clé d'une pièce : référence normalisée, sinon code EAN, sinon désignation (petites fournitures). */
+function clePiece(p) {
+  const ref = String((p && p.reference) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const eanB = String((p && p.ean) || "").replace(/\D/g, "");
+  const ean = (eanB.length === 8 || eanB.length === 13) ? eanB : "";
+  const des = String((p && p.designation) || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+  return ref || (ean ? "EAN:" + ean : "") || (des ? "DES:" + des : "");
+}
+
+/* Reprise des pièces déjà saisies sur les chantiers (12 derniers mois) qui ne figurent pas
+   encore dans la table des pièces : saisies faites avant l'enregistrement des pièces sans
+   référence. Elles sont ajoutées une fois pour toutes (rien n'est modifié sur l'existant). */
+async function reprendrePiecesSaisies(clientId, connues) {
+  const d = new Date(); d.setFullYear(d.getFullYear() - 1);
+  const depuis = d.toISOString().slice(0, 10);
+  const saisies = await Saisie.find({ clientId, date: { $gte: depuis }, "chantiers.pieces.0": { $exists: true } }, "chantiers.pieces")
+    .sort({ date: -1 }).limit(2000).lean();
+  const ajouts = new Map();
+  saisies.forEach(sa => (sa.chantiers || []).forEach(c => (c.pieces || []).forEach(p => {
+    const designation = String((p && p.designation) || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const cle = clePiece(p);
+    if (!designation || !cle || connues.has(cle) || ajouts.has(cle)) return;
+    ajouts.set(cle, { reference: String(p.reference || "").trim().slice(0, 60), marque: String(p.marque || "").trim().slice(0, 60), designation, ean: String(p.ean || "") });
+  })));
+  for (const [cle, p] of ajouts) {
+    await PieceRef.updateOne({ clientId, cle },
+      { $setOnInsert: { ...p, utilisations: 1, creeLe: new Date(), majLe: new Date() } }, { upsert: true });
+  }
+  return ajouts.size;
+}
+
 /* Auth + contrôle de l'option. Renvoie { doc, sal } ou { err: [code, message] }. */
 async function authScan(req) {
   const Donnees = (await import("../models/donnees.js")).default;
@@ -111,8 +143,13 @@ router.post("/etat", async (req, res) => {
   try {
     const a = await authScan(req);
     if (a.err) return res.status(a.err[0]).json({ ok: false, actif: false, message: a.err[1] });
-    const refs = await PieceRef.find({ clientId: a.doc.clientId }, "reference marque designation ean utilisations")
+    let refs = await PieceRef.find({ clientId: a.doc.clientId }, "cle reference marque designation ean utilisations")
       .sort({ utilisations: -1, majLe: -1 }).limit(5000).lean();
+    try {
+      if (await reprendrePiecesSaisies(a.doc.clientId, new Set(refs.map(r => r.cle))))
+        refs = await PieceRef.find({ clientId: a.doc.clientId }, "cle reference marque designation ean utilisations")
+          .sort({ utilisations: -1, majLe: -1 }).limit(5000).lean();
+    } catch (e) { console.error("[Scan'Pièces] reprise des pièces", e.message); }
     res.json({
       ok: true, actif: true,
       motifs: await motifsProposes(a.doc),
@@ -186,8 +223,7 @@ router.post("/reference", async (req, res) => {
     const ean         = (eanBrut.length === 8 || eanBrut.length === 13) ? eanBrut : "";
     // Sans référence ni code-barres, la désignation seule identifie la pièce (petites fournitures :
     // « Ampoule H7 », « Liquide de frein »…) : elle sera proposée aux chantiers suivants.
-    const cleDes = designation.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
-    const cle = cleRef(reference) || (ean ? "EAN:" + ean : "") || (cleDes ? "DES:" + cleDes : "");
+    const cle = clePiece({ reference, ean, designation });
     if (!cle || !designation) return res.json({ ok: true, enregistree: false });   // rien d'identifiable : pas de fiche
 
     const $set = { reference, designation, majLe: new Date() };
