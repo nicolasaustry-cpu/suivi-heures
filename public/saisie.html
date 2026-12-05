@@ -1297,6 +1297,7 @@
   .btn-note.btn-pieces.actif { background: #f59e0b; border-color: #f59e0b; color: #3a2603; font-weight: 700; }
   .scan-resume { font-size: 0.74rem; color: #64748b; line-height: 1.4; margin: 6px 2px 2px; overflow-wrap: anywhere; }
   .pc-sous { text-align: center; color: #6b7280; font-size: 0.82rem; margin: -0.5rem 0 0.9rem; font-weight: 700; }
+  .tv-autre { width: 100%; box-sizing: border-box; padding: 10px; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 0.95rem; background: #fff; color: #0f172a; }
   .pc-deja { width: 100%; box-sizing: border-box; padding: 11px 10px; margin-bottom: 8px; border: 1px solid #fcd34d; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 0.92rem; font-weight: 700; }
   .pc-lab { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; margin: 10px 2px 6px; }
   .pc-motifs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1657,6 +1658,13 @@
       <div id="aj-plaque-msg" class="pc-msg" style="display:none;"></div>
       <div class="pc-lab">Petits travaux sans OR (facultatif)</div>
       <div class="pc-motifs" id="aj-motifs"></div>
+      <input type="text" class="tv-autre" id="aj-autre" maxlength="80" placeholder="Autre travail (absent de la liste)…" oninput="_ajMajTarif()">
+      <div class="pc-tarif">
+        <label for="aj-tarif">Taux horaire à appliquer</label>
+        <select id="aj-tarif" onchange="_ajTarifManuel = true;">
+          <option value="">—</option><option value="T1">T1</option><option value="T2">T2</option><option value="T3">T3</option><option value="T4">T4</option>
+        </select>
+      </div>
     </div>
     <button class="btn-modal-ok" onclick="validerAjout()">Ajouter</button>
     <button class="btn-modal-cancel" onclick="fermerModal()">Annuler</button>
@@ -1680,6 +1688,26 @@
     <div class="note-photos-strip" id="photos-strip"></div>
     <input type="file" id="photo-input" accept="image/*" capture="environment" style="display:none;" onchange="photoChoisie(this)">
     <button class="btn-modal-cancel" onclick="fermerNote()" style="margin-top:6px;">Annuler</button>
+  </div>
+</div>
+
+<!-- ── FENÊTRE TRAVAUX (Scan'Pièces) : petits travaux d'un véhicule ajouté, modifiables après coup ── -->
+<div class="modal-overlay" id="modal-travaux">
+  <div class="modal-box">
+    <div class="modal-title">🛠 Travaux réalisés</div>
+    <div class="pc-sous" id="tv-chantier"></div>
+    <div class="pc-lab">Petits travaux sans OR</div>
+    <div class="pc-motifs" id="tv-motifs"></div>
+    <div class="pc-lab">Autre travail</div>
+    <input type="text" class="tv-autre" id="tv-autre" maxlength="80" placeholder="Si absent de la liste…" oninput="_tvMajTarif()">
+    <div class="pc-tarif">
+      <label for="tv-tarif">Taux horaire à appliquer</label>
+      <select id="tv-tarif" onchange="_tvTarifManuel = true;">
+        <option value="">—</option><option value="T1">T1</option><option value="T2">T2</option><option value="T3">T3</option><option value="T4">T4</option>
+      </select>
+    </div>
+    <button class="btn-modal-ok" onclick="validerTravaux()">✔ Valider</button>
+    <button class="btn-modal-cancel" onclick="fermerTravaux()">Annuler</button>
   </div>
 </div>
 
@@ -3638,6 +3666,7 @@ function rendreAjout() {
       barre.appendChild(pauseBtn);
       barre.appendChild(noteBtn);
       barre.appendChild(bonBtn);
+      { const _bt = _travauxBouton(i, ch); if (_bt) barre.appendChild(_bt); }             // Scan'Pièces : travaux
       { const _bp = _scanBouton('ajout', i, ch); if (_bp) barre.appendChild(_bp); }     // Scan'Pièces
       barre.appendChild(env);
       { const _rs = _scanResume(ch); if (_rs) div.appendChild(_rs); }
@@ -3666,6 +3695,7 @@ function rendreAjout() {
       lignePN.appendChild(pauseBtn);
       lignePN.appendChild(noteBtn);
       lignePN.appendChild(bonBtn);
+      { const _bt = _travauxBouton(i, ch); if (_bt) lignePN.appendChild(_bt); }           // Scan'Pièces : travaux
       { const _bp = _scanBouton('ajout', i, ch); if (_bp) lignePN.appendChild(_bp); }   // Scan'Pièces
 
       const envBtn = document.createElement('button');
@@ -7404,19 +7434,87 @@ function _ajScanPreparer() {
   const zone = document.getElementById('aj-scan');
   if (!zone) return;
   _ajMotifs = [];
+  _ajTarifManuel = false;
+  { const a = document.getElementById('aj-autre'); if (a) a.value = ''; const t = document.getElementById('aj-tarif'); if (t) t.value = ''; }
   const actif = optionScanPieces();
   zone.style.display = actif ? '' : 'none';
   const msg = document.getElementById('aj-plaque-msg');
   if (msg) { msg.style.display = 'none'; msg.textContent = ''; }
   if (!actif) return;
   if (!_scanEtat) _scanEtat = _scanEtatLocal();
-  const rendre = () => _scanRendreMotifs(document.getElementById('aj-motifs'), _ajMotifs, function () {});
+  const rendre = () => _scanRendreMotifs(document.getElementById('aj-motifs'), _ajMotifs, _ajMajTarif);
   rendre();
   _scanChargerEtat().then(rendre);
 }
+let _ajTarifManuel = false;
+function _ajMajTarif() {
+  if (_ajTarifManuel) return;
+  const sel = document.getElementById('aj-tarif');
+  if (sel) sel.value = _tarifMax(_ajMotifs);
+}
 function _ajScanValeurs() {
-  if (!optionScanPieces() || !_ajMotifs.length) return {};
-  return { motifs: _ajMotifs.slice(), tarifMO: _tarifMax(_ajMotifs) };
+  if (!optionScanPieces()) return {};
+  const autre = ((document.getElementById('aj-autre') || {}).value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const motifs = _ajMotifs.slice().concat(autre ? [autre] : []);
+  const tarif = (document.getElementById('aj-tarif') || {}).value || _tarifMax(_ajMotifs);
+  if (!motifs.length && !tarif) return {};
+  return { motifs, tarifMO: tarif };
+}
+
+/* ── Bouton « 🛠 Travaux » d'un véhicule ajouté : revoir / compléter les travaux après coup ── */
+function _travauxBouton(i, s) {
+  if (!optionScanPieces()) return null;
+  const n = ((s && s.motifs) || []).length;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn-note btn-pieces' + (n ? ' actif' : '');
+  b.textContent = n ? ('🛠 Travaux · ' + n) : '🛠 Travaux';
+  b.onclick = function () { ouvrirTravaux(i); };
+  return b;
+}
+let _tvRef = null, _tvMotifs = [], _tvTarifManuel = false;
+function ouvrirTravaux(i) {
+  const s = _etatChantier('ajout', i);
+  if (!s) return;
+  _tvRef = i;
+  const liste = _scanMotifs().map(m => m.libelle);
+  const tous = (s.motifs || []).slice();
+  _tvMotifs = tous.filter(m => liste.includes(m));
+  document.getElementById('tv-autre').value = tous.filter(m => !liste.includes(m)).join(' + ');
+  document.getElementById('tv-chantier').textContent = s.nom || '';
+  _tvTarifManuel = !!s.tarifMO && s.tarifMO !== _tarifMax(_tvMotifs);
+  const rendre = () => {
+    _scanRendreMotifs(document.getElementById('tv-motifs'), _tvMotifs, _tvMajTarif);
+    document.getElementById('tv-tarif').value = s.tarifMO || _tarifMax(_tvMotifs);
+  };
+  rendre();
+  document.getElementById('modal-travaux').classList.add('open');
+  _scanChargerEtat().then(() => { if (_tvRef === i) rendre(); });
+}
+function _tvMajTarif() {
+  if (_tvTarifManuel) return;
+  document.getElementById('tv-tarif').value = _tarifMax(_tvMotifs);
+}
+function fermerTravaux() {
+  document.getElementById('modal-travaux').classList.remove('open');
+  _tvRef = null;
+}
+function validerTravaux() {
+  const i = _tvRef;
+  const s = i == null ? null : _etatChantier('ajout', i);
+  if (!s) { fermerTravaux(); return; }
+  const autre = (document.getElementById('tv-autre').value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  s.motifs = _tvMotifs.slice().concat(autre ? [autre] : []);
+  s.tarifMO = document.getElementById('tv-tarif').value || '';
+  fermerTravaux();
+  sauverJourLocal();
+  rendreAjout();
+  majTotal();
+  // Véhicule déjà connu du serveur : mise à jour immédiate (le type d'opération du planning suit)
+  if (s.arrivee && (s.synchronise || s.envoye || s.dejaEnvoye)) {
+    const date = document.getElementById('date-saisie').value;
+    if (date) _envoyerChantier({ nom: s.nom, occurrence: s.occ || 1, motifs: s.motifs, tarifMO: s.tarifMO, isPrevisionnel: false }, date);
+  }
 }
 function photoPlaque() { document.getElementById('aj-plaque-input').click(); }
 function plaqueChoisie(input) {
