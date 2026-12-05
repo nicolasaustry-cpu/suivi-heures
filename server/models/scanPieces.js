@@ -33,5 +33,37 @@ const scanCompteurSchema = new mongoose.Schema({
 });
 scanCompteurSchema.index({ clientId: 1, mois: 1 }, { unique: true });
 
+/* Petits travaux saisis à la main sur le mobile (« Autre travail ») : mémorisés par
+   entreprise et ajoutés à la liste proposée aux chantiers suivants. Tous les motifs
+   envoyés sont comptés (utilisations) ; seuls ceux absents de la liste de base sont ajoutés. */
+const motifPersoSchema = new mongoose.Schema({
+  clientId:     { type: String, required: true },
+  cle:          { type: String, required: true },      // libellé normalisé (minuscules, sans accent)
+  libelle:      { type: String, required: true },
+  tarif:        { type: String, default: "T1" },       // dernier taux appliqué avec ce travail
+  utilisations: { type: Number, default: 1 },
+  creeLe:       { type: Date, default: Date.now },
+  majLe:        { type: Date, default: Date.now }
+});
+motifPersoSchema.index({ clientId: 1, cle: 1 }, { unique: true });
+
+export const cleMotif = l => String(l || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+export const MotifPerso = mongoose.models.MotifPerso || mongoose.model("MotifPerso", motifPersoSchema);
+
+/* Enregistre les travaux d'un chantier (appelé à l'envoi depuis le mobile). Ne bloque jamais l'envoi. */
+export async function memoriserMotifs(clientId, libelles, tarif) {
+  const t = /^T[1-4]$/.test(tarif) ? tarif : "";
+  for (const l of (Array.isArray(libelles) ? libelles : []).slice(0, 10)) {
+    const libelle = String(l || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const cle = cleMotif(libelle);
+    if (!cle) continue;
+    const $set = { libelle, majLe: new Date() };
+    if (t) $set.tarif = t;
+    await MotifPerso.updateOne({ clientId, cle }, { $set, $inc: { utilisations: 1 }, $setOnInsert: { creeLe: new Date() } }, { upsert: true });
+  }
+}
+
 export const PieceRef = mongoose.models.PieceRef || mongoose.model("PieceRef", pieceRefSchema);
 export const ScanCompteur = mongoose.models.ScanCompteur || mongoose.model("ScanCompteur", scanCompteurSchema);

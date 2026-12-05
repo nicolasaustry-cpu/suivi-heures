@@ -1342,6 +1342,11 @@
   .pc-qte b { min-width: 30px; text-align: center; font-size: 1.05rem; }
   .pc-sugg .suggestion-item { margin: 5px 0 0; padding: 8px 10px; font-size: 0.82rem; }
   .pc-sugg .suggestion-item small { color: #64748b; font-weight: 400; margin-left: auto; }
+  .pc-sugg { max-height: 300px; overflow-y: auto; border-radius: 10px; }
+  .pc-sugg .suggestion-item.nouv { color: #92400e; border-style: dashed; }
+  .pc-sugg .suggestion-item mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0; }
+  #pc-designation { background-image: linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%);
+    background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 28px; }
   .aj-scan { border-top: 1px solid #e2e8f0; margin: 4px 0 12px; padding-top: 10px; }
   .aj-scan .pc-btn { width: 100%; min-height: 48px; }
   #aj-plaque-msg { margin-top: 6px; }
@@ -7179,7 +7184,7 @@ function _pcOuvrirForm(pre) {
     + '<input id="pc-' + k + '" autocomplete="off" placeholder="' + _pcEsc(ph || '') + '" value="' + _pcEsc(_pcForm[k]) + '"></div>';
   f.innerHTML = '<div class="pc-form-tete">' + (_pcForm.photo ? '<img src="' + _pcEsc(_pcForm.photo) + '" alt="Étiquette">' : '')
     + '<div class="pc-msg" id="pc-form-msg"></div></div>'
-    + champ('designation', 'Désignation', 'Ex : Plaquettes de frein avant')
+    + champ('designation', 'Désignation', 'Tapez les premières lettres…')
     + '<div class="pc-sugg suggestions-list" id="pc-sugg"></div>'
     + '<div class="pc-duo">' + champ('reference', 'Référence') + champ('marque', 'Marque') + '</div>'
     + '<div class="pc-ean" id="pc-ean"' + (_pcForm.ean ? '' : ' style="display:none;"') + '>Code-barres ' + _pcEsc(_pcForm.ean) + '</div>'
@@ -7193,8 +7198,19 @@ function _pcOuvrirForm(pre) {
   document.getElementById('pc-ajouter').onclick = _pcAjouterDuForm;
   document.getElementById('pc-annuler-form').onclick = _pcFermerForm;
   ['designation', 'reference'].forEach(k => {
-    document.getElementById('pc-' + k).addEventListener('input', function () { this.classList.remove('pc-doute'); document.getElementById('pc-dt-' + k).textContent = ''; _pcSuggerer(this.value); });
+    document.getElementById('pc-' + k).addEventListener('input', function () { this.classList.remove('pc-doute'); document.getElementById('pc-dt-' + k).textContent = ''; _pcSuggerer(this.value, k); });
   });
+  // Désignation = menu déroulant : au toucher, les pièces les plus utilisées ; en tapant, celles qui correspondent
+  // Pièce choisie dans le menu puis désignation retapée : son code-barres ne vaut plus
+  document.getElementById('pc-designation').addEventListener('input', function () {
+    if (!_pcForm || !_pcForm.eanDeSugg) return;
+    _pcForm.ean = ''; _pcForm.eanDeSugg = false;
+    const e = document.getElementById('pc-ean'); if (e) e.style.display = 'none';
+  });
+  document.getElementById('pc-designation').addEventListener('focus', function () { _pcSuggerer(this.value, 'designation'); });
+  ['reference', 'marque'].forEach(k => document.getElementById('pc-' + k).addEventListener('focus', function () {
+    const c = document.getElementById('pc-sugg'); if (c && !this.value) c.innerHTML = '';
+  }));
   document.getElementById('pc-marque').addEventListener('input', function () { this.classList.remove('pc-doute'); document.getElementById('pc-dt-marque').textContent = ''; });
   f.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -7212,24 +7228,50 @@ function _pcRemplirForm(v) {
   if (v.ean && !_pcForm.ean) { _pcForm.ean = v.ean; const e = document.getElementById('pc-ean'); if (e) { e.textContent = 'Code-barres ' + v.ean; e.style.display = ''; } }
   if (v.quantiteParBoite && v.quantiteParBoite > 1) _pcMessage('Boîte de ' + v.quantiteParBoite + ' : indiquez le nombre de pièces utilisées.', 'att');
 }
-function _pcSuggerer(q) {
+/* Menu déroulant de la désignation : pièces déjà enregistrées au fil des chantiers.
+   Champ vide → les 8 plus utilisées ; sinon celles dont un mot COMMENCE par ce qui est tapé
+   (en premier), puis celles qui le contiennent, ou dont la référence commence pareil.
+   Une désignation inconnue devient une nouvelle pièce, proposée aux chantiers suivants. */
+function _pcSuggerer(q, champ) {
   const cont = document.getElementById('pc-sugg');
   if (!cont) return;
   const n = _pcNorm(q).trim(), cle = _pcCleRef(q);
-  if (n.length < 2) { cont.innerHTML = ''; return; }
-  const res = _scanRefs().filter(r => _pcNorm(r.designation).includes(n) || (cle && _pcCleRef(r.reference).startsWith(cle))).slice(0, 5);
+  const refs = _scanRefs().filter(r => r && (r.designation || r.reference));
+  let res;
+  if (!n) res = champ === 'designation' ? refs.slice(0, 8) : [];
+  else {
+    const debut = [], dedans = [];
+    refs.forEach(r => {
+      const d = _pcNorm(r.designation || '');
+      if (d.startsWith(n) || d.split(/[\s\-\/(]+/).some(m => m.startsWith(n))) debut.push(r);
+      else if (d.includes(n) || (cle && _pcCleRef(r.reference).startsWith(cle))) dedans.push(r);
+    });
+    res = debut.concat(dedans).slice(0, 8);
+  }
   cont.innerHTML = '';
+  const surligner = t => {
+    const s = String(t || ''), i = n ? _pcNorm(s).indexOf(n) : -1;
+    return i < 0 ? _pcEsc(s) : _pcEsc(s.slice(0, i)) + '<mark>' + _pcEsc(s.slice(i, i + n.length)) + '</mark>' + _pcEsc(s.slice(i + n.length));
+  };
   res.forEach(r => {
     const it = document.createElement('div');
     it.className = 'suggestion-item';
-    it.innerHTML = '<span class="ico">🔧</span><span>' + _pcEsc(r.designation) + '</span><small>' + _pcEsc(r.reference || r.ean) + '</small>';
+    it.innerHTML = '<span class="ico">🔧</span><span>' + surligner(r.designation || r.reference) + (r.marque ? ' <small>' + _pcEsc(r.marque) + '</small>' : '') + '</span><small>' + _pcEsc(r.reference || r.ean || '') + '</small>';
     it.onclick = function () {
       ['designation', 'reference', 'marque'].forEach(k => { const el = document.getElementById('pc-' + k); if (el) { el.value = r[k] || el.value; el.classList.remove('pc-doute'); } });
-      if (r.ean && !_pcForm.ean) _pcForm.ean = r.ean;
+      if (r.ean && !_pcForm.ean) { _pcForm.ean = r.ean; _pcForm.eanDeSugg = true; }
       cont.innerHTML = '';
     };
     cont.appendChild(it);
   });
+  // Désignation tapée et inconnue : elle sera créée à l'ajout de la pièce
+  if (champ === 'designation' && n.length >= 2 && !refs.some(r => _pcNorm(r.designation || '') === n)) {
+    const it = document.createElement('div');
+    it.className = 'suggestion-item nouv';
+    it.innerHTML = '<span class="ico">➕</span><span>Nouvelle pièce « ' + _pcEsc(String(q).trim()) + ' »</span><small>proposée ensuite</small>';
+    it.onclick = function () { cont.innerHTML = ''; const el = document.getElementById('pc-reference'); if (el) el.focus(); };
+    cont.appendChild(it);
+  }
 }
 function _pcAjouterDuForm() {
   if (!_pcForm) return;
@@ -7244,11 +7286,17 @@ function _pcAjouterDuForm() {
   if (deja) deja.qte = Math.min(999, (deja.qte || 1) + p.qte);
   else _pcPieces.push(p);
   // Mémorisée pour l'entreprise : reconnue directement la prochaine fois
-  if (navigator.onLine !== false) {
+  if (navigator.onLine !== false)
     _scanPost('reference', { piece: { reference: p.reference, marque: p.marque, designation: p.designation, ean: p.ean } }, 8000).catch(() => {});
-    const refs = _scanRefs();
-    if (_scanEtat && !refs.some(r => (cle && _pcCleRef(r.reference) === cle) || (p.ean && r.ean === p.ean)))
+  // proposée tout de suite (menu déroulant), y compris sans réseau
+  if (!_scanEtat) _scanEtat = _scanEtatLocal();
+  if (_scanEtat) {
+    if (!Array.isArray(_scanEtat.references)) _scanEtat.references = [];
+    const refs = _scanEtat.references, nd = _pcNorm(p.designation);
+    if (!refs.some(r => (cle && _pcCleRef(r.reference) === cle) || (p.ean && r.ean === p.ean) || (!cle && !p.ean && _pcNorm(r.designation || '') === nd))) {
       refs.unshift({ reference: p.reference, marque: p.marque, designation: p.designation, ean: p.ean });
+      try { localStorage.setItem('scanPiecesEtat', JSON.stringify(_scanEtat)); } catch (_) {}
+    }
   }
   _pcFermerForm();
   _pcRendreListe();
@@ -7458,7 +7506,20 @@ function _ajScanValeurs() {
   const motifs = _ajMotifs.slice().concat(autre ? [autre] : []);
   const tarif = (document.getElementById('aj-tarif') || {}).value || _tarifMax(_ajMotifs);
   if (!motifs.length && !tarif) return {};
+  if (autre) _scanRetenirMotif(autre, tarif);
   return { motifs, tarifMO: tarif };
+}
+
+/* « Autre travail » saisi : ajouté tout de suite à la liste proposée (le serveur le mémorise
+   aussi à l'envoi, pour tous les téléphones de l'entreprise). */
+function _scanRetenirMotif(libelle, tarif) {
+  libelle = String(libelle || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!libelle) return;
+  if (!_scanEtat) _scanEtat = _scanEtatLocal() || { code: _scanCode(), motifs: [], references: [] };
+  if (!Array.isArray(_scanEtat.motifs) || !_scanEtat.motifs.length) _scanEtat.motifs = _SCAN_MOTIFS_DEFAUT.slice();
+  if (_scanEtat.motifs.some(m => _pcNorm(m.libelle).trim() === _pcNorm(libelle).trim())) return;
+  _scanEtat.motifs.push({ groupe: "Ajoutés par l'atelier", libelle, tarif: /^T[1-4]$/.test(tarif) ? tarif : 'T1', perso: true });
+  try { localStorage.setItem('scanPiecesEtat', JSON.stringify(_scanEtat)); } catch (_) {}
 }
 
 /* ── Bouton « 🛠 Travaux » d'un véhicule ajouté : revoir / compléter les travaux après coup ── */
@@ -7506,6 +7567,7 @@ function validerTravaux() {
   const autre = (document.getElementById('tv-autre').value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   s.motifs = _tvMotifs.slice().concat(autre ? [autre] : []);
   s.tarifMO = document.getElementById('tv-tarif').value || '';
+  if (autre) _scanRetenirMotif(autre, s.tarifMO);
   fermerTravaux();
   sauverJourLocal();
   rendreAjout();

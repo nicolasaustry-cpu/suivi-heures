@@ -1,6 +1,6 @@
 import express from "express";
 import Licence from "../models/licence.js";
-import { PieceRef, ScanCompteur } from "../models/scanPieces.js";
+import { PieceRef, ScanCompteur, MotifPerso, cleMotif } from "../models/scanPieces.js";
 import { resoudreEntrepriseParCode, optionsLicence } from "./saisies.js";
 import { lireEtiquette, lirePlaque } from "../services/lectureEtiquette.js";
 
@@ -47,6 +47,19 @@ function motifsEntreprise(doc) {
       libelle: String(x.libelle).trim().slice(0, 80),
       tarif:   _RE_TARIF.test(x.tarif) ? x.tarif : "T1"
     }));
+}
+
+/* Liste proposée sur le mobile : liste de base, puis les travaux ajoutés par l'atelier
+   (« Autre travail »), les plus utilisés en premier (20 au plus). */
+const MAX_MOTIFS_PERSO = 20;
+async function motifsProposes(doc) {
+  const base = motifsEntreprise(doc);
+  const connus = new Set(base.map(m => cleMotif(m.libelle)));
+  const perso = await MotifPerso.find({ clientId: doc.clientId }, "cle libelle tarif utilisations")
+    .sort({ utilisations: -1, majLe: -1 }).limit(200).lean();
+  const ajouts = perso.filter(m => m.cle && !connus.has(m.cle)).slice(0, MAX_MOTIFS_PERSO)
+    .map(m => ({ groupe: "Ajoutés par l'atelier", libelle: m.libelle, tarif: _RE_TARIF.test(m.tarif) ? m.tarif : "T1", perso: true }));
+  return base.concat(ajouts);
 }
 
 /* Auth + contrôle de l'option. Renvoie { doc, sal } ou { err: [code, message] }. */
@@ -102,7 +115,7 @@ router.post("/etat", async (req, res) => {
       .sort({ utilisations: -1, majLe: -1 }).limit(5000).lean();
     res.json({
       ok: true, actif: true,
-      motifs: motifsEntreprise(a.doc),
+      motifs: await motifsProposes(a.doc),
       references: refs.map(r => ({ reference: r.reference, marque: r.marque, designation: r.designation, ean: r.ean }))
     });
   } catch (err) {
@@ -171,7 +184,10 @@ router.post("/reference", async (req, res) => {
     const designation = propre(p.designation).slice(0, 120);
     const eanBrut     = String(p.ean || "").replace(/\D/g, "");
     const ean         = (eanBrut.length === 8 || eanBrut.length === 13) ? eanBrut : "";
-    const cle = cleRef(reference) || (ean ? "EAN:" + ean : "");
+    // Sans référence ni code-barres, la désignation seule identifie la pièce (petites fournitures :
+    // « Ampoule H7 », « Liquide de frein »…) : elle sera proposée aux chantiers suivants.
+    const cleDes = designation.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+    const cle = cleRef(reference) || (ean ? "EAN:" + ean : "") || (cleDes ? "DES:" + cleDes : "");
     if (!cle || !designation) return res.json({ ok: true, enregistree: false });   // rien d'identifiable : pas de fiche
 
     const $set = { reference, designation, majLe: new Date() };

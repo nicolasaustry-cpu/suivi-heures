@@ -681,6 +681,7 @@ router.post("/envoyer", async (req, res) => {
     // Champs Scan'Pièces non envoyés : on ne les écrit pas (valeurs par défaut du modèle)
     const sansNull = c => { ["pieces", "motifs", "tarifMO"].forEach(k => { if (c && c[k] == null) delete c[k]; }); return c; };
 
+    let motifsAvant = [];   // travaux déjà enregistrés pour ce passage (seuls les nouveaux sont comptés)
     if (!saisie) {
       recalcDuree(sansNull(chantier));
       saisie = new Saisie({
@@ -699,6 +700,7 @@ router.post("/envoyer", async (req, res) => {
       if (idx >= 0) {
         // Fusionner : on ne remplace que les champs fournis (non vides)
         const existant = saisie.chantiers[idx];
+        motifsAvant = Array.isArray(existant.motifs) ? existant.motifs.slice() : [];
         saisie.chantiers[idx] = {
           nom:            chantier.nom            || existant.nom,
           heureArrivee:   chantier.heureArrivee   || existant.heureArrivee || "",
@@ -725,6 +727,15 @@ router.post("/envoyer", async (req, res) => {
     }
 
     await saisie.save();
+
+    // Scan'Pièces : travaux saisis mémorisés → les nouveaux enrichissent la liste des prochains chantiers
+    if (chantier && Array.isArray(chantier.motifs) && chantier.motifs.length) {
+      try {
+        const { memoriserMotifs } = await import("../models/scanPieces.js");
+        const nouveaux = chantier.motifs.filter(m => !motifsAvant.includes(m));
+        if (nouveaux.length) await memoriserMotifs(doc.clientId, nouveaux, chantier.tarifMO);
+      } catch (e) { console.error("[motifs]", e.message); }
+    }
 
     // Client garagiste : un véhicule ajouté sur le mobile rejoint le planning prévu (→ OR)
     let casePlanning = null;
