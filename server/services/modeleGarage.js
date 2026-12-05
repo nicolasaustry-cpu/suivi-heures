@@ -15,14 +15,21 @@
      • tempsReference : pour chaque type, uniquement « constructeur » et « taux »
        (le temps constaté et le nombre d'interventions restent propres à chaque garage)
      • tauxMO : les libellés T1 à T4
-   Garde-fous :
-     • une seule fois par compte (marque entreprise.modeleGarageApplique) ;
-     • jamais sur un compte qui a déjà sa liste de types ou ses temps de référence ;
-     • jamais sur le compte modèle lui-même.
+   Mise à niveau des comptes existants (à chaque chargement, sans rien écraser) :
+     • un type du modèle absent du compte est ajouté à sa liste ;
+     • un temps constructeur (ou un taux) vide est complété ; une valeur déjà saisie
+       par le garage n'est JAMAIS remplacée ;
+     • chaque type du modèle n'est proposé qu'une fois (entreprise.modeleGarageVu) :
+       un type que le garage a supprimé ne revient pas ;
+     • jamais sur le compte modèle lui-même ; écriture seulement s'il y a du nouveau.
    ═══════════════════════════════════════════════════════════════════════ */
 import Donnees from "../models/donnees.js";
 
 const COMPTES_TEST = ["TEST1-26", "TEST2-26"];
+// Liste affichée par défaut tant qu'un compte n'a pas enregistré la sienne (même liste que assets/operations.js)
+const TYPES_DEFAUT = ["Entretien", "Vidange", "Amortisseurs", "Freinage", "Pneumatiques",
+  "Distribution", "Embrayage", "Climatisation", "Diagnostic", "Carrosserie"];
+const _cle = s => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
 
 function _plain(o) {
   if (!o || typeof o !== "object") return {};
@@ -61,29 +68,57 @@ async function lireModele(clientIdExclu) {
   return null;
 }
 
-/* Applique le modèle au compte si besoin. Renvoie true si le compte a été complété.
+/* Met le compte à niveau avec le modèle. Renvoie true si quelque chose a été ajouté.
    doc : document Donnees du compte (ou null s'il n'existe pas encore). */
 export async function appliquerModeleGarage(clientId, doc) {
   const ent = doc ? _plain(doc.entreprise) : {};
-  if (ent.modeleGarageApplique) return false;
-  if (Array.isArray(ent.typesOperation) || _nonVide(ent.tempsReference)) return false;
-
   const trouve = await lireModele(clientId);
   if (!trouve) return false;
+  const m = trouve.modele;
 
-  const maj = {
-    "entreprise.typesOperation": trouve.modele.typesOperation,
-    "entreprise.tempsReference": trouve.modele.tempsReference,
-    "entreprise.modeleGarageApplique": { depuis: trouve.code, le: new Date().toISOString() },
-    updatedAt: new Date()
-  };
-  if (trouve.modele.tauxMO && !_nonVide(ent.tauxMO)) maj["entreprise.tauxMO"] = trouve.modele.tauxMO;
+  // Types du modèle déjà proposés à ce compte (les comptes complétés par la 1re version l'ont tous reçus)
+  const vu = ent.modeleGarageVu && Array.isArray(ent.modeleGarageVu.types) ? ent.modeleGarageVu.types
+           : (ent.modeleGarageApplique && Array.isArray(ent.typesOperation) ? ent.typesOperation : []);
+  const vus = new Set(vu.map(_cle));
 
-  if (doc && doc._id) {
-    await Donnees.updateOne({ _id: doc._id }, { $set: maj });
-  } else {
-    await Donnees.updateOne({ clientId }, { $set: maj }, { upsert: true });
+  // Liste de départ : celle du compte ; à défaut la liste par défaut s'il a déjà des temps, sinon celle du modèle
+  const vierge = !Array.isArray(ent.typesOperation) && !_nonVide(ent.tempsReference);
+  const liste = Array.isArray(ent.typesOperation) ? ent.typesOperation.slice()
+              : (vierge ? [] : TYPES_DEFAUT.slice());
+  const temps = Object.assign({}, _plain(ent.tempsReference));
+  let ajouts = 0;
+
+  m.typesOperation.forEach(type => {
+    const k = _cle(type);
+    if (!k || vus.has(k)) return;
+    vus.add(k);
+    let libelle = liste.find(t => _cle(t) === k);
+    if (!libelle) { liste.push(type); libelle = type; ajouts++; }
+    const src = m.tempsReference[type] || {};
+    const cleTemps = Object.keys(temps).find(t => _cle(t) === k) || libelle;
+    const r = Object.assign({}, temps[cleTemps]);
+    let change = false;
+    if ((r.constructeur == null || r.constructeur === "" || !(parseFloat(r.constructeur) > 0)) && src.constructeur != null) { r.constructeur = src.constructeur; change = true; }
+    if (!r.taux && src.taux) { r.taux = src.taux; change = true; }
+    if (change) { temps[cleTemps] = r; ajouts++; }
+  });
+
+  const maj = {};
+  if (ajouts) {
+    maj["entreprise.typesOperation"] = liste;
+    maj["entreprise.tempsReference"] = temps;
   }
-  console.log(`Modèle garage ${trouve.code} recopié dans ${clientId} (${Object.keys(trouve.modele.tempsReference).length} temps de référence)`);
-  return true;
+  if (m.tauxMO && !_nonVide(ent.tauxMO)) { maj["entreprise.tauxMO"] = m.tauxMO; ajouts++; }
+  const vusListe = [...vus];
+  const dejaVus = new Set(vu.map(_cle));
+  const nouveauxVus = vusListe.some(k => !dejaVus.has(k));
+  if (!ajouts && !nouveauxVus) return false;
+
+  maj["entreprise.modeleGarageVu"] = { depuis: trouve.code, types: vusListe, le: new Date().toISOString() };
+  if (ajouts) maj.updatedAt = new Date();
+
+  if (doc && doc._id) await Donnees.updateOne({ _id: doc._id }, { $set: maj });
+  else await Donnees.updateOne({ clientId }, { $set: maj }, { upsert: true });
+  if (ajouts) console.log(`Modèle garage ${trouve.code} → ${clientId} : ${ajouts} ajout(s)`);
+  return ajouts > 0;
 }
