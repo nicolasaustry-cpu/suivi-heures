@@ -1938,6 +1938,11 @@ function saveHeure(k, ch, h) {
   const clientNomAv = (heures[k] && heures[k].clientNom) ? heures[k].clientNom : '';
   const vehAv = {};
   if (heures[k]) ['vehMarque', 'vehKm', 'vehVin', 'orNum'].forEach(c => { if (heures[k][c]) vehAv[c] = heures[k][c]; });
+  // Saisies du mobile (garagiste) : petit chantier ajouté sur le téléphone, temps passés et pièces
+  // prises en stock. Conservés tant que la case reste sur le même véhicule (sinon l'OR les perdait).
+  const mobileAv = {};
+  if (heures[k] && chantierAv && String(ch || '').trim().toUpperCase() === chantierAv)
+    ['ajoutMobile', 'realise', 'pieces'].forEach(c => { if (heures[k][c] != null) mobileAv[c] = heures[k][c]; });
   // Lien avec l'agenda du dirigeant : conservé quand on modifie le nom ou les heures,
   // pour que l'agenda retrouve (et mette à jour / retire) sa case au planning.
   const agendaIdAv = (heures[k] && heures[k].agendaId) ? heures[k].agendaId : '';
@@ -1949,6 +1954,7 @@ function saveHeure(k, ch, h) {
   if (heures[k] && heures[k].reservioUid) _RSV_CHAMPS.forEach(c => { if (heures[k][c] !== undefined) reservioAv[c] = heures[k][c]; });
   heures[k] = { chantier: ch, heures: parseFloat(h) || 0 };
   Object.assign(heures[k], reservioAv);
+  Object.assign(heures[k], mobileAv);
   if (motifAv) heures[k].motif = motifAv;
   if (excluAv) heures[k].exclu = true;   // le marquage « exclu du calcul » survit aux modifs de nom/heures
   if (motifExcluAv) heures[k].motifExclu = motifExcluAv;

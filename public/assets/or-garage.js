@@ -122,7 +122,11 @@
     const nomSal = id => { const x = salaries.find(s => String(s.id) === String(id)); return x ? ((x.prenom || '') + ' ' + (x.nom || '')).trim() : ''; };
     const fmtD = d => d ? d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
     let totalH = 0;
-    const lignesPlan = paves.map(c => {
+    // Petits travaux ajoutés depuis le mobile (case ajoutMobile) : leur « prévu » n'est que la copie du
+    // temps réalisé. Sur l'OR, ce temps figure seulement dans « Heures des techniciens » (verso) ;
+    // le planning prévu, lui, garde la case telle quelle.
+    const pavesPlan = paves.filter(c => !heures[c].ajoutMobile);
+    const lignesPlan = pavesPlan.map(c => {
       const e = heures[c];
       const m = c.match(/^(\d+?)\d{4}_\d{2}_\d{2}ch\d+$/);
       const h = parseFloat(e.heures) || 0; totalH += h;
@@ -298,7 +302,7 @@
       <div class="lignes-vides">${'<div></div>'.repeat(30)}</div>`
       : `${notesClientHTML}<div class="lignes-vides">${'<div></div>'.repeat(30)}</div>`}
     </div>
-    ${atelier ? `<h2>Interventions planifiées</h2>
+    ${atelier && pavesPlan.length ? `<h2>Interventions planifiées</h2>
     <table><thead><tr><th>Date</th><th>Technicien</th><th>RDV</th><th class="n">Heures prévues</th></tr></thead>
       <tbody>${lignesPlan}</tbody></table>
     <div class="total">Total prévu : ${esc(_libDuree(totalH))}</div>` : ''}
@@ -312,7 +316,7 @@
     <h2>Heures des techniciens${lignesReal.length ? ' <span style="text-transform:none;font-weight:400;color:#475569;">— saisies Suiv\'Heures au ' + esc(new Date().toLocaleDateString('fr-FR')) + '</span>' : ''}</h2>
     <table class="grille"><thead><tr><th style="width:32%">Nom</th><th style="width:17%">Date</th><th style="width:17%">Heure début</th><th style="width:17%">Heure fin</th><th style="width:17%">Total</th></tr></thead>
       <tbody>${lignesReal.map(r => `<tr><td>${esc(r.nom)}</td><td>${esc(r.date)}</td><td>${esc(r.debut || '')}</td><td>${esc(r.fin || '')}</td><td class="n">${esc(r.total)}</td></tr>`).join('')}${vide(Math.max(3, 10 - lignesReal.length), 5)}</tbody></table>
-    ${lignesReal.length ? `<div class="total">Total réalisé : ${esc(_libDuree(lignesReal.reduce((t, r) => t + (r.h || 0), 0)))} · prévu : ${esc(_libDuree(totalH))}</div>` : ''}
+    ${lignesReal.length ? `<div class="total">Total réalisé : ${esc(_libDuree(lignesReal.reduce((t, r) => t + (r.h || 0), 0)))}${pavesPlan.length ? ` · prévu : ${esc(_libDuree(totalH))}` : ''}</div>` : ''}
     <h2>Fournitures utilisées${fournitures.length ? ' <span style="text-transform:none;font-weight:400;color:#475569;">— pièces prises en stock saisies sur mobile</span>' : ''}</h2>
     <table class="grille"><thead><tr><th style="width:56%">Nom / désignation</th><th style="width:30%">Référence</th><th style="width:14%" class="n">Qté</th></tr></thead>
       <tbody>${fournitures.map(f => `<tr><td>${esc(f.designation || f.reference)}${f.marque ? ` <span style="color:#475569;">(${esc(f.marque)})</span>` : ''}</td><td>${esc(f.reference)}</td><td class="n">${esc(f.qte)}</td></tr>`).join('')}${vide(Math.max(3, 12 - fournitures.length), 3)}</tbody></table>
