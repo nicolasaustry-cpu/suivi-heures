@@ -14,7 +14,7 @@ const router = express.Router();
    Ajouter une option = ajouter sa clé ici + sa ligne dans OPTIONS_LICENCE d'admin.html.
    Écriture avec { strict: false } : le champ fonctionne même s'il n'est pas
    (encore) déclaré dans models/licence.js. */
-const OPTIONS_LICENCE = ["repasPause", "reservio", "garage"];   // repasPause = indemnisation repas à la déclaration de pause (mobile) ; reservio = connexion Reservio (page Entreprise) ; garage = client garagiste (types d'opération au planning + rapports)
+const OPTIONS_LICENCE = ["repasPause", "reservio", "garage", "scanPieces"];   // repasPause = indemnisation repas à la déclaration de pause (mobile) ; reservio = connexion Reservio (page Entreprise) ; garage = client garagiste (types d'opération au planning + rapports) ; scanPieces = Scan'Pièces, option payante 1,50 € HT/mois/salarié (pièces par scan / photo d'étiquette, chantier par plaque)
 
 function lireOptions(src) {
   const o = {};
