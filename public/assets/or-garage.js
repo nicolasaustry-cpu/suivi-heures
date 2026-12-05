@@ -145,6 +145,16 @@
     const notesClientHTML = notesClient.length ? `<ul>${notesClient.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
     const notesGenHTML = notesGen.length ? `<ul>${notesGen.map(n => `<li>${n.date ? `<strong>${esc(n.date)} :</strong> ` : ''}${esc(n.texte)}</li>`).join('')}</ul>` : '';
     const lignesReal = Array.isArray(realise) ? realise : [];
+    // Pièces prises en stock, saisies sur le mobile (Scan'Pièces) : regroupées sur tous les pavés de l'OR
+    const fournitures = [];
+    paves.forEach(c => (Array.isArray(heures[c].pieces) ? heures[c].pieces : []).forEach(p => {
+      if (!p || !(p.designation || p.reference)) return;
+      const cle = (String(p.reference || '').trim() || String(p.designation || '').trim()).toUpperCase();
+      const ex = fournitures.find(f => f.cle === cle);
+      const q = parseInt(p.qte, 10) || 1;
+      if (ex) ex.qte += q;
+      else fournitures.push({ cle, designation: String(p.designation || '').trim(), marque: String(p.marque || '').trim(), reference: String(p.reference || '').trim(), qte: q });
+    }));
     const vide = (n, cols) => Array.from({ length: n }, () => '<tr>' + '<td>&nbsp;</td>'.repeat(cols) + '</tr>').join('');
     const adrGarage = [ent.adresse, [ent.codePostal, ent.ville].filter(Boolean).join(' ')].filter(Boolean).map(esc).join('<br>');
     // Exemplaire atelier : QR de pointage → saisie mobile, début puis fin d'intervention sur ce véhicule
@@ -294,9 +304,9 @@
     <table class="grille"><thead><tr><th style="width:32%">Nom</th><th style="width:17%">Date</th><th style="width:17%">Heure début</th><th style="width:17%">Heure fin</th><th style="width:17%">Total</th></tr></thead>
       <tbody>${lignesReal.map(r => `<tr><td>${esc(r.nom)}</td><td>${esc(r.date)}</td><td>${esc(r.debut || '')}</td><td>${esc(r.fin || '')}</td><td class="n">${esc(r.total)}</td></tr>`).join('')}${vide(Math.max(3, 10 - lignesReal.length), 5)}</tbody></table>
     ${lignesReal.length ? `<div class="total">Total réalisé : ${esc(_libDuree(lignesReal.reduce((t, r) => t + (r.h || 0), 0)))} · prévu : ${esc(_libDuree(totalH))}</div>` : ''}
-    <h2>Fournitures utilisées</h2>
+    <h2>Fournitures utilisées${fournitures.length ? ' <span style="text-transform:none;font-weight:400;color:#475569;">— pièces prises en stock saisies sur mobile</span>' : ''}</h2>
     <table class="grille"><thead><tr><th style="width:56%">Nom / désignation</th><th style="width:30%">Référence</th><th style="width:14%" class="n">Qté</th></tr></thead>
-      <tbody>${vide(12, 3)}</tbody></table>
+      <tbody>${fournitures.map(f => `<tr><td>${esc(f.designation || f.reference)}${f.marque ? ` <span style="color:#475569;">(${esc(f.marque)})</span>` : ''}</td><td>${esc(f.reference)}</td><td class="n">${esc(f.qte)}</td></tr>`).join('')}${vide(Math.max(3, 12 - fournitures.length), 3)}</tbody></table>
     <h2>Remarques</h2>
     <div class="remarques"></div>
     <div class="pied-verso">Si vous manquez de lignes, demandez une nouvelle feuille à l'accueil.</div>
