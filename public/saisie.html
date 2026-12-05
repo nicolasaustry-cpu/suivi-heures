@@ -1364,7 +1364,7 @@
 <div class="install-banner" id="install-banner" style="display:none;">
   <div class="install-banner-icone">📲</div>
   <div class="install-banner-texte">
-    <div class="install-banner-titre">Installer l'app Suiv'Heures</div>
+    <div class="install-banner-titre" id="install-banner-titre">Installer l'app Suiv'Heures</div>
     <div class="install-banner-sous" id="install-banner-sous">Pour un accès rapide depuis votre écran d'accueil</div>
   </div>
   <button class="install-banner-btn" id="install-banner-btn" onclick="declencherInstall()">Installer</button>
@@ -1383,6 +1383,24 @@
     </ol>
     <p style="font-size:0.82rem;color:#6b7280;text-align:center;margin-top:8px;">L'app apparaîtra comme une vraie application 👍</p>
     <button onclick="document.getElementById('ios-modal').style.display='none';">J'ai compris</button>
+  </div>
+</div>
+
+<!-- ── MODAL FAVORIS iPhone (client garagiste) ──
+     Sur iPhone, l'appli de l'écran d'accueil et Safari ne partagent pas leurs données,
+     alors que le scan du QR code des OR ouvre toujours Safari. Pour les garages, on
+     propose donc un favori Safari : une seule session, une seule identification. -->
+<div class="ios-modal-bg" id="ios-modal-favoris" style="display:none;" onclick="if(event.target===this)this.style.display='none';">
+  <div class="ios-modal">
+    <h3>⭐ Ajouter Suiv'Heures aux favoris</h3>
+    <p style="font-size:0.88rem;color:#6b7280;">Les QR codes des OR s'ouvrent dans Safari : gardez Suiv'Heures dans les favoris de Safari, vous restez connecté.</p>
+    <ol>
+      <li>Touchez l'icône <span class="icone-action">⬆️ Partager</span> de Safari (selon la version, dans le menu <span class="icone-action">···</span>)</li>
+      <li>Touchez <span class="icone-action">Ajouter aux favoris</span></li>
+      <li>Touchez <span class="icone-action">Enregistrer</span></li>
+    </ol>
+    <p style="font-size:0.82rem;color:#6b7280;text-align:center;margin-top:8px;">Pour revenir sur Suiv'Heures : touchez la barre d'adresse de Safari, il apparaît dans vos favoris.</p>
+    <button onclick="favorisFait()">C'est fait</button>
   </div>
 </div>
 
@@ -3959,6 +3977,8 @@ function modeGarageMobile() {
 }
 function _appliquerModeGarage() {
   document.body.classList.toggle('mode-garage', modeGarageMobile());
+  // Le mode garage n'est connu qu'après la connexion : on remet le bandeau d'installation à jour (iPhone → favoris)
+  try { const b = document.getElementById('install-banner'); if (b && b.style.display === 'flex') afficherInstall(); } catch (_) {}
 }
 function optionRepasPause() {
   try { return localStorage.getItem('optRepasPause') === '1'; } catch (_) { return false; }
@@ -4414,7 +4434,15 @@ function afficherInstall() {
   const sous     = document.getElementById('install-banner-sous');
   if (!banniere) return;
 
-  if (estIOS()) {
+  const titre = document.getElementById('install-banner-titre');
+  if (titre) titre.textContent = "Installer l'app Suiv'Heures";
+  if (estIOS() && _favorisIPhone()) {
+    // Client garagiste sur iPhone : favori Safari plutôt qu'écran d'accueil (cf. #ios-modal-favoris)
+    if (localStorage.getItem('favorisFait') === '1') { banniere.style.display = 'none'; return; }
+    if (titre) titre.textContent = "Ajouter Suiv'Heures aux favoris";
+    sous.textContent = 'Pour le retrouver en un geste, connecté, dans Safari';
+    btn.textContent = 'Comment ?';
+  } else if (estIOS()) {
     sous.textContent = 'Touchez "Installer" pour voir la procédure (Safari iPhone)';
     btn.textContent = 'Installer';
   } else if (_installPrompt) {
@@ -4428,7 +4456,21 @@ function afficherInstall() {
   banniere.style.display = 'flex';
 }
 
+/* iPhone + client garagiste : favori Safari (le QR code des OR ouvre Safari) */
+function _favorisIPhone() {
+  return estIOS() && typeof modeGarageMobile === 'function' && modeGarageMobile();
+}
+function favorisFait() {
+  localStorage.setItem('favorisFait', '1');
+  document.getElementById('ios-modal-favoris').style.display = 'none';
+  document.getElementById('install-banner').style.display = 'none';
+}
+
 async function declencherInstall() {
+  if (_favorisIPhone()) {
+    document.getElementById('ios-modal-favoris').style.display = 'flex';
+    return;
+  }
   if (estIOS()) {
     document.getElementById('ios-modal').style.display = 'flex';
     return;
