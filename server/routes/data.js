@@ -7,6 +7,7 @@ import OrdreMobile from "../models/ordremobile.js";
 import Henrri from "../models/henrri.js";
 import { synchroniserClientReservio, apercuClientReservio, appliquerChoixReservio } from "../jobs/syncReservio.js";
 import { uidsReservio, retraitsEntre, journaliserRetraits, pageOrigine } from "../services/journalReservio.js";
+import { appliquerModeleGarage } from "../services/modeleGarage.js";
 
 const router = express.Router();
 
@@ -185,9 +186,20 @@ router.get("/", verifyToken, async (req, res) => {
       const tous = await Donnees.find({});
       doc = tous.find(d => (d.clientId || "").toUpperCase() === clientId) || null;
     }
-    if (!doc) doc = { entreprise: {}, salaries: [], heures: {}, chantiers: [], previsionnel: {} };
     // Marque blanche : flag + logo du prescripteur, livrés à chaque chargement
     const licence = await Licence.findOne({ codeClient: clientId });
+    // Client garagiste sans temps de référence : recopie ceux du compte modèle (services/modeleGarage.js).
+    // N'échoue jamais le chargement.
+    try {
+      const o = licence ? licence.get("options") : null;
+      const brutOpt = o && typeof o === "object" ? (o.toObject ? o.toObject() : o) : {};
+      if (brutOpt.garage && await appliquerModeleGarage(clientId, doc)) {
+        doc = await Donnees.findOne({ clientId }) || doc;
+      }
+    } catch (e) {
+      console.error("Modèle garage non appliqué :", e && e.message);
+    }
+    if (!doc) doc = { entreprise: {}, salaries: [], heures: {}, chantiers: [], previsionnel: {} };
     // Henrri : indique si la connexion est active, pour que le menu (sync.js)
     // puisse afficher ou masquer le lien « Clients » sans appel séparé.
     const henrri = await Henrri.findOne({ clientId });
