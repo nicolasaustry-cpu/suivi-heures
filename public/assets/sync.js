@@ -989,7 +989,8 @@ const SYNC = (() => {
       { href: 'bev.html',      label: 'Éléments Pointage Paie', masqueOption: 'garage' }
     ] },
     { label: 'Contrat', items: [
-      { href: 'tarifs.html', label: 'Tarifs' }
+      { href: 'tarifs.html', label: 'Tarifs', masqueOption: 'garage' },
+      { href: 'tarifs-garage.html', label: 'Tarifs', requiertOption: 'garage' }   // garagiste : grille garage + option Scan'Pièces
     ] }
   ];
 
