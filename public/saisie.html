@@ -1296,6 +1296,7 @@
   .btn-note.btn-pieces.actif { background: #f59e0b; border-color: #f59e0b; color: #3a2603; font-weight: 700; }
   .scan-resume { font-size: 0.74rem; color: #64748b; line-height: 1.4; margin: 6px 2px 2px; overflow-wrap: anywhere; }
   .pc-sous { text-align: center; color: #6b7280; font-size: 0.82rem; margin: -0.5rem 0 0.9rem; font-weight: 700; }
+  .pc-deja { width: 100%; box-sizing: border-box; padding: 11px 10px; margin-bottom: 8px; border: 1px solid #fcd34d; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 0.92rem; font-weight: 700; }
   .pc-lab { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; margin: 10px 2px 6px; }
   .pc-motifs { display: flex; flex-wrap: wrap; gap: 6px; }
   .pc-motif { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 9px; padding: 8px 10px; font-size: 0.8rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
@@ -1701,6 +1702,7 @@
     <div class="pc-info">Les pièces commandées chez le fournisseur sont déjà dans l'OR du garage : inutile de les ajouter ici.</div>
     <div class="pc-form" id="pc-form" style="display:none;"></div>
     <div id="pc-ajouts">
+      <select id="pc-deja" class="pc-deja" onchange="pieceDejaChoisie(this)" style="display:none;" aria-label="Pièces déjà utilisées"></select>
       <div class="pc-actions">
         <button type="button" class="pc-btn pc-scan" onclick="scannerCodePiece()">▦ Scanner le code</button>
         <button type="button" class="pc-btn pc-photo" onclick="photoEtiquette()">📷 Photo de l'étiquette</button>
@@ -7046,12 +7048,13 @@ function ouvrirPieces(type, ref) {
   _pcTarif = s.tarifMO || '';
   _pcTarifManuel = !!s.tarifMO && s.tarifMO !== _tarifMax(_pcMotifs);
   document.getElementById('pc-chantier').textContent = s.nom || '';
-  document.getElementById('pc-motifs-zone').style.display = type === 'ajout' ? '' : 'none';
+  // Petits travaux : choisis à l'ajout du véhicule, plus proposés ici (la fenêtre ne sert qu'aux pièces)
+  document.getElementById('pc-motifs-zone').style.display = 'none';
   _pcFermerForm();
   _pcRendreListe();
-  _pcRendreMotifs();
+  _pcRendreDeja();
   document.getElementById('modal-pieces').classList.add('open');
-  _scanChargerEtat().then(_pcRendreMotifs);
+  _scanChargerEtat().then(_pcRendreDeja);
 }
 function fermerPieces() {
   _pcFermerScanner();
@@ -7217,6 +7220,37 @@ function _pcAjouterDuForm() {
       refs.unshift({ reference: p.reference, marque: p.marque, designation: p.designation, ean: p.ean });
   }
   _pcFermerForm();
+  _pcRendreListe();
+}
+/* Menu « Pièces déjà utilisées » : références enregistrées au fil des chantiers
+   (les plus utilisées en premier, liste fournie par /api/scan-pieces/etat). */
+const _PC_DEJA_MAX = 300;
+function _pcRendreDeja() {
+  const sel = document.getElementById('pc-deja');
+  if (!sel) return;
+  const refs = _scanRefs().filter(r => r && (r.designation || r.reference)).slice(0, _PC_DEJA_MAX);
+  sel.innerHTML = '<option value="">📦 Pièces déjà utilisées (' + refs.length + ')…</option>'
+    + refs.map((r, i) => {
+        const det = [r.reference ? 'Réf. ' + r.reference : '', r.marque].filter(Boolean).join(' · ');
+        return '<option value="' + i + '">' + _pcEsc((r.designation || r.reference) + (det && r.designation ? ' — ' + det : '')) + '</option>';
+      }).join('');
+  sel.value = '';
+  sel.style.display = refs.length ? '' : 'none';
+}
+function pieceDejaChoisie(sel) {
+  const r = _scanRefs().filter(r => r && (r.designation || r.reference))[parseInt(sel.value, 10)];
+  sel.value = '';
+  if (!r) return;
+  const p = { designation: r.designation || r.reference, reference: r.reference || '', marque: r.marque || '',
+              ean: r.ean || '', qte: 1, source: 'manuel', photo: '' };
+  const cle = _pcCleRef(p.reference);
+  const deja = _pcPieces.find(x => cle ? _pcCleRef(x.reference) === cle
+                                       : (!x.reference && String(x.designation || '').toUpperCase() === p.designation.toUpperCase()));
+  if (deja) deja.qte = Math.min(999, (deja.qte || 1) + 1);
+  else _pcPieces.push(p);
+  // compte une utilisation de plus : la pièce remonte dans le menu
+  if (navigator.onLine !== false)
+    _scanPost('reference', { piece: { reference: p.reference, marque: p.marque, designation: p.designation, ean: p.ean } }, 8000).catch(() => {});
   _pcRendreListe();
 }
 function saisirPieceMain() { _pcOuvrirForm({ source: 'manuel' }); setTimeout(() => { const el = document.getElementById('pc-designation'); if (el) el.focus(); }, 60); }
