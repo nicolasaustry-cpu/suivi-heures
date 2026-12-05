@@ -96,6 +96,8 @@
 @media print { .volet > summary::after { display:none; } }
 /* Client garagiste (option administrateur) : rubriques sans objet masquées */
 body.mode-garage .masque-garage { display:none !important; }
+.seul-garage { display:none !important; }
+body.mode-garage .seul-garage { display:inline-block !important; }
 @media (max-width:1000px) {
   .ent-grille { columns:2 280px; }
 }
@@ -188,8 +190,10 @@ body.mode-garage .masque-garage { display:none !important; }
     </div>
     <button class="btn btn-primary" onclick="activerLicence()" style="display:none;">Activer la licence</button>
     <button type="button" class="btn" onclick="ouvrirGuide()" style="background:#f59e0b;color:#0f172a;font-weight:700;">📘 Démarrer avec Suiv'Heures</button>
-    <a href="assets/videos/presentation-equipes.mp4" target="_blank" rel="noopener" class="btn" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;text-decoration:none;display:inline-block;">🎬 Vidéo de présentation de Suiv'Heures aux équipes</a>
-    <button type="button" class="btn" onclick="ouvrirTutosVideo()" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;">▶️ Tutos vidéo</button>
+    <a href="assets/videos/presentation-equipes.mp4" target="_blank" rel="noopener" class="btn masque-garage" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;text-decoration:none;display:inline-block;">🎬 Vidéo de présentation de Suiv'Heures aux équipes</a>
+    <button type="button" class="btn masque-garage" onclick="ouvrirTutosVideo()" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;">▶️ Tutos vidéo</button>
+    <!-- Client garagiste : la journée à l'atelier en 4 gestes illustrés, à la place des vidéos -->
+    <button type="button" class="btn seul-garage" onclick="ouvrirGestesGarage()" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;">🔧 Une journée à l'atelier en 4 gestes</button>
   </div>
   <div id="msg-licence" style="margin-top:0.5rem;"></div>
 </section>
@@ -1641,6 +1645,18 @@ function ouvrirGuide() {
                  : !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage; } catch (e) {}
   var w = window.open(
     garage ? 'mode-emploi-garage.html' : 'mode-emploi.html',
+    'guideSuivHeures',
+    'width=' + larg + ',height=' + haut + ',left=' + gauche + ',top=40,resizable=yes,scrollbars=yes,menubar=no,toolbar=no,location=no,status=no'
+  );
+  if (w) { w.focus(); }
+}
+// Client garagiste : page illustrée « Une journée à l'atelier en 4 gestes » (même fenêtre que le guide)
+function ouvrirGestesGarage() {
+  var larg = 940;
+  var haut = Math.min(880, (screen.availHeight || 900) - 40);
+  var gauche = Math.max(0, (screen.availWidth || 1280) - larg - 24);
+  var w = window.open(
+    'garage-en-4-gestes.html',
     'guideSuivHeures',
     'width=' + larg + ',height=' + haut + ',left=' + gauche + ',top=40,resizable=yes,scrollbars=yes,menubar=no,toolbar=no,location=no,status=no'
   );
