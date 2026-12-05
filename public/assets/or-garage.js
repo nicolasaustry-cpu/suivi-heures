@@ -175,7 +175,10 @@
     if (atelier && typeof qrcode !== 'undefined') {
       try {
         const qr = qrcode(0, 'M');
-        qr.addData(location.origin + '/saisie.html?or=' + encodeURIComponent(immat));
+        // Code d'accès mobile de l'entreprise inclus : un téléphone qui scanne pour la 1re fois
+        // est directement rattaché au garage (il ne reste que le nom + PIN à choisir).
+        const codeMob = String(ent.codeEmploye || '').trim();
+        qr.addData(location.origin + '/saisie.html?' + (codeMob ? 'code=' + encodeURIComponent(codeMob) + '&' : '') + 'or=' + encodeURIComponent(immat));
         qr.make();
         qrPointage = `<div class="qr-pointage">${qr.createSvgTag(3, 0)}<div>Scanner pour<br>pointer début / fin</div></div>`;
       } catch (e) { qrPointage = ''; }
