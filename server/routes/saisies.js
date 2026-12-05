@@ -554,6 +554,49 @@ function assainirTarif(t) {
   return /^T[1-4]$/.test(t) ? t : "";
 }
 
+/* ── Client garagiste : véhicule ajouté sur le mobile → case au PLANNING PRÉVU ──
+   Un véhicule pris sans rendez-vous (dépannage, crevaison…) est ajouté par le salarié
+   sur son téléphone. Pour qu'il devienne un OR comme les autres (liste des OR, n° à
+   l'impression), on lui crée une case dans le planning du salarié ce jour-là.
+   - case marquée ajoutMobile : prévu = temps réalisé (arrondi au quart d'heure),
+     type d'opération = motifs choisis (crevaison, batterie…) ; mis à jour à chaque envoi ;
+   - une case posée au bureau (sans ajoutMobile) n'est JAMAIS modifiée ;
+   - écriture CIBLÉE ($set heures.<clé>) : le reste du planning n'est jamais réécrit. */
+const _TNA = "TEMPS NON AFFECTE";
+function _clesJour(salarieId, date) {
+  const pre = String(salarieId) + String(date).replace(/-/g, "_") + "ch";
+  return Array.from({ length: NB_SLOTS }, (_, i) => pre + (i + 1));
+}
+async function planifierAjoutGarage(Donnees, doc, salarieId, date, c) {
+  const nom = String((c && c.nom) || "").trim();
+  if (!nom || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || (parseInt(c.occurrence, 10) || 1) !== 1) return null;
+  if (nom.toUpperCase() === _TNA || nom.toLowerCase() === "absence") return null;
+  const heures = doc.heures || {};
+  const cles = _clesJour(salarieId, date);
+  const prevu = (c.dureeMin || 0) > 0 ? Math.max(0.25, Math.round((c.dureeMin || 0) / 15) / 4) : 0;
+  const operation = Array.isArray(c.motifs) && c.motifs.length ? c.motifs.join(" + ").slice(0, 120) : "";
+
+  const existante = cles.find(k => heures[k] && String(heures[k].chantier || "").trim().toUpperCase() === nom.toUpperCase());
+  if (existante) {
+    const e = heures[existante];
+    if (!e.ajoutMobile) return null;                       // case posée au bureau : on n'y touche pas
+    const $set = { updatedAt: new Date() };
+    if (prevu > 0 && prevu !== e.heures) $set["heures." + existante + ".heures"] = prevu;
+    if (operation && operation !== e.operation) $set["heures." + existante + ".operation"] = operation;
+    if (Object.keys($set).length > 1) await Donnees.updateOne({ _id: doc._id }, { $set });
+    return existante;
+  }
+  const libre = cles.find(k => {
+    const n = String((heures[k] && heures[k].chantier) || "").trim();
+    return !n || n.toUpperCase() === _TNA;
+  });
+  if (!libre) return null;                                 // journée pleine : la saisie reste valable
+  const entree = { chantier: nom.toUpperCase(), heures: prevu, ajoutMobile: true };
+  if (operation) entree.operation = operation;
+  await Donnees.updateOne({ _id: doc._id }, { $set: { ["heures." + libre]: entree, updatedAt: new Date() } });
+  return libre;
+}
+
 /* Recalcule la durée (minutes, pause déduite) à partir des heures d'arrivée et de
    départ. Source de vérité : les horaires. Évite qu'une durée envoyée par le mobile
    (parfois 0 après une saisie progressive) reste figée alors que les heures sont bonnes. */
@@ -582,6 +625,7 @@ router.post("/envoyer", async (req, res) => {
     if (_r.err) return res.status(_r.err[0]).json({ ok: false, message: _r.err[1] });
     const doc = _r.doc;
 
+    let optsEnvoi = {};
     if (chantier) {
       const sal = (doc.salaries || []).find(s => String(s.id) === String(salarieId));
       const maxPhotos = (sal && sal.gerant) ? 8 : 3;
@@ -593,8 +637,8 @@ router.post("/envoyer", async (req, res) => {
       chantier.occurrence = parseInt(chantier.occurrence, 10) || 1;
       // Scan'Pièces : acceptés seulement si l'option est active (sinon ignorés, l'existant reste)
       const scanEnvoye = chantier.pieces != null || chantier.motifs != null || chantier.tarifMO != null;
-      const scanActif = scanEnvoye &&
-        optionsLicence(await Licence.findOne({ codeClient: _U(doc.clientId) })).scanPieces;
+      if (scanEnvoye || !chantier.isPrevisionnel) optsEnvoi = optionsLicence(await Licence.findOne({ codeClient: _U(doc.clientId) }));
+      const scanActif = scanEnvoye && optsEnvoi.scanPieces;
       chantier.pieces  = scanActif ? assainirPieces(chantier.pieces)  : null;
       chantier.motifs  = scanActif ? assainirMotifs(chantier.motifs)  : null;
       chantier.tarifMO = scanActif ? assainirTarif(chantier.tarifMO)  : null;
@@ -650,7 +694,16 @@ router.post("/envoyer", async (req, res) => {
     }
 
     await saisie.save();
-    res.json({ ok: true, saisie });
+
+    // Client garagiste : un véhicule ajouté sur le mobile rejoint le planning prévu (→ OR)
+    let casePlanning = null;
+    if (chantier && !chantier.isPrevisionnel && optsEnvoi.garage) {
+      const c = saisie.chantiers.find(x => (x.nom || "").trim() === (chantier.nom || "").trim()
+                                         && (parseInt(x.occurrence, 10) || 1) === chantier.occurrence);
+      try { casePlanning = await planifierAjoutGarage(Donnees, doc, salarieId, date, c || chantier); }
+      catch (e) { console.error("[planning garage]", e.message); }   // la saisie est enregistrée quoi qu'il arrive
+    }
+    res.json({ ok: true, saisie, casePlanning });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }
@@ -721,6 +774,15 @@ router.post("/supprimer-chantier", async (req, res) => {
       c => !((c.nom || "").trim() === cible && !c.isPrevisionnel)
     );
     if (saisie.chantiers.length === avant) return res.json({ ok: true, supprimee: false });
+
+    // Case créée au planning par ce même ajout mobile (client garagiste) : retirée aussi,
+    // sauf si un n° d'OR lui a déjà été attribué (OR imprimé : on ne fait rien disparaître).
+    {
+      const heures = doc.heures || {};
+      const k = _clesJour(salarieId, date).find(x => heures[x] && heures[x].ajoutMobile && !heures[x].orNum
+        && String(heures[x].chantier || "").trim().toUpperCase() === cible.toUpperCase());
+      if (k) await Donnees.updateOne({ _id: doc._id }, { $unset: { ["heures." + k]: "" }, $set: { updatedAt: new Date() } });
+    }
 
     if (saisie.chantiers.length === 0) {
       // Plus aucun chantier : on ne supprime la saisie que s'il n'y a pas non plus
