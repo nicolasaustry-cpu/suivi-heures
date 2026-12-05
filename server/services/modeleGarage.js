@@ -1,31 +1,23 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   modeleGarage.js — Temps de référence par défaut des nouveaux comptes garage
+   modeleGarage.js — Liste de départ des temps de référence (option « Client garagiste »)
 
-   Les types d'opération, les temps constructeur et les libellés des taux T1 à T4
-   saisis (ou importés) sur le COMPTE MODÈLE sont recopiés dans chaque compte
-   « Client garagiste » qui n'a encore rien paramétré.
-
-   Compte modèle : variable Railway MODELE_GARAGE (code client), sinon le premier
-   des comptes test TEST1-26 / TEST2-26 qui possède des temps de référence.
-   Les modifications faites ensuite sur le compte modèle profitent donc
-   automatiquement aux comptes créés après.
-
-   Ce qui est recopié :
-     • typesOperation : la liste des types
-     • tempsReference : pour chaque type, uniquement « constructeur » et « taux »
-       (le temps constaté et le nombre d'interventions restent propres à chaque garage)
-     • tauxMO : les libellés T1 à T4
-   Mise à niveau des comptes existants (à chaque chargement, sans rien écraser) :
-     • un type du modèle absent du compte est ajouté à sa liste ;
-     • un temps constructeur (ou un taux) vide est complété ; une valeur déjà saisie
-       par le garage n'est JAMAIS remplacée ;
-     • chaque type du modèle n'est proposé qu'une fois (entreprise.modeleGarageVu) :
-       un type que le garage a supprimé ne revient pas ;
-     • jamais sur le compte modèle lui-même ; écriture seulement s'il y a du nouveau.
+   La liste est un fichier du serveur : server/data/tempsReferenceGarage.json
+   (indépendante de tout compte client). Chaque compte garagiste la reçoit :
+     • compte vierge : la liste devient sa liste de types et de temps constructeur ;
+     • compte existant, à chaque chargement, sans rien écraser :
+         - un type de la liste absent du compte est ajouté ;
+         - un temps constructeur (ou un taux) vide est complété ; une valeur déjà
+           saisie par le garage n'est JAMAIS remplacée ;
+         - chaque type n'est proposé qu'une fois (entreprise.modeleGarageVu) :
+           un type que le garage a supprimé ne revient pas.
+   Écriture en base seulement s'il y a du nouveau. Le temps constaté reste propre
+   à chaque garage.
    ═══════════════════════════════════════════════════════════════════════ */
 import Donnees from "../models/donnees.js";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const COMPTES_TEST = ["TEST1-26", "TEST2-26"];
 // Liste affichée par défaut tant qu'un compte n'a pas enregistré la sienne (même liste que assets/operations.js)
 const TYPES_DEFAUT = ["Entretien", "Vidange", "Amortisseurs", "Freinage", "Pneumatiques",
   "Distribution", "Embrayage", "Climatisation", "Diagnostic", "Carrosserie"];
@@ -39,40 +31,36 @@ function _nonVide(o) {
   return !!o && typeof o === "object" && Object.keys(o).length > 0;
 }
 
-/* Cherche le compte modèle et renvoie ce qu'il faut recopier, ou null */
-async function lireModele(clientIdExclu) {
-  const env = String(process.env.MODELE_GARAGE || "").trim().toUpperCase();
-  const candidats = env ? [env] : COMPTES_TEST;
-  for (const code of candidats) {
-    if (code === clientIdExclu) continue;
-    const doc = await Donnees.findOne({ clientId: code }, { entreprise: 1 }).lean();
-    const ent = doc && doc.entreprise ? doc.entreprise : {};
-    if (!_nonVide(ent.tempsReference)) continue;
-
-    const temps = {};
-    Object.keys(ent.tempsReference).forEach(type => {
-      const r = ent.tempsReference[type] || {};
-      const t = {};
-      if (r.constructeur != null && r.constructeur !== "") t.constructeur = r.constructeur;
-      if (r.taux) t.taux = r.taux;
-      if (Object.keys(t).length) temps[type] = t;
-    });
-    if (!_nonVide(temps)) continue;
-
-    const modele = { tempsReference: temps };
-    if (Array.isArray(ent.typesOperation) && ent.typesOperation.length) modele.typesOperation = ent.typesOperation.slice();
-    else modele.typesOperation = Object.keys(temps);
-    if (_nonVide(ent.tauxMO)) modele.tauxMO = ent.tauxMO;
-    return { code, modele };
-  }
-  return null;
+/* Liste de départ : fichier server/data/tempsReferenceGarage.json, relu à chaque appel
+   (léger) pour qu'une liste modifiée soit prise en compte dès le redéploiement. */
+const FICHIER = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "tempsReferenceGarage.json");
+async function lireModele() {
+  let brut;
+  try { brut = JSON.parse(await readFile(FICHIER, "utf8")); }
+  catch (e) { console.error("Liste de départ garage illisible :", e && e.message); return null; }
+  const ops = Array.isArray(brut && brut.operations) ? brut.operations : [];
+  const temps = {}, types = [];
+  ops.forEach(o => {
+    const type = String((o && o.type) || "").trim().replace(/\s+/g, " ");
+    const h = parseFloat(o && o.constructeur);
+    if (!type || types.some(t => _cle(t) === _cle(type))) return;
+    types.push(type);
+    const t = {};
+    if (h > 0) t.constructeur = Math.round(h * 100) / 100;
+    if (o.taux) t.taux = o.taux;
+    temps[type] = t;
+  });
+  if (!types.length) return null;
+  const modele = { typesOperation: types, tempsReference: temps };
+  if (_nonVide(brut.tauxMO)) modele.tauxMO = brut.tauxMO;
+  return { code: "liste de départ", modele };
 }
 
 /* Met le compte à niveau avec le modèle. Renvoie true si quelque chose a été ajouté.
    doc : document Donnees du compte (ou null s'il n'existe pas encore). */
 export async function appliquerModeleGarage(clientId, doc) {
   const ent = doc ? _plain(doc.entreprise) : {};
-  const trouve = await lireModele(clientId);
+  const trouve = await lireModele();
   if (!trouve) return false;
   const m = trouve.modele;
 
