@@ -14,7 +14,7 @@
 const SYNC = (() => {
 
   // Version visible (pour savoir ce qui tourne réellement en ligne)
-  const VERSION = 'v2026.12.01-sync11';
+  const VERSION = 'v2026.12.05-sync12';
 
   const API = '';
   let _token    = null;
@@ -276,13 +276,17 @@ const SYNC = (() => {
   /* ── Chargement depuis le serveur (référence) ──
      On NE remplace PAS le local si une sauvegarde est en attente (_pendingSave),
      afin de ne jamais écraser une saisie récente non encore synchronisée. */
-  async function chargerDonnees() {
+  let _versionServeur = null;      // date de dernière modification des données serveur connue
+  async function chargerDonnees(opts) {
+    const actualisation = !!(opts && opts.actualisation);   // relecture automatique (SYNC.suivreServeur)
+    const evt = actualisation ? 'donnees-actualisees' : 'donnees-chargees';
     try {
       const r = await fetch(API + '/api/data', {
         headers: { 'Authorization': 'Bearer ' + _token }
       });
       const d = await r.json();
       if (!d.ok) return;
+      if (d.data && d.data.updatedAt) _versionServeur = new Date(d.data.updatedAt).toISOString();
 
       // Marque blanche : mémoriser le flag + logo du prescripteur (livrés par /api/data
       // à chaque chargement, donc toujours à jour). Clés hors CLES → pas de sauvegarde déclenchée.
@@ -302,8 +306,10 @@ const SYNC = (() => {
         if (d.options && typeof d.options === 'object')
           localStorage.setItem('syncOptions', JSON.stringify(d.options));
       } catch (e) {}
-      if (typeof majMarqueBlanche === 'function') majMarqueBlanche();
-      construireMenuLateral();
+      if (!actualisation) {
+        if (typeof majMarqueBlanche === 'function') majMarqueBlanche();
+        construireMenuLateral();
+      }
 
       const serveur = d.data || {};
 
@@ -341,7 +347,8 @@ const SYNC = (() => {
       // Cas 1 : une modification locale attend d'être poussée → on garde le local
       // (il est plus récent et sera envoyé au serveur). Pas d'écrasement.
       if (_pendingSave && !_modeAdmin) {
-        window.dispatchEvent(new Event('donnees-chargees'));
+        _versionServeur = null;   // relu au prochain passage, une fois la saisie envoyée
+        if (!actualisation) window.dispatchEvent(new Event('donnees-chargees'));
         return;
       }
 
@@ -350,7 +357,7 @@ const SYNC = (() => {
       if (aDesDonneesLocales && !aDesDonneesServeur && !_modeAdmin && localClientId === _clientId) {
         await sauvegarderTout();
         afficherNotif('✔ Données synchronisées', '#16a34a');
-        window.dispatchEvent(new Event('donnees-chargees'));
+        window.dispatchEvent(new Event(evt));
         return;
       }
 
@@ -364,8 +371,8 @@ const SYNC = (() => {
         const envoye = await sauvegarderTout();
         // Envoi confirmé (fusionné côté serveur) → on relit le serveur, qui contient
         // désormais à la fois cette saisie ET ce qui a été fait ailleurs entre-temps.
-        if (envoye && !_pendingSave) return chargerDonnees();
-        window.dispatchEvent(new Event('donnees-chargees'));
+        if (envoye && !_pendingSave) return chargerDonnees(opts);
+        window.dispatchEvent(new Event(evt));
         return;
       }
 
@@ -389,10 +396,43 @@ const SYNC = (() => {
       ecrireLocalSansDeclencher('previsionnel_data', JSON.stringify(serveur.previsionnel || {}));
       ecrireLocalSansDeclencher('notesChantiersdata', JSON.stringify(serveur.notesChantiers || {}));
       ecrireLocalSansDeclencher('coordonneesChantiersdata', JSON.stringify(serveur.coordonneesChantiers || {}));
-      window.dispatchEvent(new Event('donnees-chargees'));
+      window.dispatchEvent(new Event(evt));
     } catch {
       console.warn('Impossible de charger les données du serveur');
     }
+  }
+
+  /* ── Suivi des modifications faites ailleurs (téléphone, autre PC) ──
+     Une page qui le demande (ex. planning prévu) interroge toutes les ~20 s, et au retour
+     sur l'onglet, la date de dernière modification des données (/api/data/version, très
+     léger). Si elle a changé, les données sont rechargées et l'événement
+     'donnees-actualisees' est émis : la page se redessine sans rafraîchissement manuel.
+     Jamais pendant qu'une saisie attend d'être envoyée, ni quand la page dit qu'on est
+     en train de saisir (peutActualiser). */
+  let _suiviActif = false, _suiviEnCours = false;
+  async function verifierServeur(peutActualiser) {
+    if (_suiviEnCours || !_token || document.hidden || _pendingSave || _verrouilleAutreClient) return;
+    if (typeof peutActualiser === 'function') { try { if (!peutActualiser()) return; } catch (_) { return; } }
+    _suiviEnCours = true;
+    try {
+      const r = await fetch(API + '/api/data/version', { headers: { 'Authorization': 'Bearer ' + _token }, cache: 'no-store' });
+      const d = await r.json();
+      if (!d || !d.ok || !d.version || d.version === _versionServeur) return;
+      if (_pendingSave) return;
+      if (typeof peutActualiser === 'function' && !peutActualiser()) return;
+      await chargerDonnees({ actualisation: true });
+    } catch (_) { /* hors connexion : on réessaiera */ }
+    finally { _suiviEnCours = false; }
+  }
+  function suivreServeur(options) {
+    if (_suiviActif) return;
+    _suiviActif = true;
+    const o = options || {};
+    const ms = Math.max(10000, o.intervalle || 20000);
+    const f = () => verifierServeur(o.peutActualiser);
+    setInterval(f, ms);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) f(); });
+    window.addEventListener('focus', f);
   }
 
   /* Écrit dans le localStorage SANS redéclencher une sauvegarde serveur
@@ -1424,6 +1464,7 @@ const SYNC = (() => {
     afficherNotif, seDeconnecter,
     ouvrirModalConnexion, fermerModalConnexion, validerModalConnexion,
     rafraichirMenu: () => { construireMenuLateral(); },
+    suivreServeur,
     estConnecte: () => !!_token,
     aSauvegardeEnAttente: () => !!_pendingSave,
     estAdmin:    () => _modeAdmin,

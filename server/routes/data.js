@@ -82,11 +82,34 @@ function operationsChemins(champ, bloc, profondeurMax, actuel, $set, $unset) {
 
 function _plain(v) { return v && typeof v.toObject === "function" ? v.toObject() : v; }
 
+/* ── Saisies du mobile sur les cases du planning (client garagiste) ──
+   realise (temps passés), pieces (pièces prises en stock) et ajoutMobile (petit chantier
+   ajouté sur le téléphone) sont écrits UNIQUEMENT par les routes mobiles. Un PC resté
+   ouvert sur un planning ancien qui modifie la case (client, heures…) ne doit pas les
+   écraser avec sa vieille copie : pour le même véhicule, la version en base l'emporte. */
+const _CHAMPS_MOBILE = ["realise", "pieces"];
+function garderSaisiesMobile(entrante, enBase) {
+  if (!_estObj(entrante) || !_estObj(enBase)) return entrante;
+  const U = x => String(x == null ? "" : x).trim().toUpperCase();
+  if (!U(entrante.chantier) || U(entrante.chantier) !== U(enBase.chantier)) return entrante;
+  const r = { ...entrante };
+  _CHAMPS_MOBILE.forEach(c => { if (enBase[c] !== undefined) r[c] = enBase[c]; else delete r[c]; });
+  if (enBase.ajoutMobile) r.ajoutMobile = true;
+  return r;
+}
+function protegerHeuresMobile(entrantes, enBase) {
+  if (!_estObj(entrantes) || !_estObj(enBase)) return entrantes;
+  const r = {};
+  Object.keys(entrantes).forEach(k => { r[k] = garderSaisiesMobile(entrantes[k], enBase[k]); });
+  return r;
+}
+
 async function appliquerFusion(existant, body, clientId) {
   const f = body.fusion;
   const brut = _plain(existant) || {};
   const $set = {}, $unset = {};
 
+  f.heures.set = protegerHeuresMobile(f.heures.set, _plain(brut.heures));
   if (!operationsChemins("heures",       f.heures,       1, brut.heures,       $set, $unset)) return { ok: false, raison: "chemin heures invalide" };
   if (!operationsChemins("entreprise",   f.entreprise,   1, brut.entreprise,   $set, $unset)) return { ok: false, raison: "chemin entreprise invalide" };
   if (!operationsChemins("previsionnel", f.previsionnel, 2, brut.previsionnel, $set, $unset)) return { ok: false, raison: "chemin prévisionnel invalide" };
@@ -137,6 +160,20 @@ async function appliquerFusion(existant, body, clientId) {
   await Donnees.collection.updateOne({ _id: existant._id }, maj);
   return { ok: true };
 }
+
+/* ── Version des données (date de dernière modification) ──
+   Appel léger fait toutes les ~20 s par les pages ouvertes (SYNC.suivreServeur) :
+   les données complètes ne sont rechargées que si elles ont changé (mobile, autre PC). */
+router.get("/version", verifyToken, async (req, res) => {
+  try {
+    const clientId = (req.user.clientId || "").toUpperCase();
+    const doc = await Donnees.findOne({ clientId }, { updatedAt: 1 }).lean();
+    res.set("Cache-Control", "no-store");
+    res.json({ ok: true, version: doc && doc.updatedAt ? new Date(doc.updatedAt).toISOString() : "" });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err.message });
+  }
+});
 
 // ── Charger toutes les données du client ──
 router.get("/", verifyToken, async (req, res) => {
@@ -592,7 +629,7 @@ router.post("/", verifyToken, async (req, res) => {
       existant.clientId     = clientId;          // normalise la casse
       existant.entreprise   = entreprise;
       existant.salaries     = appliquerVerrouPins(salaries, ancsSalaries);
-      existant.heures       = heures;
+      existant.heures       = protegerHeuresMobile(heures, _plain(existant.heures));
       existant.chantiers    = chantiers;
       existant.previsionnel = previsionnel;
       existant.updatedAt    = new Date();

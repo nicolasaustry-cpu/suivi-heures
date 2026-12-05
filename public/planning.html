@@ -2670,6 +2670,40 @@ window.addEventListener('donnees-chargees', () => {
   if (actifId) { const el = document.getElementById(actifId); if (el) el.focus(); }
 });
 
+/* ── Mise à jour automatique : véhicules ajoutés sur le mobile, temps, pièces, autres PC ──
+   sync.js vérifie toutes les 20 s (et au retour sur l'onglet) si les données du serveur
+   ont changé, et les recharge ; le planning est alors redessiné sur place (même mois,
+   même position de défilement). Jamais pendant une saisie : case en cours d'édition,
+   fenêtre ouverte, ou clic / frappe dans les 5 dernières secondes. */
+let _plDerniereAction = 0;
+['pointerdown', 'keydown', 'wheel'].forEach(t => document.addEventListener(t, () => { _plDerniereAction = Date.now(); }, true));
+function _plPeutActualiser() {
+  if (Date.now() - _plDerniereAction < 5000) return false;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+  // petite bulle ouverte (RDV, exclusion, menu OR…)
+  if ([...document.querySelectorAll('[id$="-pop"], #or-menu')].some(e => getComputedStyle(e).display !== 'none' && e.getClientRects().length)) return false;
+  // fenêtre (modale) ou menu ouvert : élément fixe visible couvrant une bonne partie de l'écran
+  return ![...document.querySelectorAll('body *')].some(el => {
+    if (el.id === 'sh-rail' || el.closest('#sh-rail')) return false;
+    const cs = getComputedStyle(el);
+    if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= innerWidth * 0.5 && r.height >= innerHeight * 0.5;
+  });
+}
+window.addEventListener('donnees-actualisees', () => {
+  chargerNotesChantiers();
+  if (typeof genererPlanning !== 'function') { rafraichirNotesAffichage(); return; }
+  const x = window.scrollX, y = window.scrollY;
+  genererPlanning(false);
+  window.scrollTo(x, y);
+});
+window.addEventListener('DOMContentLoaded', () => {
+  if (window.SYNC && typeof SYNC.suivreServeur === 'function')
+    SYNC.suivreServeur({ intervalle: 20000, peutActualiser: _plPeutActualiser });
+});
+
 /* Le bloc « Entretien » (cases 1 an/2 ans + commentaire) n'a de sens que si le
    suivi des entretiens est activé côté Entreprise (case à cocher de la page
    index.html, stockée dans entreprisedata.suiviEntretien) — sinon les données
