@@ -212,7 +212,7 @@ body.mode-garage .garage-haut { display:flex; gap:14px; align-items:flex-start; 
     <button class="btn btn-primary" onclick="activerLicence()" style="display:none;">Activer la licence</button>
     <button type="button" class="btn" onclick="ouvrirGuide()" style="background:#f59e0b;color:#0f172a;font-weight:700;">📘 Démarrer avec Suiv'Heures</button>
     <a href="assets/videos/presentation-equipes.mp4" target="_blank" rel="noopener" class="btn masque-garage" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;text-decoration:none;display:inline-block;">🎬 Vidéo de présentation de Suiv'Heures aux équipes</a>
-    <button type="button" class="btn masque-garage" onclick="ouvrirTutosVideo()" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;">▶️ Tutos vidéo</button>
+    <button type="button" class="btn" onclick="ouvrirTutosVideo()" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;">▶️ Tutos vidéo</button>
     <!-- Client garagiste : la journée à l'atelier en 4 gestes illustrés, à la place des vidéos -->
     <button type="button" class="btn seul-garage" onclick="ouvrirGestesGarage()" style="background:#fff;color:#b45309;border:1.5px solid #f59e0b;font-weight:700;">🔧 Une journée à l'atelier en 4 gestes</button>
   </div>
@@ -1896,6 +1896,10 @@ var TUTOS_VIDEO = [
   { num: 5, titre: "Les rapports d'activité",               desc: "Exploiter les heures remontées du terrain",                          url: "" },
   { num: 6, titre: "L'aide à la saisie de la paie",         desc: "Préparer les éléments de paie en quelques clics",                    url: "" }
 ];
+/* Clients garagistes (option admin « garage ») : liste de tutos propre, affichée à la place de la liste BTP. */
+var TUTOS_VIDEO_GARAGE = [
+  { num: 1, titre: "Suiv'Heures Garage",                    desc: "Tuto de prise en main pour l'atelier",                               url: "https://youtu.be/wkIC9kBycW0" }
+];
 </script>
 <style>
 #tutos-modal{display:none;position:fixed;inset:0;z-index:10001;background:rgba(15,23,42,.6);align-items:center;justify-content:center;padding:16px;}
@@ -1948,8 +1952,9 @@ var TUTOS_VIDEO = [
   function echap(t) {
     return String(t).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; });
   }
+  function liste() { return document.body.classList.contains('mode-garage') ? TUTOS_VIDEO_GARAGE : TUTOS_VIDEO; }
   function rendreListe(actif) {
-    var html = TUTOS_VIDEO.map(function (t, i) {
+    var html = liste().map(function (t, i) {
       var dispo = !!idYoutube(t.url);
       return '<button type="button" class="tv-ep' + (dispo ? '' : ' avenir') + (i === actif ? ' actif' : '') + '"' +
         (dispo ? ' onclick="lireTutoVideo(' + i + ')"' : ' disabled') + '>' +
@@ -1962,7 +1967,7 @@ var TUTOS_VIDEO = [
     document.getElementById('tv-liste').innerHTML = html;
   }
   window.lireTutoVideo = function (i) {
-    var t = TUTOS_VIDEO[i], id = idYoutube(t && t.url);
+    var t = liste()[i], id = idYoutube(t && t.url);
     if (!id) return;
     var bx = document.querySelector('#tutos-modal .tv-boite'); if (bx) bx.classList.add('tv-large');
     document.getElementById('tv-lecteur').style.display = 'block';
