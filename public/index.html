@@ -99,11 +99,16 @@ body.mode-garage .masque-garage { display:none !important; }
 .seul-garage { display:none !important; }
 body.mode-garage .seul-garage { display:inline-block !important; }
 /* Client garagiste : planche « du rendez-vous à la facturation », toujours affichée en tête de page */
-.planche-garage { display:none; margin:0 0 1rem; background:#fff; border:1px solid rgba(15,23,42,.10); border-left:4px solid #0f3a8a; border-radius:10px; padding:10px; }
-body.mode-garage .planche-garage { display:block; }
-.planche-garage img { display:block; width:75%; height:auto; margin:0 auto; border-radius:6px; }   /* réduite de 25 %, centrée */
-@media (max-width:900px) { .planche-garage img { width:100%; } }
+.garage-haut { display:none; }
+body.mode-garage .garage-haut { display:flex; gap:14px; align-items:flex-start; margin:1.2rem 0 0; }
+.garage-gauche { flex:0 0 25%; min-width:280px; }   /* pavés déplacés ici en mode garage (Informations, Kit, Jauges, Types d'opération) */
+.planche-garage { flex:1 1 auto; min-width:0; margin:0 0 14px; background:#fff; border:1px solid rgba(15,23,42,.10); border-left:4px solid #0f3a8a; border-radius:10px; padding:10px; box-sizing:border-box; }
+.planche-garage img { display:block; width:100%; height:auto; border-radius:6px; }
 .planche-garage a { display:block; cursor:zoom-in; }
+@media (max-width:1000px) {
+  body.mode-garage .garage-haut { flex-direction:column; }
+  .garage-gauche { flex:none; width:100%; min-width:0; }
+}
 @media (max-width:1000px) {
   .ent-grille { columns:2 280px; }
 }
@@ -139,16 +144,19 @@ body.mode-garage .planche-garage { display:block; }
 </style>
 
 <!-- Client garagiste : les 8 étapes, du rendez-vous à la facturation (toujours visible, clic = image en grand) -->
+<div class="garage-haut" id="garage-haut">
+<div class="garage-gauche" id="garage-gauche"></div>
 <section class="planche-garage" id="planche-garage">
   <a href="assets/planche-garage-8-etapes.jpg" target="_blank" rel="noopener" title="Ouvrir l'image en grand">
     <img src="assets/planche-garage-8-etapes.jpg" alt="Suiv'Heures Garage : les 8 étapes, du rendez-vous à la facturation — programmer l'intervention, imprimer les OR, scanner le QR code, changer de véhicule, petite réparation sans OR, Scan'Pièces, saisie de la facture, pilotage de l'atelier" loading="eager">
   </a>
 </section>
+</div>
 
 <div class="ent-grille">
 
 <!-- Informations de l'entreprise -->
-<section class="ent-tuile" style="background:#fff;border-left-color:#0f3a8a;">
+<section class="ent-tuile" id="section-infos" style="background:#fff;border-left-color:#0f3a8a;">
   <h2 style="color:#0f3a8a;">Informations de l'entreprise</h2>
   <div class="flex" style="flex-direction:column;align-items:flex-start;gap:1rem;">
     <div>
@@ -194,7 +202,7 @@ body.mode-garage .planche-garage { display:block; }
 </section>
 
 <!-- Licence -->
-<section class="ent-tuile" style="background:#fffbeb;border-left-color:#f59e0b;">
+<section class="ent-tuile" id="section-kit" style="background:#fffbeb;border-left-color:#f59e0b;">
   <h2 style="color:#b45309;">Kit de démarrage</h2>
   <div class="flex" style="flex-direction:column;align-items:flex-start;gap:1rem;">
     <div style="display:none;">
@@ -212,7 +220,7 @@ body.mode-garage .planche-garage { display:block; }
 </section>
 
 <!-- Paramétrage des jauges (utilisé par Planning et Planning Réalisé) -->
-<section class="ent-tuile" style="background:#f0fdfa;border-left-color:#0d9488;">
+<section class="ent-tuile" id="section-jauges" style="background:#f0fdfa;border-left-color:#0d9488;">
   <h2 style="color:#0d9488;">Paramétrage des jauges</h2>
   <p style="font-size:0.85rem;color:#475569;margin:0 0 0.8rem;">
     <strong>Objectif de % de vente des heures vendables pour atteindre votre objectif de résultat.</strong>
@@ -1106,6 +1114,27 @@ function majModeGarageEntreprise() {
   document.querySelectorAll('.lib-docs').forEach(e => { e.textContent = garage ? 'les ordres de réparation (OR)' : "les bons d'intervention"; });
   const nom = document.getElementById('nom-entreprise');
   if (nom) nom.placeholder = garage ? 'Ex : Garage Dupont' : 'Ex : Dupont Bâtiment';
+  _placerPavesGarage(garage);
+}
+
+/* Garage : quelques pavés passent à gauche de la planche des 8 étapes (alignée à droite).
+   Sans l'option, ils retournent à leur place d'origine dans la grille. */
+const PAVES_GARAGE_GAUCHE = ['section-infos', 'section-kit', 'section-jauges', 'section-operations'];
+const _placeOrigine = {};
+function _placerPavesGarage(garage) {
+  const gauche = document.getElementById('garage-gauche');
+  if (!gauche) return;
+  PAVES_GARAGE_GAUCHE.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!_placeOrigine[id]) {   // mémorise la place d'origine (repère inséré juste avant le pavé)
+      const repere = document.createComment(' place ' + id);
+      el.parentNode.insertBefore(repere, el);
+      _placeOrigine[id] = repere;
+    }
+    if (garage) { if (el.parentNode !== gauche) gauche.appendChild(el); }
+    else if (el.parentNode === gauche) _placeOrigine[id].parentNode.insertBefore(el, _placeOrigine[id].nextSibling);
+  });
 }
 window.addEventListener('DOMContentLoaded', majModeGarageEntreprise);
 window.addEventListener('donnees-chargees', majModeGarageEntreprise);
