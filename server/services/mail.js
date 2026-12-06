@@ -34,7 +34,7 @@ function _fmtDate(d) {
 }
 
 // ── E-mail de confirmation d'auto-inscription à l'essai ──
-export async function envoyerMailEssai({ email, nomClient, code, dateExpiration }) {
+export async function envoyerMailEssai({ email, nomClient, code, dateExpiration, garage = false }) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.warn("RESEND_API_KEY non configurée : e-mail de confirmation non envoyé.");
@@ -45,7 +45,8 @@ export async function envoyerMailEssai({ email, nomClient, code, dateExpiration 
   const appUrl = process.env.APP_URL || "https://suivi-heures.volitis.net";
   const fin    = _fmtDate(dateExpiration);
   const nom    = (nomClient || "").trim();
-  const guide  = await _pieceJointeGuide();
+  // Client garagiste : pas de mode opératoire « Bien démarrer » (guide BTP), ni en bas du mail ni en pièce jointe
+  const guide  = garage ? null : await _pieceJointeGuide();
   const lienGuide = `${appUrl.replace(/\/+$/, "")}/docs/${GUIDE_NOM}`;
 
   const text =
@@ -57,7 +58,7 @@ export async function envoyerMailEssai({ email, nomClient, code, dateExpiration 
     `Le code mobile de vos salaries (pour pointer depuis leur telephone) se cree ensuite, directement dans l'outil, une fois votre espace configure.\n` +
     `\nConnectez-vous sur ordinateur ici : ${appUrl}\n` +
     `Conservez bien ce code : il vous permettra de vous reconnecter.\n` +
-    `\nMode opératoire pour bien démarrer (PDF${guide ? ", également joint à ce mail" : ""}) : ${lienGuide}\n\n` +
+    (garage ? `\n` : `\nMode opératoire pour bien démarrer (PDF${guide ? ", également joint à ce mail" : ""}) : ${lienGuide}\n\n`) +
     `L'équipe Volitis`;
 
   const html = `<!DOCTYPE html><html lang="fr"><body style="margin:0;padding:0;background:#e9edf3;">
@@ -87,10 +88,10 @@ export async function envoyerMailEssai({ email, nomClient, code, dateExpiration 
         </td></tr>
       </table>
       <div style="font-size:13px;color:#94a3b8;">Conservez bien ce code : il vous permettra de vous reconnecter.</div>
-      <div style="font-size:14px;color:#475569;line-height:1.55;background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:12px 14px;margin:18px 0 0;">
+      ${garage ? "" : `<div style="font-size:14px;color:#475569;line-height:1.55;background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:12px 14px;margin:18px 0 0;">
         &#128216; <strong>Mode op&eacute;ratoire pour bien d&eacute;marrer</strong>${guide ? " (joint &agrave; ce mail)" : ""}&nbsp;: les 9 &eacute;tapes pour mettre Suiv'Heures en place, dans l'ordre.<br>
         <a href="${lienGuide}" target="_blank" style="color:#0f3a8a;font-weight:bold;">Ouvrir le mode op&eacute;ratoire (PDF)</a>
-      </div>
+      </div>`}
     </td></tr>
     <tr><td style="background:#f8fafc;padding:16px 28px;font-size:12px;color:#94a3b8;border-top:1px solid #e2e8f0;">
       Suiv'Heures — par Volitis · <a href="${appUrl}" style="color:#0f3a8a;text-decoration:none;">suivi-heures.volitis.net</a>

@@ -182,7 +182,7 @@ router.post("/inscription", async (req, res) => {
 
     // E-mail de confirmation (n'échoue jamais l'inscription : le code est déjà affiché à l'écran)
     try {
-      await envoyerMailEssai({ email, nomClient, code, dateExpiration });
+      await envoyerMailEssai({ email, nomClient, code, dateExpiration, garage });
     } catch (e) {
       console.error("E-mail de confirmation non envoyé :", e && e.message);
     }
