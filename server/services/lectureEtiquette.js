@@ -144,7 +144,16 @@ async function appelerVision(image, mediaType, consigne, maxTokens, options) {
     throw erreur('Lecture refusée (' + rep.status + ') ' + detail, 'API');
   }
   const corps = await rep.json();
-  return (corps.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
+  const blocs = corps.content || [];
+  const texte = blocs.filter(b => b.type === 'text').map(b => b.text).join('\n');
+  // Pas d'objet JSON complet : on garde dans le journal la raison d'arrêt et le début
+  // de la réponse, pour savoir ce que l'IA a réellement renvoyé.
+  if (texte.indexOf('{') < 0 || texte.lastIndexOf('}') <= texte.indexOf('{')) {
+    throw erreur('Réponse illisible (arrêt=' + (corps.stop_reason || '?') + ', modèle=' + (corps.model || '?') +
+      ', blocs=' + (blocs.map(b => b.type).join('+') || 'aucun') + ') : ' +
+      JSON.stringify(texte.slice(0, 300)), 'REPONSE');
+  }
+  return texte;
 }
 
 function extraireJson(texte) {
@@ -152,7 +161,7 @@ function extraireJson(texte) {
   const fin = texte.lastIndexOf('}');
   if (debut < 0 || fin <= debut) throw erreur('Réponse illisible', 'REPONSE');
   try { return JSON.parse(texte.slice(debut, fin + 1)); }
-  catch (e) { throw erreur('Réponse illisible', 'REPONSE'); }
+  catch (e) { throw erreur('Réponse illisible (JSON invalide) : ' + JSON.stringify(texte.slice(0, 300)), 'REPONSE'); }
 }
 
 // Met une plaque au format d'affichage français.
@@ -202,15 +211,15 @@ function analyserEquipement(texte) {
 export async function lirePlaqueEquipement(images, options) {
   const liste = (Array.isArray(images) ? images : [images]).filter(Boolean).slice(0, 2);
   if (!liste.length) throw erreur('Photo manquante', 'PHOTO_MANQUANTE');
-  return analyserEquipement(await appelerVision(liste, null, CONSIGNE_EQUIPEMENT, 500, options));
+  return analyserEquipement(await appelerVision(liste, null, CONSIGNE_EQUIPEMENT, 1500, options));
 }
 
 export async function lireEtiquette(image, mediaType, options) {
-  return analyserReponse(await appelerVision(image, mediaType, CONSIGNE, 400, options));
+  return analyserReponse(await appelerVision(image, mediaType, CONSIGNE, 1500, options));
 }
 
 export async function lirePlaque(image, mediaType, options) {
-  return analyserPlaque(await appelerVision(image, mediaType, CONSIGNE_PLAQUE, 150, options));
+  return analyserPlaque(await appelerVision(image, mediaType, CONSIGNE_PLAQUE, 600, options));
 }
 
 export const _interne = { preparerImage, analyserReponse, analyserPlaque, formaterPlaque, analyserEquipement };
