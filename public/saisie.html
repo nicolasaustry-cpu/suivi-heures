@@ -6245,11 +6245,27 @@ function enregistrerFicheMobile(btn) {
    Cible 'eq' = formulaire « Nouvel équipement / Modifier », 'fi' = fiche installation.
    Les champs vides sont remplis (surlignés en jaune, en orange si l'IA a un doute) ;
    un champ déjà rempli avec une autre valeur n'est remplacé que sur demande. */
-const _plq = { eq: [], fi: [] };
-const _plqConflits = { eq: [], fi: [] };
+const _plq = { eq: [], fi: [], bon: [] };
+const _plqConflits = { eq: [], fi: [], bon: [] };
+/* Champs du masque qui décrivent l'équipement : { type: idChamp, marque: …, fluide: …, chargeKg: … } */
+function _plqChampsBon() {
+  const r = {};
+  if (!_bonMasqueActuel) return r;
+  (_bonMasqueActuel.champs || []).forEach(function (c) {
+    let k = _bonCleEquip(c);
+    if (!k && (c.type === 'texte' || c.type === 'liste')) {
+      const l = String(c.libelle || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      if (/fluide/.test(l)) k = 'fluide';
+      else if (/charge/.test(l)) k = 'chargeKg';
+    }
+    if (k && !r[k]) r[k] = c.id;
+  });
+  return r;
+}
 const _PLQ_LIB = { type: 'Type', marque: 'Marque', modele: 'Modèle', numeroSerie: 'N° de série', fluide: 'Fluide', chargeKg: 'Charge' };
 function _plqId(cible, k) {
   if (cible === 'fi') return 'fi-' + k;
+  if (cible === 'bon') { const id = _plqChampsBon()[k]; return id ? 'bon-in-' + id : null; }
   return { type: 'bon-eq-type', marque: 'bon-eq-marque', modele: 'bon-eq-modele', numeroSerie: 'bon-eq-serie', fluide: 'bon-eq-fluide', chargeKg: 'bon-eq-charge' }[k];
 }
 function _plqHtml(cible) {
@@ -6307,15 +6323,29 @@ function _plqLire(cible) {
 }
 function _plqEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function _plqValeur(cible, k) {
-  if (k === 'fluide') return _fluideLire(_plqId(cible, k)) || '';
-  const el = document.getElementById(_plqId(cible, k));
+  if (k === 'fluide' && cible !== 'bon') return _fluideLire(_plqId(cible, k)) || '';
+  const id = _plqId(cible, k);
+  const el = id ? document.getElementById(id) : null;
   return el ? el.value.trim() : '';
 }
 function _plqEcrire(cible, k, v, doute) {
   const id = _plqId(cible, k);
-  let el = document.getElementById(id);
-  if (!el) return;
-  if (k === 'fluide') {
+  let el = id ? document.getElementById(id) : null;
+  if (!el) return false;
+  if (cible === 'bon') {
+    // Champ du masque : liste déroulante → option la plus proche, sinon on laisse choisir
+    if (el.tagName === 'SELECT') {
+      const n = function (x) { return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+      const opts = Array.prototype.filter.call(el.options, function (o) { return o.value; });
+      const opt = opts.find(function (o) { return n(o.value) === n(v); })
+        || opts.find(function (o) { return n(v).indexOf(n(o.value)) >= 0 || n(o.value).indexOf(n(v)) >= 0; })
+        || opts.find(function (o) { const mots = n(o.value).split(' ').filter(function (m) { return m.length > 3; }); return mots.length && mots.every(function (m) { return n(v).indexOf(m) >= 0; }); });
+      if (!opt) return false;
+      v = opt.value;
+    }
+    el.value = k === 'chargeKg' ? String(v).replace('.', ',') : v;
+    _bonReponses[el.id.replace(/^bon-in-/, '')] = el.value;
+  } else if (k === 'fluide') {
     const autre = document.getElementById(id + '-autre');
     const existe = Array.prototype.some.call(el.options, function (o) { return o.value === v; });
     if (existe) { el.value = v; if (autre) autre.style.display = 'none'; }
@@ -6327,22 +6357,35 @@ function _plqEcrire(cible, k, v, doute) {
   el.classList.add(doute ? 'plq-doute' : 'plq-rempli');
   el.addEventListener('input', function () { el.classList.remove('plq-rempli', 'plq-doute'); }, { once: true });
   el.addEventListener('change', function () { el.classList.remove('plq-rempli', 'plq-doute'); }, { once: true });
+  return true;
 }
 function _plqAppliquer(cible, lu) {
   if (lu.lisible === false) { _plqMsg(cible, '⚠ Plaque illisible : reprenez la photo de face, plaque entière, sans reflet ni flou.', '#b91c1c'); return; }
   const doutes = lu.incertains || [];
   const norm = function (x) { return String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
   let remplis = 0;
+  const nonPlaces = [];
   _plqConflits[cible] = [];
+  lu = Object.assign({}, lu);
+  if (cible === 'bon') {
+    const champs = _plqChampsBon();
+    // Pas de champ « N° de série » dans le masque : le n° est ajouté à la référence, comme pour un équipement connu
+    if (!champs.numeroSerie && champs.modele && lu.numeroSerie) {
+      lu.modele = [lu.modele, '(' + lu.numeroSerie + ')'].filter(Boolean).join(' ');
+      if (doutes.indexOf('numeroSerie') >= 0 && doutes.indexOf('modele') < 0) doutes.push('modele');
+    }
+  }
   ['type', 'marque', 'modele', 'numeroSerie', 'fluide', 'chargeKg'].forEach(function (k) {
     const v = lu[k];
     if (v == null || v === '') return;
+    if (!_plqId(cible, k) || !document.getElementById(_plqId(cible, k))) return;   // champ absent du masque
     const actuel = _plqValeur(cible, k);
-    if (!actuel) { _plqEcrire(cible, k, String(v), doutes.indexOf(k) >= 0); remplis++; }
+    if (!actuel) { if (_plqEcrire(cible, k, String(v), doutes.indexOf(k) >= 0)) remplis++; else nonPlaces.push([k, String(v)]); }
     else if (norm(actuel) !== norm(String(v).replace('.', ','))) _plqConflits[cible].push([k, String(v)]);
   });
   let h = remplis ? '✔ ' + remplis + ' champ' + (remplis > 1 ? 's' : '') + ' rempli' + (remplis > 1 ? 's' : '') + ' (surlignés). Vérifiez-les avant d’enregistrer.'
-                  : (_plqConflits[cible].length ? '' : 'Aucune information nouvelle lue sur la plaque.');
+                  : (_plqConflits[cible].length || nonPlaces.length ? '' : 'Aucune information nouvelle lue sur la plaque.');
+  if (nonPlaces.length) h += '<br>Lu sur la plaque, à choisir dans la liste : ' + nonPlaces.map(function (c) { return _PLQ_LIB[c[0]] + ' « ' + _plqEsc(c[1]) + ' »'; }).join(', ') + '.';
   if (doutes.length) h += '<br><b style="color:#c2410c;">En orange : lecture incertaine (' + doutes.map(function (k) { return _PLQ_LIB[k] || k; }).join(', ') + ').</b>';
   if (_plqConflits[cible].length) {
     h += '<br>Valeurs lues différentes de la fiche :<br>' + _plqConflits[cible].map(function (c) { return '• ' + _PLQ_LIB[c[0]] + ' : <b>' + _plqEsc(c[1]) + '</b>'; }).join('<br>') +
@@ -6425,6 +6468,8 @@ let _bonChampsEquip = {};   // { idChamp: true } champs actuellement tenus par l
 function _bonAppliquerEquipement() {
   if (!_bonMasqueActuel) return;
   const e = _bonEquipement;
+  const blocPlq = document.getElementById('plq-bon');
+  if (blocPlq) blocPlq.style.display = e ? 'none' : '';
   const norm = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
   const aSerie = (_bonMasqueActuel.champs || []).some(function (c) { return _bonCleEquip(c) === 'numeroSerie'; });
   (_bonMasqueActuel.champs || []).forEach(function (c) {
@@ -6594,6 +6639,21 @@ function _bonRendreChamps() {
 
     zone.appendChild(wrap);
   });
+
+  // Lecture IA de la plaque : bloc photo placé juste avant le 1er champ du masque
+  // qui décrit l'équipement (type, marque, référence, n° de série, fluide, charge)
+  const champsEq = _plqChampsBon();
+  const premier = (_bonMasqueActuel.champs || []).find(function (c) { return Object.values(champsEq).indexOf(c.id) >= 0; });
+  if (premier) {
+    const cible = document.getElementById('bon-in-' + premier.id);
+    const wrapEq = cible ? cible.closest('.bon-champ') : null;
+    if (wrapEq) {
+      const bloc = document.createElement('div');
+      bloc.id = 'plq-bon';
+      wrapEq.parentNode.insertBefore(bloc, wrapEq);
+      _plqInit('bon');
+    }
+  }
 
   _bonRendreCerfa(zone);
   document.getElementById('bon-actions').style.display = '';
