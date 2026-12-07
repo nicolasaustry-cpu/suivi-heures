@@ -35,6 +35,8 @@ import BonIntervention from "../models/bonIntervention.js";
 import { resoudreContexteMobile } from "./bonIntervention.js";
 import { situation } from "../cerfa/cerfa15497.js";
 import { lirePlaqueEquipement } from "../services/lectureEtiquette.js";
+import { copieEquipement, rattacherEquipementSaisi } from "../services/equipementBon.js";
+import MasqueIntervention from "../models/masqueIntervention.js";
 import { ScanCompteur } from "../models/scanPieces.js";
 
 const router = express.Router();
@@ -126,10 +128,33 @@ async function chargerEquipement(req, res, clientId) {
   return e;
 }
 
+/* Reprise des bons enregistrés avant que l'équipement saisi dans le bon ne rejoigne
+   le parc : traitée une seule fois par bon (equipementRepris), à l'ouverture du parc. */
+async function reprendreEquipementsDesBons(clientId) {
+  const bons = await BonIntervention.find({ clientId, equipementId: null, equipementRepris: { $ne: true } },
+    "chantier masqueId masqueChamps reponses salarieNom").limit(300).lean();
+  const masques = new Map();
+  for (const b of bons) {
+    let champs = Array.isArray(b.masqueChamps) && b.masqueChamps.length ? b.masqueChamps : null;
+    if (!champs) {
+      const k = String(b.masqueId);
+      if (!masques.has(k)) masques.set(k, (await MasqueIntervention.findById(b.masqueId, "champs").lean())?.champs || []);
+      champs = masques.get(k);
+    }
+    const maj = { equipementRepris: true };
+    try {
+      const r = await rattacherEquipementSaisi({ clientId, chantier: b.chantier, champs, reponses: b.reponses || {}, creePar: b.salarieNom || "bon d'intervention" });
+      if (r) { maj.equipementId = r.equipement._id; maj.equipement = copieEquipement(r.equipement); }
+    } catch (e) { console.error("Reprise équipement du bon", String(b._id), e.message); continue; }
+    await BonIntervention.updateOne({ _id: b._id, equipementId: null }, { $set: maj });
+  }
+}
+
 // ── Bureau : liste ──
 router.get("/", verifyToken, async (req, res) => {
   try {
     const clientId = await contextePC(req, res); if (!clientId) return;
+    try { await reprendreEquipementsDesBons(clientId); } catch (e) { console.error("Reprise équipements des bons", e.message); }
     const liste = await Equipement.find({ clientId }).sort({ clientCle: 1, creeLe: 1 }).lean();
     res.json({ ok: true, equipements: await avecInterventions(clientId, liste) });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }

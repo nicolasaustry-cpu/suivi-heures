@@ -36,6 +36,7 @@ import { MODELES as CERFAS, listeModeles, assainirValeurs, remplirCerfa, assembl
 import { verifyToken } from "../middleware/authMiddleware.js";
 import Equipement, { cleClient, libelleEquipement } from "../models/equipement.js";
 import { genererPdfBon } from "../services/pdfBon.js";
+import { copieEquipement, rattacherEquipementSaisi } from "../services/equipementBon.js";
 import { NOM_MASQUE_EXEMPLE, CHAMPS_EXEMPLE, BON_EXEMPLE, ANCIENS_CHANTIERS_EXEMPLE } from "../data/exempleBonOrganilog.js";
 
 const router = express.Router();
@@ -160,6 +161,16 @@ router.post("/", async (req, res) => {
       equipementId = e._id;
       equipement = copieEquipement(e);
     }
+    // Pas d'équipement choisi, mais type / marque / référence / n° de série saisis dans le
+    // bon (à la main ou par photo de la plaque) : l'équipement rejoint le parc du client.
+    if (!equipementId) {
+      try {
+        const r = await rattacherEquipementSaisi({
+          clientId: ctx.clientId, chantier, champs: masque.toObject().champs || [], reponses, creePar: ctx.salarieNom || "mobile"
+        });
+        if (r) { equipementId = r.equipement._id; equipement = copieEquipement(r.equipement); }
+      } catch (e) { console.error("Équipement du bon non ajouté au parc", e.message); }
+    }
 
     const bon = await BonIntervention.create({
       clientId: ctx.clientId,
@@ -174,6 +185,7 @@ router.post("/", async (req, res) => {
       salarieNom: ctx.salarieNom,
       dateIntervention: String(req.body.dateIntervention || "").trim(),
       reponses,
+      equipementRepris: true,
       creeLe: new Date()
     });
 
@@ -236,15 +248,6 @@ async function numeroterAnciens(clientId) {
 }
 
 /* Copie figée d'un équipement, conservée dans le bon. */
-function copieEquipement(e) {
-  return {
-    type: e.type || "", marque: e.marque || "", modele: e.modele || "", numeroSerie: e.numeroSerie || "",
-    emplacement: e.emplacement || "", fluide: e.fluide || "", chargeKg: e.chargeKg ?? null,
-    detectionPermanente: e.detectionPermanente || "", code: e.code || "",
-    detenteurNom: e.detenteurNom || "", detenteurQualite: e.detenteurQualite || "", detenteurSiret: e.detenteurSiret || "",
-    libelle: libelleEquipement(e)
-  };
-}
 
 /* ── Champs « AUTO » (date / heures / durée) ──
    Sur mobile, ils ne sont plus ressaisis dans le bon : ils sont déjà sur l'écran

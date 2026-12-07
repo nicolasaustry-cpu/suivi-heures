@@ -16,6 +16,7 @@ const bonInterventionSchema = new mongoose.Schema({
   // caractéristiques au moment du bon (type, marque, modèle, n° de série…).
   equipementId:    { type: mongoose.Schema.Types.ObjectId, default: null, ref: "Equipement" },
   equipement:      { type: Object, default: null },
+  equipementRepris:{ type: Boolean, default: false }, // équipement saisi dans le bon déjà versé au parc (reprise des anciens bons)
   salarieId:       { type: String, default: "" },
   salarieNom:      { type: String, default: "" },
   dateIntervention: { type: String, default: "" },  // AAAA-MM-JJ
