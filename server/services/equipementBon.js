@@ -55,6 +55,13 @@ export function equipementDepuisReponses(champs, reponses) {
   return v;
 }
 
+/* Photos de plaque envoyées par le mobile : 2 max, JPEG/PNG en data URL, 800 Ko max chacune. Sinon null. */
+export function photosPlaqueValides(v) {
+  if (!Array.isArray(v)) return null;
+  const ok = v.filter(p => typeof p === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=\s]+$/.test(p) && p.length < 1100000).slice(0, 2);
+  return ok.length ? ok : null;
+}
+
 /* Copie figée de l'équipement conservée dans le bon. */
 export function copieEquipement(e) {
   return {
@@ -67,7 +74,8 @@ export function copieEquipement(e) {
 }
 
 /* Crée ou retrouve l'équipement saisi dans le bon. Renvoie { equipement (lean), cree } ou null. */
-export async function rattacherEquipementSaisi({ clientId, chantier, champs, reponses, creePar }) {
+export async function rattacherEquipementSaisi({ clientId, chantier, champs, reponses, creePar, photos }) {
+  const photosPlaque = photosPlaqueValides(photos);
   const saisi = equipementDepuisReponses(champs, reponses);
   if (!saisi) return null;
   const clientCle = cleClient(chantier);
@@ -80,6 +88,7 @@ export async function rattacherEquipementSaisi({ clientId, chantier, champs, rep
   if (ex) {
     const maj = {};
     for (const [k, val] of Object.entries(saisi)) if ((ex[k] == null || ex[k] === "") && val != null && val !== "") maj[k] = val;
+    if (photosPlaque) { maj.photosPlaque = photosPlaque; maj.photosPlaqueLe = new Date(); }   // photos les plus récentes
     if (Object.keys(maj).length) await Equipement.updateOne({ _id: ex._id }, { $set: { ...maj, modifieLe: new Date() } });
     return { equipement: { ...ex, ...maj }, cree: false };
   }
@@ -88,6 +97,7 @@ export async function rattacherEquipementSaisi({ clientId, chantier, champs, rep
     clientId, clientCle, clientNom: nomSansRef,
     type: saisi.type || "", marque: saisi.marque || "", modele: saisi.modele || "", numeroSerie: saisi.numeroSerie || "",
     fluide: saisi.fluide || "", chargeKg: saisi.chargeKg ?? null,
+    ...(photosPlaque ? { photosPlaque, photosPlaqueLe: new Date() } : {}),
     creePar: creePar || "bon d'intervention"
   });
   return { equipement: e.toObject(), cree: true };

@@ -138,6 +138,10 @@
     @media (max-width:640px){ .dbl-paire{ grid-template-columns:1fr; } .clients-toolbar input[type="text"]{ width:100%; } }
     #btn-import-clients { background:#16a34a; color:#fff; border:none; border-radius:6px; padding:7px 16px; font-size:0.85rem; font-weight:700; cursor:pointer; }
     #btn-import-clients:hover { background:#15803d; }
+    .eq-photos { margin-top:6px; }
+    .eq-ph-vig { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
+    .eq-ph-vig img { width:150px; height:112px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1; cursor:zoom-in; }
+    .eq-ph-date { width:100%; font-size:0.72rem; color:#64748b; }
     #btn-import-organilog { background:#0f3a8a; color:#fff; border:none; border-radius:6px; padding:7px 16px; font-size:0.85rem; font-weight:700; cursor:pointer; }
     #btn-import-organilog:hover { background:#0b2d6b; }
     .b-import { background:#ede9fe; color:#5b21b6; }
@@ -1115,9 +1119,37 @@ function rendreEquipements() {
       </div>
       <div class="eq-titre">${_clEsc(titre)}${e.code ? ' <span style="font-weight:400;color:#64748b;">· ' + _clEsc(e.code) + '</span>' : ''}</div>
       ${det ? `<div class="eq-det">${det}</div>` : ''}${_eqHtmlRegl(e)}${der}
+      ${e.nbPhotosPlaque ? `<div class="eq-photos"><button type="button" class="btn-mini" onclick="voirPhotosPlaque(${_jsArg(e._id)}, this)">📷 Photo${e.nbPhotosPlaque > 1 ? 's' : ''} de la plaque (${e.nbPhotosPlaque})</button><div class="eq-ph-vig" id="eq-ph-${_clEsc(e._id)}"></div></div>` : ''}
       ${_eqHtmlFiche(e)}
     </div>`;
   }).join('');
+}
+
+/* Photos de la plaque signalétique prises sur mobile (chargées à la demande). */
+async function voirPhotosPlaque(id, btn) {
+  const zone = document.getElementById('eq-ph-' + id); if (!zone) return;
+  if (zone.innerHTML) { zone.innerHTML = ''; return; }   // second clic : on replie
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/equipements/' + encodeURIComponent(id) + '/photos', { headers: { 'Authorization': 'Bearer ' + _clToken() } });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.message || 'Photos indisponibles');
+    zone.innerHTML = (d.photos || []).map(p => `<img src="${p}" alt="Plaque signalétique" title="Agrandir" onclick="zoomPhotoPlaque(this.src)">`).join('') +
+      (d.le ? `<div class="eq-ph-date">Prise${d.photos.length > 1 ? 's' : ''} le ${new Date(d.le).toLocaleDateString('fr-FR')}</div>` : '');
+  } catch (e) { alert(e.message || 'Photos indisponibles'); }
+  btn.disabled = false;
+}
+function zoomPhotoPlaque(src) {
+  let z = document.getElementById('eq-ph-zoom');
+  if (!z) {
+    z = document.createElement('div'); z.id = 'eq-ph-zoom';
+    z.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.85);display:flex;align-items:center;justify-content:center;z-index:10000;cursor:zoom-out;';
+    z.onclick = () => { z.style.display = 'none'; };
+    z.innerHTML = '<img style="max-width:94vw;max-height:94vh;border-radius:6px;background:#fff;">';
+    document.body.appendChild(z);
+  }
+  z.querySelector('img').src = src;
+  z.style.display = 'flex';
 }
 
 /* Bandeau « contrôle d'étanchéité » de la fiche installation (calculé par le serveur). */

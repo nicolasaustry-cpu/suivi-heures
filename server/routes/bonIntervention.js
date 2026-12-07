@@ -166,7 +166,8 @@ router.post("/", async (req, res) => {
     if (!equipementId) {
       try {
         const r = await rattacherEquipementSaisi({
-          clientId: ctx.clientId, chantier, champs: masque.toObject().champs || [], reponses, creePar: ctx.salarieNom || "mobile"
+          clientId: ctx.clientId, chantier, champs: masque.toObject().champs || [], reponses, creePar: ctx.salarieNom || "mobile",
+          photos: req.body.photosPlaque
         });
         if (r) { equipementId = r.equipement._id; equipement = copieEquipement(r.equipement); }
       } catch (e) { console.error("Équipement du bon non ajouté au parc", e.message); }

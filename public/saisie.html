@@ -1289,7 +1289,13 @@
   .bon-photo-vign img { width:100%; height:100%; object-fit:cover; }
   .bon-photo-suppr { position:absolute; top:-4px; right:-4px; width:20px; height:20px; border-radius:50%; background:#dc2626; color:#fff; border:none; font-size:0.7rem; line-height:1; cursor:pointer; }
   .bon-signature-zone { border:1px dashed #cbd5e1; border-radius:8px; background:#fff; touch-action:none; width:100%; height:150px; }
-  .bon-signature-actions { display:flex; justify-content:flex-end; margin-top:6px; }
+  .bon-signature-actions { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap; }
+  .bon-sig-cadre { position:relative; }
+  .bon-signature-zone.figee { border:2px solid #16a34a; background:#f0fdf4; touch-action:auto; pointer-events:none; }
+  .bon-sig-badge { position:absolute; top:6px; right:8px; background:#16a34a; color:#fff; font-weight:700; font-size:0.78rem; padding:3px 9px; border-radius:999px; pointer-events:none; }
+  .btn-sig-ok { background:#16a34a; color:#fff; border:none; border-radius:6px; padding:9px 14px; font-weight:700; font-size:0.9rem; }
+  .btn-sig-ok:disabled { opacity:.4; }
+  .bon-sig-etat { color:#15803d; font-weight:700; font-size:0.85rem; margin-right:auto; }
   #btn-bon-signature { display:block; margin:0 auto 10px; }
 
   /* ═══ SCAN'PIÈCES (option payante) : pièces prises en stock, chantier par plaque ═══ */
@@ -5870,6 +5876,7 @@ let _bonMasqueActuel = null;
 let _bonReponses     = {};    // { idChamp: valeur }
 let _bonPhotos       = {};    // { idChamp: [dataUrl,...] }
 let _bonSignatures   = {};    // { idChamp: dataUrl }
+let _bonSigFigee     = {};    // { idChamp: true } signature validée (✔) : pavé figé, on peut défiler dessus sans la modifier
 let _bonRecognition  = null;
 let _bonChampEnEcoute = null; // id du champ texte actuellement dicté
 let _bonSignatureSalarieCache = undefined; // undefined = pas encore chargée, null = aucune, string = trouvée
@@ -5913,7 +5920,7 @@ function ouvrirBon(type, ref) {
   if (!nom) return;
   document.getElementById('bon-chantier-nom').textContent = nom;
 
-  _bonMasqueActuel = null; _bonReponses = {}; _bonPhotos = {}; _bonSignatures = {};
+  _bonMasqueActuel = null; _bonReponses = {}; _bonPhotos = {}; _bonSignatures = {}; _bonSigFigee = {};
   document.getElementById('bon-champs').innerHTML = '';
   document.getElementById('bon-actions').style.display = 'none';
   const sel = document.getElementById('bon-select-masque');
@@ -5974,7 +5981,7 @@ function choisirMasque(masqueId) {
   // Type de bon choisi : la fenêtre reprend sa présentation normale (en bas, équipement affiché)
   if (masqueId) document.getElementById('modal-bon').classList.remove('bon-debut');
   _bonMasqueActuel = _bonMasques.find(function (m) { return m._id === masqueId; }) || null;
-  _bonReponses = {}; _bonPhotos = {}; _bonSignatures = {}; _bonSignatureAEnregistrer = {};
+  _bonReponses = {}; _bonPhotos = {}; _bonSignatures = {}; _bonSignatureAEnregistrer = {}; _bonSigFigee = {};
   _bonChampsEquip = {};
   _bonCerfa = { concerne: null, valeurs: {} };
   _bonRendreChamps();
@@ -6179,7 +6186,8 @@ function _bonRendreFiche() {
     const db = e.dernierBon, r = e.reglementaire;
     h += '<div class="fi-info" style="background:#ecfdf5;color:#065f46;">' +
       (e.derniereIntervention ? '🕓 Dernière intervention le ' + fr(e.derniereIntervention) + (db && db.salarieNom ? ' par ' + esc(db.salarieNom) : '') + (db && db.masqueNom ? ' (' + esc(db.masqueNom) + ')' : '') : '🕓 Aucune intervention enregistrée') +
-      (e.technicienNom ? '<br>👷 Technicien attitré : ' + esc(e.technicienNom) : '') + '</div>';
+      (e.technicienNom ? '<br>👷 Technicien attitré : ' + esc(e.technicienNom) : '') +
+      (e.nbPhotosPlaque ? '<br>📷 ' + e.nbPhotosPlaque + ' photo' + (e.nbPhotosPlaque > 1 ? 's' : '') + ' de la plaque enregistrée' + (e.nbPhotosPlaque > 1 ? 's' : '') + ' (visibles au bureau, fiche client)' : '') + '</div>';
     if (r && r.message) {
       const c = { 'en-retard': ['#fef2f2', '#b91c1c', '⛔'], 'bientot': ['#fffbeb', '#92400e', '⏰'], 'a-faire': ['#fffbeb', '#92400e', '⚠️'] }[r.etat] || ['#f1f5f9', '#334155', 'ℹ️'];
       let t = r.message;
@@ -6191,7 +6199,7 @@ function _bonRendreFiche() {
     if (r && r.aCompleter && r.aCompleter.length)
       h += '<div class="fi-info" style="background:#fffbeb;color:#92400e;">✏️ À compléter pour le CERFA : ' + esc(r.aCompleter.join(', ')) + '</div>';
   }
-  _plq.fi = []; _plqConflits.fi = [];   // nouvelle fiche affichée : photos de la précédente oubliées
+  _plq.fi = []; _plqArchive.fi = []; _plqConflits.fi = [];   // nouvelle fiche affichée : photos de la précédente oubliées
   h += '<div id="plq-fi">' + _plqHtml('fi') + '</div>';
   let duo = null;
   const fermerDuo = function () { if (duo !== null) { h += '<div class="fi-duo">' + duo + '</div>'; duo = null; } };
@@ -6224,6 +6232,7 @@ function enregistrerFicheMobile(btn) {
   _FI_CHAMPS.forEach(function (c) { if (c.length > 1) { const el = document.getElementById('fi-' + c[0]); if (el) corps[c[0]] = el.value.trim(); } });
   corps.fluide = _fluideLire('fi-fluide');
   if (!corps.type && !corps.marque && !corps.modele && !corps.numeroSerie) { alert('Renseignez au moins le type, la marque, le modèle ou le n° de série.'); return; }
+  corps.photosPlaque = _plqPhotosAEnvoyer('fi');
   const e = _bonEquipement;
   if (e) corps.id = e._id;
   btn.disabled = true;
@@ -6245,7 +6254,8 @@ function enregistrerFicheMobile(btn) {
    Cible 'eq' = formulaire « Nouvel équipement / Modifier », 'fi' = fiche installation.
    Les champs vides sont remplis (surlignés en jaune, en orange si l'IA a un doute) ;
    un champ déjà rempli avec une autre valeur n'est remplacé que sur demande. */
-const _plq = { eq: [], fi: [], bon: [] };
+const _plq = { eq: [], fi: [], bon: [] };          // photos pour la lecture IA (1600 px)
+const _plqArchive = { eq: [], fi: [], bon: [] };   // mêmes photos allégées (1000 px), gardées sur la fiche installation
 const _plqConflits = { eq: [], fi: [], bon: [] };
 /* Champs du masque qui décrivent l'équipement : { type: idChamp, marque: …, fluide: …, chargeKg: … } */
 function _plqChampsBon() {
@@ -6282,8 +6292,10 @@ function _plqHtml(cible) {
     '<div class="plq-msg" id="plq-msg-' + cible + '"></div></div>';
 }
 function _plqRendre(cible) { const z = document.getElementById('plq-' + cible); if (z) z.innerHTML = _plqHtml(cible); }
-function _plqInit(cible) { _plq[cible] = []; _plqConflits[cible] = []; _plqRendre(cible); }
-function _plqRetirer(cible, i) { _plq[cible].splice(i, 1); _plqRendre(cible); }
+function _plqInit(cible) { _plq[cible] = []; _plqArchive[cible] = []; _plqConflits[cible] = []; _plqRendre(cible); }
+function _plqRetirer(cible, i) { _plq[cible].splice(i, 1); _plqArchive[cible].splice(i, 1); _plqRendre(cible); }
+/* Photos à joindre à l'équipement enregistré (undefined si aucune) */
+function _plqPhotosAEnvoyer(cible) { return _plqArchive[cible] && _plqArchive[cible].length ? _plqArchive[cible].slice(0, 2) : undefined; }
 function _plqMsg(cible, html, couleur) {
   const m = document.getElementById('plq-msg-' + cible);
   if (m) { m.style.color = couleur || '#334155'; m.innerHTML = html; }
@@ -6295,8 +6307,10 @@ function _plqPhoto(cible, input) {
   // 1600 px / qualité 0,8 : assez fin pour lire un n° de série, assez léger pour le réseau mobile
   _pcCompresser(f, 1600, 0.8, function (src) {
     if (!src) { _plqMsg(cible, 'Photo illisible, recommencez.', '#b91c1c'); return; }
-    if (_plq[cible].length < 2) _plq[cible].push(src);
-    _plqRendre(cible);
+    _pcCompresser(f, 1000, 0.7, function (archive) {
+      if (_plq[cible].length < 2) { _plq[cible].push(src); _plqArchive[cible].push(archive || src); }
+      _plqRendre(cible);
+    });
   });
 }
 function _plqLire(cible) {
@@ -6431,6 +6445,7 @@ function enregistrerEquipementMobile(btn) {
     emplacement: v('bon-eq-emplacement'), fluide: _fluideLire('bon-eq-fluide'),
     chargeKg: v('bon-eq-charge'), detectionPermanente: v('bon-eq-detect') };
   if (!corps.type && !corps.marque && !corps.modele && !corps.numeroSerie) { alert('Renseignez au moins le type ou la marque.'); return; }
+  corps.photosPlaque = _plqPhotosAEnvoyer('eq');
   const modif = _bonEqEdition;
   if (modif) corps.id = modif._id;
   btn.disabled = true;
@@ -6883,9 +6898,9 @@ function _bonInitSignature(idChamp) {
     const p = e.touches ? e.touches[0] : e;
     return { x: p.clientX - r.left, y: p.clientY - r.top };
   }
-  function debut(e) { dessine = true; dernier = pos(e); e.preventDefault(); }
+  function debut(e) { if (_bonSigFigee[idChamp]) return; dessine = true; dernier = pos(e); e.preventDefault(); }
   function trace(e) {
-    if (!dessine) return;
+    if (!dessine || _bonSigFigee[idChamp]) return;
     const p = pos(e);
     ctx.beginPath(); ctx.moveTo(dernier.x, dernier.y); ctx.lineTo(p.x, p.y); ctx.stroke();
     dernier = p;
@@ -6896,6 +6911,8 @@ function _bonInitSignature(idChamp) {
     dessine = false;
     _bonSignatures[idChamp] = canvas.toDataURL('image/png');
     _bonReponses[idChamp] = _bonSignatures[idChamp];
+    const ok = document.getElementById('bon-sigok-' + idChamp);
+    if (ok) ok.disabled = false;
   }
   canvas.addEventListener('mousedown', debut);
   canvas.addEventListener('mousemove', trace);
@@ -6909,6 +6926,24 @@ function _bonEffacerSignature(idChamp) {
   if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
   delete _bonSignatures[idChamp];
   delete _bonReponses[idChamp];
+  _bonFigerSignature(idChamp, false);
+}
+
+/* ✔ Valider : le pavé est figé (contour vert, badge « Signé »), on peut faire défiler
+   la page par-dessus sans rien tracer. « Refaire » efface et rouvre le pavé. */
+function _bonFigerSignature(idChamp, figer) {
+  const canvas = document.getElementById('bon-sig-' + idChamp);
+  if (figer && !_bonSignatures[idChamp]) { alert('Faites signer dans le cadre avant de valider.'); return; }
+  if (figer) _bonSigFigee[idChamp] = true; else delete _bonSigFigee[idChamp];
+  if (canvas) canvas.classList.toggle('figee', !!figer);
+  const badge = document.getElementById('bon-sigbadge-' + idChamp);
+  if (badge) badge.style.display = figer ? '' : 'none';
+  const ok = document.getElementById('bon-sigok-' + idChamp);
+  if (ok) { ok.style.display = figer ? 'none' : ''; ok.disabled = !_bonSignatures[idChamp]; }
+  const etat = document.getElementById('bon-sigetat-' + idChamp);
+  if (etat) etat.style.display = figer ? '' : 'none';
+  const eff = document.getElementById('bon-sigeff-' + idChamp);
+  if (eff) eff.textContent = figer ? '✏️ Refaire la signature' : 'Effacer';
 }
 
 /* Charge une fois par session la signature enregistrée du salarié connecté
@@ -7000,17 +7035,37 @@ function _bonAfficherPadSignature(idChamp, zone, proposerEnregistrement) {
   zone.innerHTML = '';
   zone.style.color = '';
 
+  delete _bonSigFigee[idChamp];
+  const cadre = document.createElement('div');
+  cadre.className = 'bon-sig-cadre';
   const canvas = document.createElement('canvas');
   canvas.className = 'bon-signature-zone'; canvas.id = 'bon-sig-' + idChamp;
+  const badge = document.createElement('span');
+  badge.className = 'bon-sig-badge'; badge.id = 'bon-sigbadge-' + idChamp;
+  badge.textContent = '✔ Signé'; badge.style.display = 'none';
+  cadre.appendChild(canvas); cadre.appendChild(badge);
+
   const actions = document.createElement('div');
   actions.className = 'bon-signature-actions';
+  const etat = document.createElement('span');
+  etat.className = 'bon-sig-etat'; etat.id = 'bon-sigetat-' + idChamp;
+  etat.textContent = 'Signature validée'; etat.style.display = 'none';
   const btnEff = document.createElement('button');
-  btnEff.type = 'button'; btnEff.className = 'btn-modal-cancel';
+  btnEff.type = 'button'; btnEff.className = 'btn-modal-cancel'; btnEff.id = 'bon-sigeff-' + idChamp;
+  btnEff.style.width = 'auto';
   btnEff.textContent = 'Effacer';
-  btnEff.onclick = function () { _bonEffacerSignature(idChamp); };
-  actions.appendChild(btnEff);
+  btnEff.onclick = function () {
+    if (_bonSigFigee[idChamp] && !confirm('Effacer cette signature et en refaire une ?')) return;
+    _bonEffacerSignature(idChamp);
+  };
+  const btnOk = document.createElement('button');
+  btnOk.type = 'button'; btnOk.className = 'btn-sig-ok'; btnOk.id = 'bon-sigok-' + idChamp;
+  btnOk.textContent = '✔ OK, signature terminée';
+  btnOk.disabled = true;
+  btnOk.onclick = function () { _bonFigerSignature(idChamp, true); };
+  actions.appendChild(etat); actions.appendChild(btnEff); actions.appendChild(btnOk);
 
-  zone.appendChild(canvas);
+  zone.appendChild(cadre);
   zone.appendChild(actions);
 
   if (proposerEnregistrement) {
@@ -7059,6 +7114,15 @@ async function validerBon() {
     const vide = v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
     if (vide) { alert('Le champ "' + c.libelle + '" est obligatoire'); return; }
   }
+  const nonValidee = (_bonMasqueActuel.champs || []).find(function (c) {
+    return c.type === 'signature' && _bonSignatures[c.id] && !_bonSigFigee[c.id] && document.getElementById('bon-sig-' + c.id);
+  });
+  if (nonValidee) {
+    alert('Validez la signature « ' + nonValidee.libelle + ' » avec le bouton ✔ OK avant d’enregistrer le bon.');
+    const cv = document.getElementById('bon-sig-' + nonValidee.id);
+    if (cv) cv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   const nom = _bonNomChantier();
   if (!nom) return;
 
@@ -7076,6 +7140,7 @@ async function validerBon() {
         chantier: nom,
         masqueId: _bonMasqueActuel._id,
         equipementId: _bonEquipement ? _bonEquipement._id : null,
+        photosPlaque: _bonEquipement ? undefined : _plqPhotosAEnvoyer('bon'),
         cerfa: (_bonMasqueActuel.cerfa && _bonCerfa.concerne) ? { code: _bonMasqueActuel.cerfa, valeurs: _bonCerfa.valeurs } : null,
         dateIntervention: dateGlobale,
         reponses: _bonReponses

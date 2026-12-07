@@ -31,6 +31,9 @@ const equipementSchema = new mongoose.Schema({
   detenteurNom: { type: String, default: "", trim: true },       // CERFA 15497 [2] — si différent du client
   detenteurQualite: { type: String, default: "", trim: true },   // ex. « Propriétaire », « Syndic », « Locataire »
   detenteurSiret: { type: String, default: "", trim: true },
+  // Photos de la plaque signalétique prises sur mobile (lecture IA) : 2 max, JPEG allégé en data URL
+  photosPlaque: { type: [String], default: [] },
+  photosPlaqueLe: { type: Date, default: null },
   refExterne:   { type: String, default: "" },                   // ex. « organilog:1234 » (import), évite les doublons
   creePar:      { type: String, default: "" },                   // « bureau » ou nom du salarié (mobile)
   creeLe:       { type: Date, default: Date.now },

@@ -9,10 +9,12 @@
 //   POST   /api/equipements                 → créer   { clientNom, type, marque, modele, numeroSerie, … }
 //   PUT    /api/equipements/:id             → modifier
 //   DELETE /api/equipements/:id             → supprimer (les bons gardent leur copie)
+//   GET    /api/equipements/:id/photos      → photos de la plaque signalétique (prises sur mobile)
+//   (les listes ne renvoient pas les photos, seulement leur nombre : nbPhotosPlaque)
 //   POST   /api/equipements/import          → import en lot (ex. installations Organilog)
 // Mobile (codeEmploye + salarieId dans le corps) :
 //   POST   /api/equipements/mobile/liste    { chantier } → équipements du client de ce chantier
-//   POST   /api/equipements/mobile/creer    { chantier, type, marque, modele, numeroSerie }
+//   POST   /api/equipements/mobile/creer    { chantier, type, marque, modele, numeroSerie, photosPlaque? }
 //   POST   /api/equipements/mobile/modifier { chantier, id, type, marque, modele, numeroSerie,
 //                                             + facultatifs : toute rubrique de la fiche installation (sauf technicien) }
 //   POST   /api/equipements/mobile/lire-plaque { images: [dataURL, dataURL?] }
@@ -35,7 +37,7 @@ import BonIntervention from "../models/bonIntervention.js";
 import { resoudreContexteMobile } from "./bonIntervention.js";
 import { situation } from "../cerfa/cerfa15497.js";
 import { lirePlaqueEquipement } from "../services/lectureEtiquette.js";
-import { copieEquipement, rattacherEquipementSaisi } from "../services/equipementBon.js";
+import { copieEquipement, rattacherEquipementSaisi, photosPlaqueValides } from "../services/equipementBon.js";
 import MasqueIntervention from "../models/masqueIntervention.js";
 import { ScanCompteur } from "../models/scanPieces.js";
 
@@ -79,7 +81,7 @@ const vide = e => !e.type && !e.marque && !e.modele && !e.numeroSerie;
 async function avecInterventions(clientId, equipements) {
   if (!equipements.length) return [];
   const ids = equipements.map(e => e._id);
-  const [stats, controles] = await Promise.all([
+  const [stats, controles, photos] = await Promise.all([
     BonIntervention.aggregate([
       { $match: { clientId, equipementId: { $in: ids } } },
       { $sort: { dateIntervention: -1, creeLe: -1 } },
@@ -93,14 +95,21 @@ async function avecInterventions(clientId, equipements) {
       { $match: { "cerfas.code": "15497", $or: [
         { "cerfas.valeurs.Case_CtrlPerio": true }, { "cerfas.valeurs.Case_CtrlNonPerio": true }, { "cerfas.valeurs.Case_MiseService": true }] } },
       { $group: { _id: "$equipementId", dernier: { $max: "$dateIntervention" } } }
+    ]),
+    Equipement.aggregate([
+      { $match: { _id: { $in: ids }, "photosPlaque.0": { $exists: true } } },
+      { $project: { n: { $size: "$photosPlaque" } } }
     ])
   ]);
+  const nbPhotos = new Map(photos.map(p => [String(p._id), p.n]));
   const parId = new Map(stats.map(s => [String(s._id), s]));
   const ctrl = new Map(controles.map(c => [String(c._id), c.dernier || ""]));
   return equipements.map(e => {
     const s = parId.get(String(e._id));
+    const { photosPlaque, ...sansPhotos } = e;   // photos servies à part (GET /:id/photos)
     return {
-      ...e,
+      ...sansPhotos,
+      nbPhotosPlaque: nbPhotos.get(String(e._id)) || 0,
       derniereIntervention: s?.derniere || "",
       nbBons: s?.nbBons || 0,
       dernierBon: s ? { numero: s.numero || "", date: s.derniere || "", masqueNom: s.masqueNom || "", salarieNom: s.salarieNom || "" } : null,
@@ -155,7 +164,7 @@ router.get("/", verifyToken, async (req, res) => {
   try {
     const clientId = await contextePC(req, res); if (!clientId) return;
     try { await reprendreEquipementsDesBons(clientId); } catch (e) { console.error("Reprise équipements des bons", e.message); }
-    const liste = await Equipement.find({ clientId }).sort({ clientCle: 1, creeLe: 1 }).lean();
+    const liste = await Equipement.find({ clientId }, "-photosPlaque").sort({ clientCle: 1, creeLe: 1 }).lean();
     res.json({ ok: true, equipements: await avecInterventions(clientId, liste) });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
 });
@@ -222,6 +231,15 @@ router.post("/import", verifyToken, async (req, res) => {
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
 });
 
+// ── Bureau : photos de la plaque signalétique ──
+router.get("/:id/photos", verifyToken, async (req, res) => {
+  try {
+    const clientId = await contextePC(req, res); if (!clientId) return;
+    const e = await chargerEquipement(req, res, clientId); if (!e) return;
+    res.json({ ok: true, photos: e.photosPlaque || [], le: e.photosPlaqueLe || null });
+  } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
+});
+
 // ── Bureau : modifier ──
 router.put("/:id", verifyToken, async (req, res) => {
   try {
@@ -253,7 +271,7 @@ router.post("/mobile/liste", async (req, res) => {
     if (ctx.err) return res.status(ctx.err[0]).json({ ok: false, message: ctx.err[1] });
     const clientCle = cleClient(req.body.chantier);
     if (!clientCle) return res.json({ ok: true, equipements: [] });
-    const liste = await Equipement.find({ clientId: ctx.clientId, clientCle }).sort({ creeLe: 1 }).lean();
+    const liste = await Equipement.find({ clientId: ctx.clientId, clientCle }, "-photosPlaque").sort({ creeLe: 1 }).lean();
     res.json({ ok: true, equipements: await avecInterventions(ctx.clientId, liste) });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
 });
@@ -269,7 +287,9 @@ router.post("/mobile/creer", async (req, res) => {
     const champs = assainir(req.body);
     if (vide(champs)) return res.status(400).json({ ok: false, message: "Renseignez au moins le type, la marque, le modèle ou le n° de série" });
     const nomSansRef = chantier.replace(/\s+\d{2}-\d{2}-\d+\s*$/, "").trim();
-    const e = await Equipement.create({ clientId: ctx.clientId, clientCle, clientNom: nomSansRef, ...champs, creePar: ctx.salarieNom || "mobile" });
+    const photosPlaque = photosPlaqueValides(req.body.photosPlaque);
+    const e = await Equipement.create({ clientId: ctx.clientId, clientCle, clientNom: nomSansRef, ...champs,
+      ...(photosPlaque ? { photosPlaque, photosPlaqueLe: new Date() } : {}), creePar: ctx.salarieNom || "mobile" });
     const [complet] = await avecInterventions(ctx.clientId, [e.toObject()]);
     res.json({ ok: true, equipement: complet });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
@@ -295,6 +315,8 @@ router.post("/mobile/modifier", async (req, res) => {
     for (const k of Object.keys(c))
       if (!(k in maj) && !["technicienId", "technicienNom"].includes(k) && Object.prototype.hasOwnProperty.call(req.body, k)) maj[k] = c[k];
     if (vide(maj)) return res.status(400).json({ ok: false, message: "Renseignez au moins le type, la marque, le modèle ou le n° de série" });
+    const photosPlaque = photosPlaqueValides(req.body.photosPlaque);   // nouvelles photos : remplacent les précédentes
+    if (photosPlaque) { maj.photosPlaque = photosPlaque; maj.photosPlaqueLe = new Date(); }
     Object.assign(e, maj, { modifieLe: new Date() });
     await e.save();
     const [complet] = await avecInterventions(ctx.clientId, [e.toObject()]);
