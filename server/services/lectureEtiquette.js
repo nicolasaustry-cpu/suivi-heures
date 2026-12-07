@@ -2,6 +2,8 @@
 // Scan'Pièces : lecture par l'IA de vision Claude
 //  - d'une étiquette de pièce (lireEtiquette)
 //  - d'une plaque d'immatriculation, pour créer un chantier sans OR (lirePlaque)
+//  - de la plaque signalétique d'un équipement (PAC, clim, chaudière…), 1 ou 2 photos
+//    (lirePlaqueEquipement) — bons d'intervention, fiche installation sur mobile
 // Module ES (import/export, comme le reste du serveur) ; aucune dépendance npm (fetch natif Node 18+).
 // Variables Railway : ANTHROPIC_API_KEY (obligatoire), ANTHROPIC_MODEL (facultatif).
 
@@ -32,6 +34,28 @@ const CONSIGNE_PLAQUE = [
   "- plaque : les caractères de la plaque recopiés exactement, sans le F, le logo ni le numéro de département du bandeau bleu.",
   "- incertain : true si un caractère est ambigu (0/O, 1/I, 8/B, 5/S…).",
   "- lisible : false si la plaque n'est pas lisible ; n'invente jamais de caractère."
+].join('\n');
+
+const TYPES_EQUIPEMENT = ['Pompe à Chaleur Air Eau', 'Pompe à Chaleur Air Air', 'Climatisation', 'Chaudière gaz',
+  'Chaudière fioul', 'Poêle à granulés', 'Ballon thermodynamique', 'Pompe à chaleur piscine', 'Froid commercial', 'VMC'];
+
+const CONSIGNE_EQUIPEMENT = [
+  "Tu lis la ou les photos de la plaque signalétique d'un équipement de chauffage, climatisation ou froid",
+  "(pompe à chaleur, climatiseur, chaudière, ballon thermodynamique, groupe froid…), prises chez un client par un technicien.",
+  "S'il y a deux photos, ce sont deux plaques du même équipement : souvent l'unité intérieure et l'unité extérieure.",
+  "Réponds UNIQUEMENT par un objet JSON, sans texte autour, avec exactement ces clés :",
+  '{"type": "", "marque": "", "modele": "", "numeroSerie": "", "fluide": "", "chargeKg": null, "incertains": [], "lisible": true}',
+  "- type : un de ces libellés si l'un convient : " + TYPES_EQUIPEMENT.join(' ; ') + ". Sinon un libellé court en français, ou vide.",
+  "- marque : le fabricant (ex. Daikin, Atlantic, Mitsubishi Electric), pas le distributeur.",
+  "- modele : la référence du modèle (Model, Type, Modèle), recopiée caractère par caractère.",
+  "- numeroSerie : le numéro de série (Serial No., S/N, N° de série, Fabr.-Nr), recopié caractère par caractère, sans le code-barres.",
+  "  Si les deux photos montrent deux unités différentes, écris modele et numeroSerie sous la forme « Ui: … / Ue: … »",
+  "  (Ui = unité intérieure / module hydraulique, Ue = unité extérieure).",
+  "- fluide : le fluide frigorigène (ex. R32, R410A, R290), sans espace ni tiret ; vide s'il n'y en a pas.",
+  "- chargeKg : la charge en fluide en kg (nombre, point décimal, ex. 1.4) ; convertis les grammes en kg ; null si absente.",
+  "- incertains : liste des clés dont tu n'es pas sûr (caractère ambigu : 0/O, 1/I, 8/B, 5/S, Z/2…).",
+  "- lisible : false si aucune plaque n'est lisible (floue, coupée, trop sombre, reflet).",
+  "Laisse vide tout champ que tu ne lis pas ; n'invente jamais une référence ni un numéro de série."
 ].join('\n');
 
 function erreur(message, code) {
@@ -81,7 +105,7 @@ async function appelerVision(image, mediaType, consigne, maxTokens, options) {
   const opts = options || {};
   const cle = opts.apiKey || process.env.ANTHROPIC_API_KEY;
   if (!cle) throw erreur('Clé ANTHROPIC_API_KEY absente sur le serveur', 'CONFIG');
-  const img = preparerImage(image, mediaType);
+  const imgs = (Array.isArray(image) ? image : [image]).map(i => preparerImage(i, mediaType));
   const appel = opts.fetch || fetch;
 
   const ctrl = new AbortController();
@@ -102,7 +126,7 @@ async function appelerVision(image, mediaType, consigne, maxTokens, options) {
         messages: [{
           role: 'user',
           content: [
-            { type: 'image', source: { type: 'base64', media_type: img.type, data: img.data } },
+            ...imgs.map(img => ({ type: 'image', source: { type: 'base64', media_type: img.type, data: img.data } })),
             { type: 'text', text: consigne }
           ]
         }]
@@ -155,6 +179,32 @@ function analyserPlaque(texte) {
   };
 }
 
+function analyserEquipement(texte) {
+  const brut = extraireJson(texte);
+  const cles = ['type', 'marque', 'modele', 'numeroSerie', 'fluide', 'chargeKg'];
+  let fluide = nettoyer(brut.fluide, 20).toUpperCase().replace(/\s|-/g, '');
+  if (/^\d/.test(fluide)) fluide = 'R' + fluide;
+  if (fluide && !/^R\d/.test(fluide)) fluide = '';
+  const charge = Number(String(brut.chargeKg == null ? '' : brut.chargeKg).replace(',', '.'));
+  return {
+    type: nettoyer(brut.type, 80),
+    marque: nettoyer(brut.marque, 80),
+    modele: nettoyer(brut.modele, 200),
+    numeroSerie: nettoyer(brut.numeroSerie, 120),
+    fluide,
+    chargeKg: brut.chargeKg != null && brut.chargeKg !== '' && Number.isFinite(charge) && charge > 0 && charge < 1000 ? Math.round(charge * 1000) / 1000 : null,
+    incertains: Array.isArray(brut.incertains) ? brut.incertains.filter(k => cles.includes(k)) : [],
+    lisible: brut.lisible !== false
+  };
+}
+
+/* Plaque(s) signalétique(s) d'un équipement : 1 ou 2 photos lues en un seul appel. */
+export async function lirePlaqueEquipement(images, options) {
+  const liste = (Array.isArray(images) ? images : [images]).filter(Boolean).slice(0, 2);
+  if (!liste.length) throw erreur('Photo manquante', 'PHOTO_MANQUANTE');
+  return analyserEquipement(await appelerVision(liste, null, CONSIGNE_EQUIPEMENT, 500, options));
+}
+
 export async function lireEtiquette(image, mediaType, options) {
   return analyserReponse(await appelerVision(image, mediaType, CONSIGNE, 400, options));
 }
@@ -163,4 +213,4 @@ export async function lirePlaque(image, mediaType, options) {
   return analyserPlaque(await appelerVision(image, mediaType, CONSIGNE_PLAQUE, 150, options));
 }
 
-export const _interne = { preparerImage, analyserReponse, analyserPlaque, formaterPlaque };
+export const _interne = { preparerImage, analyserReponse, analyserPlaque, formaterPlaque, analyserEquipement };

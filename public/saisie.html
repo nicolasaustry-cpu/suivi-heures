@@ -1803,9 +1803,25 @@
       <label class="bon-lbl" style="display:block;font-size:0.85rem;font-weight:700;color:#0f172a;margin-bottom:6px;">🔧 Équipement</label>
       <select id="bon-select-equip" onchange="choisirEquipement(this.value)" style="width:100%;max-width:100%;box-sizing:border-box;"></select>
       <div id="bon-equip-info" style="font-size:0.8rem;margin-top:6px;"></div>
-      <style>#bon-equip-form input, #bon-equip-form select{width:100%;box-sizing:border-box;}</style>
+      <style>#bon-equip-form input, #bon-equip-form select{width:100%;box-sizing:border-box;}
+        .plq{border:1px dashed #93c5fd;background:#eff6ff;border-radius:8px;padding:8px 10px;margin:0 0 10px;}
+        .plq-titre{font-weight:700;font-size:0.8rem;color:#0f3a8a;}
+        .plq-titre span{font-weight:400;color:#475569;}
+        .plq-vignettes{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap;}
+        .plq-vig{position:relative;width:72px;height:72px;border-radius:6px;overflow:hidden;border:1px solid #cbd5e1;background:#fff;}
+        .plq-vig img{width:100%;height:100%;object-fit:cover;}
+        .plq-vig button{position:absolute;top:2px;right:2px;width:22px;height:22px;border-radius:50%;border:none;background:rgba(15,23,42,.75);color:#fff;font-size:12px;line-height:22px;padding:0;}
+        .plq-ajout{width:72px;height:72px;border-radius:6px;border:1px dashed #64748b;background:#fff;color:#0f3a8a;font-size:0.72rem;font-weight:700;line-height:1.2;padding:4px;}
+        .plq-lire{width:100%;padding:9px;border:none;border-radius:6px;background:#0f3a8a;color:#fff;font-weight:700;font-size:0.85rem;}
+        .plq-lire:disabled{opacity:.45;}
+        .plq-msg{font-size:0.78rem;margin-top:6px;line-height:1.4;}
+        .plq-msg button{margin-top:6px;padding:6px 10px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:6px;font-weight:700;font-size:0.78rem;}
+        .plq-rempli{background:#fef9c3 !important;}
+        .plq-doute{background:#fed7aa !important;border-color:#f97316 !important;}
+      </style>
       <div id="bon-equip-form" style="display:none;box-sizing:border-box;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-top:8px;">
         <div id="bon-eq-titre" style="font-weight:700;font-size:0.82rem;color:#0f172a;margin-bottom:6px;">Nouvel équipement</div>
+        <div id="plq-eq"></div>
         <input id="bon-eq-type" list="bon-eq-types" placeholder="Type (ex : Pompe à Chaleur Air Eau)" style="margin-bottom:6px;">
         <datalist id="bon-eq-types">
           <option value="Pompe à Chaleur Air Eau"><option value="Pompe à Chaleur Air Air"><option value="Climatisation">
@@ -6175,6 +6191,8 @@ function _bonRendreFiche() {
     if (r && r.aCompleter && r.aCompleter.length)
       h += '<div class="fi-info" style="background:#fffbeb;color:#92400e;">✏️ À compléter pour le CERFA : ' + esc(r.aCompleter.join(', ')) + '</div>';
   }
+  _plq.fi = []; _plqConflits.fi = [];   // nouvelle fiche affichée : photos de la précédente oubliées
+  h += '<div id="plq-fi">' + _plqHtml('fi') + '</div>';
   let duo = null;
   const fermerDuo = function () { if (duo !== null) { h += '<div class="fi-duo">' + duo + '</div>'; duo = null; } };
   _FI_CHAMPS.forEach(function (c) {
@@ -6223,6 +6241,121 @@ function enregistrerFicheMobile(btn) {
   }).catch(function () { btn.disabled = false; alert('Erreur réseau : fiche non enregistrée.'); });
 }
 
+/* ── Lecture IA de la plaque signalétique (1 ou 2 photos) ──
+   Cible 'eq' = formulaire « Nouvel équipement / Modifier », 'fi' = fiche installation.
+   Les champs vides sont remplis (surlignés en jaune, en orange si l'IA a un doute) ;
+   un champ déjà rempli avec une autre valeur n'est remplacé que sur demande. */
+const _plq = { eq: [], fi: [] };
+const _plqConflits = { eq: [], fi: [] };
+const _PLQ_LIB = { type: 'Type', marque: 'Marque', modele: 'Modèle', numeroSerie: 'N° de série', fluide: 'Fluide', chargeKg: 'Charge' };
+function _plqId(cible, k) {
+  if (cible === 'fi') return 'fi-' + k;
+  return { type: 'bon-eq-type', marque: 'bon-eq-marque', modele: 'bon-eq-modele', numeroSerie: 'bon-eq-serie', fluide: 'bon-eq-fluide', chargeKg: 'bon-eq-charge' }[k];
+}
+function _plqHtml(cible) {
+  const p = _plq[cible] || [];
+  let v = p.map(function (src, i) {
+    return '<div class="plq-vig"><img src="' + src + '" alt=""><button type="button" title="Retirer" onclick="_plqRetirer(\'' + cible + '\',' + i + ')">✕</button></div>';
+  }).join('');
+  if (p.length < 2) v += '<button type="button" class="plq-ajout" onclick="document.getElementById(\'plq-input-' + cible + '\').click()">📷<br>' + (p.length ? '2e photo' : 'Photo') + '</button>';
+  return '<div class="plq">' +
+    '<div class="plq-titre">📷 Lire la plaque signalétique <span>— 2 photos max (ex. unité intérieure + extérieure)</span></div>' +
+    '<div class="plq-vignettes">' + v + '</div>' +
+    '<input type="file" id="plq-input-' + cible + '" accept="image/*" capture="environment" style="display:none" onchange="_plqPhoto(\'' + cible + '\', this)">' +
+    '<button type="button" class="plq-lire" id="plq-lire-' + cible + '"' + (p.length ? '' : ' disabled') + ' onclick="_plqLire(\'' + cible + '\')">🔍 Remplir avec l’IA</button>' +
+    '<div class="plq-msg" id="plq-msg-' + cible + '"></div></div>';
+}
+function _plqRendre(cible) { const z = document.getElementById('plq-' + cible); if (z) z.innerHTML = _plqHtml(cible); }
+function _plqInit(cible) { _plq[cible] = []; _plqConflits[cible] = []; _plqRendre(cible); }
+function _plqRetirer(cible, i) { _plq[cible].splice(i, 1); _plqRendre(cible); }
+function _plqMsg(cible, html, couleur) {
+  const m = document.getElementById('plq-msg-' + cible);
+  if (m) { m.style.color = couleur || '#334155'; m.innerHTML = html; }
+}
+function _plqPhoto(cible, input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  // 1600 px / qualité 0,8 : assez fin pour lire un n° de série, assez léger pour le réseau mobile
+  _pcCompresser(f, 1600, 0.8, function (src) {
+    if (!src) { _plqMsg(cible, 'Photo illisible, recommencez.', '#b91c1c'); return; }
+    if (_plq[cible].length < 2) _plq[cible].push(src);
+    _plqRendre(cible);
+  });
+}
+function _plqLire(cible) {
+  if (!_plq[cible].length) return;
+  if (navigator.onLine === false) { _plqMsg(cible, 'Pas de réseau : la lecture par l’IA demande une connexion. Saisissez à la main.', '#b91c1c'); return; }
+  const btn = document.getElementById('plq-lire-' + cible);
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Lecture en cours…'; }
+  _plqMsg(cible, '');
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const minuteur = setTimeout(function () { if (ctrl) ctrl.abort(); }, 45000);
+  fetch('/api/equipements/mobile/lire-plaque', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl ? ctrl.signal : undefined,
+    body: JSON.stringify({ codeEmploye: localStorage.getItem('saisie_codeEmploye'), salarieId: _salarie ? _salarie.id : null, images: _plq[cible] })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    clearTimeout(minuteur);
+    if (btn) { btn.disabled = false; btn.textContent = '🔍 Remplir avec l’IA'; }
+    if (!d.ok) { _plqMsg(cible, '⚠ ' + _plqEsc(d.message || 'Lecture impossible'), '#b91c1c'); return; }
+    _plqAppliquer(cible, d.lecture || {});
+  }).catch(function () {
+    clearTimeout(minuteur);
+    if (btn) { btn.disabled = false; btn.textContent = '🔍 Remplir avec l’IA'; }
+    _plqMsg(cible, '⚠ Lecture impossible (réseau). Réessayez ou saisissez à la main.', '#b91c1c');
+  });
+}
+function _plqEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function _plqValeur(cible, k) {
+  if (k === 'fluide') return _fluideLire(_plqId(cible, k)) || '';
+  const el = document.getElementById(_plqId(cible, k));
+  return el ? el.value.trim() : '';
+}
+function _plqEcrire(cible, k, v, doute) {
+  const id = _plqId(cible, k);
+  let el = document.getElementById(id);
+  if (!el) return;
+  if (k === 'fluide') {
+    const autre = document.getElementById(id + '-autre');
+    const existe = Array.prototype.some.call(el.options, function (o) { return o.value === v; });
+    if (existe) { el.value = v; if (autre) autre.style.display = 'none'; }
+    else { el.value = '__autre'; if (autre) { autre.value = v; autre.style.display = ''; el = autre; } }
+  } else {
+    el.value = k === 'chargeKg' ? String(v).replace('.', ',') : v;
+  }
+  el.classList.remove('plq-rempli', 'plq-doute');
+  el.classList.add(doute ? 'plq-doute' : 'plq-rempli');
+  el.addEventListener('input', function () { el.classList.remove('plq-rempli', 'plq-doute'); }, { once: true });
+  el.addEventListener('change', function () { el.classList.remove('plq-rempli', 'plq-doute'); }, { once: true });
+}
+function _plqAppliquer(cible, lu) {
+  if (lu.lisible === false) { _plqMsg(cible, '⚠ Plaque illisible : reprenez la photo de face, plaque entière, sans reflet ni flou.', '#b91c1c'); return; }
+  const doutes = lu.incertains || [];
+  const norm = function (x) { return String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  let remplis = 0;
+  _plqConflits[cible] = [];
+  ['type', 'marque', 'modele', 'numeroSerie', 'fluide', 'chargeKg'].forEach(function (k) {
+    const v = lu[k];
+    if (v == null || v === '') return;
+    const actuel = _plqValeur(cible, k);
+    if (!actuel) { _plqEcrire(cible, k, String(v), doutes.indexOf(k) >= 0); remplis++; }
+    else if (norm(actuel) !== norm(String(v).replace('.', ','))) _plqConflits[cible].push([k, String(v)]);
+  });
+  let h = remplis ? '✔ ' + remplis + ' champ' + (remplis > 1 ? 's' : '') + ' rempli' + (remplis > 1 ? 's' : '') + ' (surlignés). Vérifiez-les avant d’enregistrer.'
+                  : (_plqConflits[cible].length ? '' : 'Aucune information nouvelle lue sur la plaque.');
+  if (doutes.length) h += '<br><b style="color:#c2410c;">En orange : lecture incertaine (' + doutes.map(function (k) { return _PLQ_LIB[k] || k; }).join(', ') + ').</b>';
+  if (_plqConflits[cible].length) {
+    h += '<br>Valeurs lues différentes de la fiche :<br>' + _plqConflits[cible].map(function (c) { return '• ' + _PLQ_LIB[c[0]] + ' : <b>' + _plqEsc(c[1]) + '</b>'; }).join('<br>') +
+      '<br><button type="button" onclick="_plqRemplacer(\'' + cible + '\')">Remplacer par les valeurs lues</button>';
+  }
+  _plqMsg(cible, h, '#065f46');
+}
+function _plqRemplacer(cible) {
+  _plqConflits[cible].forEach(function (c) { _plqEcrire(cible, c[0], c[1], false); });
+  _plqMsg(cible, '✔ Valeurs remplacées (surlignées). Vérifiez-les avant d’enregistrer.', '#065f46');
+  _plqConflits[cible] = [];
+}
+
 let _bonEqEdition = null;   // équipement en cours de modification (null = création)
 function _bonOuvrirFormEquip(e) {
   _bonEqEdition = e || null;
@@ -6234,6 +6367,7 @@ function _bonOuvrirFormEquip(e) {
   document.getElementById('bon-eq-fluide-zone').innerHTML = _fluideHtml('bon-eq-fluide', e ? e.fluide : '');
   document.getElementById('bon-eq-charge').value = e && e.chargeKg != null ? String(e.chargeKg).replace('.', ',') : '';
   document.getElementById('bon-eq-detect').value = e ? (e.detectionPermanente || '') : '';
+  _plqInit('eq');
   document.getElementById('bon-eq-btn').textContent = e ? '💾 Enregistrer les modifications' : '＋ Ajouter cet équipement';
   document.getElementById('bon-eq-titre').textContent = e ? 'Modifier l’équipement' : 'Nouvel équipement';
   document.getElementById('bon-equip-form').style.display = '';

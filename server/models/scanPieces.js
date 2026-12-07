@@ -28,6 +28,7 @@ const scanCompteurSchema = new mongoose.Schema({
   mois:       { type: String, required: true },        // "YYYY-MM"
   etiquettes: { type: Number, default: 0 },
   plaques:    { type: Number, default: 0 },
+  equipements:{ type: Number, default: 0 },           // plaques signalétiques d'équipements (bons d'intervention)
   refus:      { type: Number, default: 0 },            // lectures refusées par le plafond
   majLe:      { type: Date, default: Date.now }
 });

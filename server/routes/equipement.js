@@ -15,6 +15,10 @@
 //   POST   /api/equipements/mobile/creer    { chantier, type, marque, modele, numeroSerie }
 //   POST   /api/equipements/mobile/modifier { chantier, id, type, marque, modele, numeroSerie,
 //                                             + facultatifs : toute rubrique de la fiche installation (sauf technicien) }
+//   POST   /api/equipements/mobile/lire-plaque { images: [dataURL, dataURL?] }
+//        → lecture IA de la plaque signalétique : { type, marque, modele, numeroSerie, fluide,
+//          chargeKg, incertains[], lisible } — rien n'est enregistré, le technicien valide.
+//          Plafond mensuel par entreprise : variable EQUIP_PLAQUES_PLAFOND_MOIS (défaut 500).
 //
 // Chaque équipement renvoyé porte sa « fiche installation » calculée :
 //   derniereIntervention, nbBons, dernierBon { numero, date, masqueNom, salarieNom },
@@ -30,6 +34,8 @@ import Equipement, { cleClient } from "../models/equipement.js";
 import BonIntervention from "../models/bonIntervention.js";
 import { resoudreContexteMobile } from "./bonIntervention.js";
 import { situation } from "../cerfa/cerfa15497.js";
+import { lirePlaqueEquipement } from "../services/lectureEtiquette.js";
+import { ScanCompteur } from "../models/scanPieces.js";
 
 const router = express.Router();
 const U = s => String(s == null ? "" : s).trim().toUpperCase();
@@ -268,6 +274,37 @@ router.post("/mobile/modifier", async (req, res) => {
     await e.save();
     const [complet] = await avecInterventions(ctx.clientId, [e.toObject()]);
     res.json({ ok: true, equipement: complet });
+  } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
+});
+
+// ── Mobile : lecture IA de la plaque signalétique (1 ou 2 photos) ──
+const PLAFOND_PLAQUES = Math.max(1, parseInt(process.env.EQUIP_PLAQUES_PLAFOND_MOIS, 10) || 500);
+router.post("/mobile/lire-plaque", async (req, res) => {
+  try {
+    const ctx = await resoudreContexteMobile(req);
+    if (ctx.err) return res.status(ctx.err[0]).json({ ok: false, message: ctx.err[1] });
+    const images = (Array.isArray(req.body.images) ? req.body.images : [req.body.image]).filter(Boolean).slice(0, 2);
+    if (!images.length) return res.status(400).json({ ok: false, message: "Photo manquante" });
+
+    // Compteur du mois (consommation réelle + plafond de sécurité)
+    const d = new Date();
+    const mois = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    const c = await ScanCompteur.findOne({ clientId: ctx.clientId, mois }, "equipements").lean();
+    if ((c?.equipements || 0) >= PLAFOND_PLAQUES)
+      return res.status(429).json({ ok: false, message: "Nombre de lectures du mois atteint. Saisissez l'équipement à la main." });
+    await ScanCompteur.updateOne({ clientId: ctx.clientId, mois }, { $inc: { equipements: 1 }, $set: { majLe: new Date() } }, { upsert: true });
+
+    let lu;
+    try { lu = await lirePlaqueEquipement(images); }
+    catch (e) {
+      const codes = { PHOTO_MANQUANTE: 400, FORMAT: 400, TROP_LOURDE: 413, REPONSE: 502, API: 502, RESEAU: 504, CONFIG: 503 };
+      const msg = e.code === "CONFIG" ? "Lecture indisponible : service non configuré. Prévenez votre administrateur."
+        : ["FORMAT", "TROP_LOURDE", "PHOTO_MANQUANTE"].includes(e.code) ? e.message
+        : "La lecture n'a pas abouti. Reprenez la photo (plaque entière, sans reflet) ou saisissez à la main.";
+      if (!["FORMAT", "TROP_LOURDE", "PHOTO_MANQUANTE"].includes(e.code)) console.error("[Plaque équipement]", e.code || "", e.message);
+      return res.status(codes[e.code] || 500).json({ ok: false, message: msg });
+    }
+    res.json({ ok: true, lecture: lu });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
 });
 
