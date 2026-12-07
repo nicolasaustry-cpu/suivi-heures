@@ -110,6 +110,8 @@
   <div style="margin-top:18px;display:flex;gap:10px;">
     <button type="button" class="btn-primary" onclick="enregistrerMasque()">💾 Enregistrer le masque</button>
     <button type="button" class="btn" id="btn-annuler-edition" style="display:none;" onclick="annulerEdition()">Annuler</button>
+    <button type="button" class="btn" id="btn-pdf-client-edition" style="display:none;" title="Version enregistrée du masque" onclick="if(_idEnEdition)ouvrirPdfMasque(_idEnEdition,'client')">📄 Version client</button>
+    <button type="button" class="btn" id="btn-pdf-fiche-edition" style="display:none;" title="Version enregistrée du masque" onclick="if(_idEnEdition)ouvrirPdfMasque(_idEnEdition,'fiche')">🖨 Imprimer le masque</button>
   </div>
 </section>
 
@@ -307,6 +309,8 @@
     document.getElementById('masque-cerfa').value = ''; afficherDemarcheCerfa();
     document.getElementById('titre-formulaire').textContent = 'Créer un masque';
     document.getElementById('btn-annuler-edition').style.display = 'none';
+    document.getElementById('btn-pdf-client-edition').style.display = 'none';
+    document.getElementById('btn-pdf-fiche-edition').style.display = 'none';
     rendreChamps();
   }
 
@@ -319,6 +323,8 @@
     _champs = (m.champs || []).map(function (c) { return Object.assign({}, c); });
     document.getElementById('titre-formulaire').textContent = 'Modifier le masque « ' + m.nom + ' »';
     document.getElementById('btn-annuler-edition').style.display = '';
+    document.getElementById('btn-pdf-client-edition').style.display = '';
+    document.getElementById('btn-pdf-fiche-edition').style.display = '';
     rendreChamps();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -388,6 +394,8 @@
           '<td>' + badge + '</td>' +
           '<td style="white-space:nowrap;">' +
             '<button type="button" class="btn" onclick="modifierMasque(\'' + m._id + '\')">Modifier</button> ' +
+            '<button type="button" class="btn" title="Bon vierge à imprimer, tel que le verra votre client" onclick="ouvrirPdfMasque(\'' + m._id + '\',\'client\')">📄 Version client</button> ' +
+            '<button type="button" class="btn" title="Fiche descriptive du masque (champs, types, options)" onclick="ouvrirPdfMasque(\'' + m._id + '\',\'fiche\')">🖨 Imprimer le masque</button> ' +
             '<button type="button" class="btn" onclick="basculerActif(\'' + m._id + '\',' + (!m.actif) + ')">' + (m.actif ? 'Désactiver' : 'Activer') + '</button> ' +
             '<button type="button" class="btn-danger" onclick="supprimerMasque(\'' + m._id + '\',\'' + (m.nom || '').replace(/'/g, "\\'") + '\')">Supprimer</button>' +
           '</td>' +
@@ -396,6 +404,26 @@
     }).catch(function () {
       document.getElementById('liste-masques').innerHTML = '<tr><td colspan="4" style="text-align:center;color:#dc2626;">Erreur réseau</td></tr>';
     });
+  }
+
+  // ── PDF du masque : version client (bon vierge) ou fiche du masque ──
+  function ouvrirPdfMasque(id, version) {
+    // Fenêtre ouverte tout de suite (sinon le navigateur la bloque après l'attente réseau).
+    var fen = window.open('', '_blank');
+    fetch('/api/masques-intervention/' + id + '/pdf?version=' + encodeURIComponent(version), { headers: { 'Authorization': 'Bearer ' + _token() } })
+      .then(function (r) {
+        if (!r.ok) return r.json().then(function (d) { throw new Error(d.message || 'Erreur'); });
+        return r.blob();
+      })
+      .then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        if (fen) fen.location.href = url;
+        else window.location.href = url;
+      })
+      .catch(function (e) {
+        if (fen) fen.close();
+        SYNC.afficherNotif(e.message || 'PDF indisponible', '#dc2626');
+      });
   }
 
   // Démarche à suivre pour le CERFA choisi

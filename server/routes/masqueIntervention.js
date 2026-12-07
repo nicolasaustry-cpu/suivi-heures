@@ -10,6 +10,8 @@
 //   POST   /api/masques-intervention       → créer un masque
 //   PUT    /api/masques-intervention/:id   → modifier un masque
 //   DELETE /api/masques-intervention/:id   → supprimer un masque
+//   GET    /api/masques-intervention/:id/pdf?version=client|fiche
+//          → PDF du masque : bon vierge à imprimer (client) ou fiche descriptive (fiche)
 // ─────────────────────────────────────────────────────────────
 
 import express from "express";
@@ -19,6 +21,7 @@ import Donnees from "../models/donnees.js";
 import { refusBons } from "../services/accesBons.js";
 import { MODELES as MODELES_CERFA, listeModeles } from "../cerfa/index.js";
 import { MODELES_MASQUES } from "../data/modelesMasques.js";
+import { genererPdfMasque } from "../services/pdfMasque.js";
 
 const router = express.Router();
 
@@ -176,6 +179,36 @@ router.put("/:id", verifyToken, verifierFonctionActive, async (req, res) => {
     masque.modifieLe = new Date();
     await masque.save();
     res.json({ ok: true, masque });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err.message });
+  }
+});
+
+// ── PDF du masque : bon vierge « version client » ou fiche descriptive ──
+router.get("/:id/pdf", verifyToken, verifierFonctionActive, async (req, res) => {
+  try {
+    const clientId = (req.user.clientId || "").toUpperCase();
+    let masque = null;
+    try { masque = await MasqueIntervention.findById(req.params.id).lean(); } catch (e) { masque = null; }
+    if (!masque || (masque.clientId || "").toUpperCase() !== clientId)
+      return res.status(404).json({ ok: false, message: "Masque introuvable" });
+
+    const version = req.query.version === "fiche" ? "fiche" : "client";
+    const doc = await Donnees.findOne({ clientId }, "entreprise").lean();
+    const e = doc?.entreprise || {};
+    const t = v => String(v ?? "").trim();
+    const entreprise = {
+      nom: t(e.nom), adresse: t(e.adresse), codePostal: t(e.codePostal), ville: t(e.ville),
+      telephone: t(e.telephone), email: t(e.email), siret: t(e.siret),
+      logo: typeof e.logo === "string" ? e.logo : ""
+    };
+    const cerfaTitre = masque.cerfa && MODELES_CERFA[masque.cerfa] ? MODELES_CERFA[masque.cerfa].TITRE : "";
+
+    const pdf = await genererPdfMasque({ masque, entreprise, version, cerfaTitre });
+    const base = String(masque.nom || "masque").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/\s+/g, "_") || "masque";
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${version === "fiche" ? "Masque_" : "Bon_vierge_"}${base}.pdf"`);
+    res.send(pdf);
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }
