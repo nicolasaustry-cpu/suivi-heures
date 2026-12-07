@@ -374,7 +374,15 @@ router.post("/coordonnees-chantiers-import", verifyToken, async (req, res) => {
       vus.add(nom);
       const existe = !vide(coords[nom]);
       if (existe && !ecraser) { rapport.ignores++; continue; }
-      coords[nom] = { ...clean, origine: "import" };
+      // Mise à jour : seules les valeurs présentes dans le fichier remplacent l'existant ;
+      // une colonne vide (ex. téléphones absents de l'export Installations) n'efface rien.
+      if (existe) {
+        const fusion = { ...coords[nom] };
+        for (const [k, v] of Object.entries(clean)) if (v) fusion[k] = v;
+        coords[nom] = fusion;
+      } else {
+        coords[nom] = { ...clean, origine: "import" };
+      }
       if (existe) rapport.misAJour++; else rapport.crees++;
     }
 

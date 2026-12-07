@@ -1276,11 +1276,11 @@ function _ogDepot(erreur) {
     (erreur ? '<div class="og-note" style="background:#fef2f2;border-color:#fecaca;color:#991b1b;">⚠ ' + _clEsc(erreur) + '</div>' : '') +
     '<p>Dans Organilog, exportez la liste voulue au format <b>CSV</b> ou <b>Excel</b>, puis déposez le fichier ici. Ordre conseillé :</p>' +
     '<ol style="margin:0 0 10px 18px;padding:0;line-height:1.55;">' +
-      '<li><b>Installations</b> (menu Installations → Exporter) : le fichier le plus complet. Il crée vos <b>clients</b> avec adresse et e-mail, et leur <b>parc d’équipements</b> : marque, référence et n° de série, <b>fluide et charge</b> (lus dans la référence, ex. « R410A 3.4kg »), type déduit du libellé (« Pac », « Clim »…). Il ne contient pas les téléphones.</li>' +
-      '<li><b>Clients</b> : pour ajouter les <b>téléphones</b>. Cochez alors « Mettre à jour les fiches déjà existantes ».</li>' +
+      '<li><b>Clients</b> (menu Clients → Exporter) : crée vos <b>clients</b> avec adresse, e-mail et <b>téléphones</b>.</li>' +
+      '<li><b>Installations</b> (menu Installations → Exporter) : ajoute le <b>parc d’équipements</b> de chaque client : marque, référence et n° de série, <b>fluide et charge</b> (lus dans la référence, ex. « R410A 3.4kg »), type déduit du libellé ou du modèle. Il crée aussi les clients absents du premier fichier (sans téléphone). Inutile de cocher « Mettre à jour » pour ce fichier.</li>' +
       '<li><b>Tickets</b> ou <b>Interventions</b> (facultatif) : seuls les clients qui y figurent sont repris, pas les tickets eux-mêmes.</li>' +
     '</ol>' +
-    '<div class="og-note" style="margin:0 0 10px;">Réimporter un fichier ne crée pas de doublon : un client déjà présent est conservé (ou mis à jour si vous cochez la case), une installation déjà importée est reconnue par son n° Organilog.</div>' +
+    '<div class="og-note" style="margin:0 0 10px;">Réimporter un fichier ne crée pas de doublon : un client déjà présent est conservé (ou complété si vous cochez la case — une information absente du fichier n’efface jamais celle déjà enregistrée), une installation déjà importée est reconnue par son n° Organilog.</div>' +
     '<label class="og-depot" id="og-zone">📂 Cliquez ou déposez un fichier Organilog<input type="file" accept=".csv,.txt,.xlsx,.xls" style="display:none" onchange="if(this.files[0])_ogLire(this.files[0])"></label>';
   const z = document.getElementById('og-zone');
   ['dragenter', 'dragover'].forEach(t => z.addEventListener(t, e => { e.preventDefault(); z.classList.add('survol'); }));
@@ -1383,7 +1383,7 @@ function _ogTypeEquip(texte) {
   const a = re => re.test(t);
   if (a(/\bPISCINE\b/)) return 'Pompe à chaleur piscine';
   if (a(/\bCET\b|CHAUFFE ?EAU|BALLON|THERMODYNAMIQUE|\bTHERMO\b/)) return 'Ballon thermodynamique';
-  if (a(/\bPAC\b|POMPE A CHALEUR/)) return 'Pompe à chaleur';
+  if (a(/\bPAC\d*\b|POMPE A CHALEUR/)) return 'Pompe à chaleur';
   if (a(/GAINABLE/)) return 'Climatisation gainable';
   if (a(/ROOF ?TOP/)) return 'Rooftop';
   if (a(/\bCTA\b/)) return 'Centrale de traitement d\'air';
@@ -1392,6 +1392,59 @@ function _ogTypeEquip(texte) {
   if (a(/CHAUDIERE/)) return 'Chaudière';
   if (a(/CLIM|SPLIT|MULTI ?SPLIT|CASSETTE|CONSOLE/)) return 'Climatisation';
   return '';
+}
+
+/* Type déduit de la marque / du modèle quand le libellé ne dit rien
+   (« Daikin EKHBH016… » = PAC, « Mitsubishi MSZ-… » = clim…). Indicatif, modifiable. */
+function _ogTypeModele(texte) {
+  const t = ' ' + _norm(texte) + ' ';
+  const a = re => re.test(t);
+  if (a(/AEROMAX|\bERIX\b|\bWWK\b|CALYPSO|ODYSSEE|\bTWH\b|\bCET\b/)) return 'Ballon thermodynamique';
+  if (a(/TECUMSEH|FRIGA BOHN|\bCF ?\d|\bCF NEGATIVE|EMBRACO|DANFOSS OPTYMA|\bL ?UNITE HERMETIQUE/)) return 'Froid commercial';
+  if (a(/ALFEA|VITOCAL|VITODENS|\bF ?20[0-9]0\b|\bF ?21[0-9]0\b|\bVVM ?\d|\bSMO\b|\bWPL ?\d|\bWPF\b|AQUALIS|AUREA|\bEKHB|\bEHBH|\bEHVH|\bEHVX|\bEKHV|\bERSQ|\bERHQ|\bERLQ|\bERGA|\bEDLQ|\bEBLQ|\bAWHP|\bRWM|YUTAKI|RAS ?\d+(?: \d)? ?WH|\bRAS ?\d+ ?W|\bHTI\b|AROTHERM|GENIA AIR|ARIANEXT|LOGATHERM|\bESTIA\b|\bHWS\b|\bWOYA|\bWOYK|\bAWB\b|\bAWO\b|\bAWH\b|\bLW ?\d|\bLWD\b|\bPCO ?\d|EXTENSA|\bHPI\b|ALEZIO|\bAWHP|PILOTE PREMIUM|\bHRC\b|\bWHP\b|SUPRAEO|\bLWA\b|\bWPC\b|\bAMS ?\d|\bHBS\b|\bS ?1[12]55|\bF ?7[0-9]0\b|\bBA SVM|AQUACIAT|\bHPA\b|\bWPM\b|NAGANO|AIR ?EAU|\b38AW|\bPA ?\d{2}|\bAJCH|\bCOMPRESS ?\d|\bHP ?\d{3}/)) return 'Pompe à chaleur';
+  if (a(/\bMSZ|\bMUZ|\bMXZ|\bSEZ|\bPKA|\bPLA|\bPUHZ|\bASYG|\bAOYG|\bABYG|\bAUYG|\bARYG|\bAR ?\d{2}|\bRAK\b|\bRAC\b|\bRAK ?\d|\bRAC ?\d|\bFTX|\bRXM|\bRXP|\bRXF|\bATX|\bARX|\bFVXM|\bCS ?[A-Z]?\d|\bCU ?[A-Z]?\d|\bRAS ?\d|\bSPH ?R|\bSRK|\bSRC|\bMULTI ?SPLIT|\bAOYZ|\bASYZ|\bRXYS|\bRXYQ|\bAKD|\b4MXM|\b[2-5]MX/)) return 'Climatisation';
+  return '';
+}
+
+/* N° de série écrit entre parenthèses dans la référence Organilog :
+   « Ui: EKHBH016AB3V3 (2800159) / Ue: ERHQ016AAV3 (1701414) » ou « … S/N:01343164/0040 ».
+   Renvoie { modele, serie } (modele sans les n° de série), ou null si rien de reconnu. */
+function _ogSerie(ref) {
+  let r = String(ref || '').trim().replace(/\s*\.$/, '');
+  // Parenthèse fermante orpheline en fin de référence (« … (227758-9461-109741) ) »)
+  if (/\)\s*$/.test(r) && (r.match(/\)/g) || []).length > (r.match(/\(/g) || []).length) r = r.replace(/\s*\)\s*$/, '');
+  if (!r) return null;
+  const sn = /\b(?:S\s*\/\s*N|N°\s*de\s*s[ée]rie|Fabr\.?\s*Nr)\s*:?\s*([A-Za-z0-9][A-Za-z0-9\/\-.]*[A-Za-z0-9])/i.exec(r);
+  if (sn) {
+    let modele = r.replace(sn[0], '').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim();
+    return { modele, serie: sn[1].trim() };
+  }
+  const RE_PREF = /^(U[IE](?:\s+[^:/()]{1,20})?)\s*:\s*/i;
+  const segments = r.split(/\s*\/\s*(?=U[IE](?:\s+[^:/()]{1,20})?\s*:)/i);
+  const estFluide = c => /\bR-?\s?\d{2,4}[A-Z]{0,2}\b|\bkg\b|tco2/i.test(c);
+  let trouve = false;
+  const res = segments.map(seg => {
+    const p = RE_PREF.exec(seg);
+    const prefixe = p ? p[1].charAt(0).toUpperCase() + p[1].charAt(1).toLowerCase() + p[1].slice(2) + ': ' : '';
+    let corps = p ? seg.slice(p[0].length) : seg;
+    let serie = '';
+    // Groupes entre parenthèses, du dernier au premier : on prend le premier qui ressemble à un n° de série
+    const groupes = [...corps.matchAll(/\(([^()]*)\)/g)].reverse();
+    for (const g of groupes) {
+      const c = g[1].trim();
+      if (estFluide(c)) continue;
+      if (/\d/.test(c) && c.length >= 4 && !/^(code|module|plaque|r[ée]f|mod[eè]le|art|ki)\b/i.test(c) && !/effac|illisible|non visible/i.test(c)) {
+        serie = c; corps = (corps.slice(0, g.index) + corps.slice(g.index + g[0].length)).replace(/\s+/g, ' ').trim(); trouve = true;
+      }
+      break;
+    }
+    return { prefixe, modele: corps.trim(), serie };
+  });
+  if (!trouve) return null;
+  return {
+    modele: res.map(x => x.prefixe + x.modele).join(' / '),
+    serie: res.filter(x => x.serie).map(x => (res.length > 1 || x.prefixe ? x.prefixe : '') + x.serie).join(' / ')
+  };
 }
 
 /* Fluide et charge écrits dans la référence : « … (R410A 3.4kg / 7.09TCo2) ». */
@@ -1450,13 +1503,17 @@ function _ogAnalyser(t, nomFichier) {
         modele = modele.replace(fr.bloc, '').replace(/\s+/g, ' ').trim();   // la référence garde modèle et n° de série
       }
       if (fluide && !/^R/i.test(fluide)) fluide = 'R' + fluide;
+      // N° de série : colonne dédiée, sinon lu entre parenthèses dans la référence
+      const refOrigine = modele;
+      let serie = v(r, c.eqSerie);
+      if (!serie) { const sr = _ogSerie(modele); if (sr) { serie = sr.serie; modele = sr.modele; } }
       const e = {
         clientNom: nom,
-        type: v(r, c.eqType) || _ogTypeEquip(lib + ' ' + modele),
-        marque, modele, numeroSerie: v(r, c.eqSerie),
+        type: v(r, c.eqType) || _ogTypeEquip(lib + ' ' + modele) || _ogTypeModele(marque + ' ' + modele),
+        marque, modele, numeroSerie: serie,
         emplacement: v(r, c.eqEmpl), miseEnService: _ogDate(v(r, c.eqMes)),
         fluide, chargeKg: charge,
-        notes: [lib ? 'Organilog : ' + lib : '', v(r, c.eqComm)].filter(Boolean).join('\n'),
+        notes: [lib ? 'Organilog : ' + lib : '', refOrigine && refOrigine !== modele ? 'Référence d’origine : ' + refOrigine : '', v(r, c.eqComm)].filter(Boolean).join('\n'),
         refExterne: v(r, c.eqId) ? 'organilog:' + v(r, c.eqId) : '',
         // Fiche installation
         code: v(r, c.eqCode),
