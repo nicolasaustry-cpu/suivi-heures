@@ -2599,6 +2599,16 @@ function onChantierCommit(k) {
     }
   }
 
+  // Chantier du prévisionnel avec heures de devis : le reste à planifier est proposé par défaut
+  // (prioritaire sur le « contrat du jour » ci-dessous, qui ne s'applique que si les heures valent 0)
+  if (etaitVide && heures[k] && (parseFloat(heures[k].heures) || 0) === 0) {
+    const prop = _heuresDevisProposees(k, heures[k].chantier);
+    if (prop) {
+      heures[k] = Object.assign({}, heures[k], { heures: prop.h });
+      localStorage.setItem('heuresdata', JSON.stringify(heures));
+    }
+  }
+
   if (_eligibleTNA(s, dateStr)) {
     // Heures par défaut du 1er chantier + recalcul du TNA : seulement pour les jours à venir
     const e = heures[k] || { chantier: '', heures: 0 };
@@ -2847,7 +2857,12 @@ function ouvrirNoteChantier(k, modeCreation) {
   if (champsCreation) champsCreation.style.display = _noteModalCreation ? 'block' : 'none';
   if (_noteModalCreation) {
     const hSel = document.getElementById('note-modal-heures');
-    if (hSel) hSel.value = _valDuree(heures[k] ? heures[k].heures : 0);
+    if (hSel) { hSel.value = _valDuree(heures[k] ? heures[k].heures : 0); hSel.dataset.devis = ''; hSel.dataset.auto = ''; }
+    // Mention « proposé depuis le devis » si les heures du pavé sont celles du devis
+    const propD = _heuresDevisProposees(k, heures[k] && heures[k].chantier);
+    const viaDevis = !!(propD && Math.abs((parseFloat(heures[k].heures) || 0) - propD.h) < 0.001);
+    if (hSel && viaDevis) hSel.dataset.devis = String(propD.h);
+    _afficherInfoDevis(viaDevis ? propD : null);
     const rdvInp = document.getElementById('note-modal-rdv');
     if (rdvInp) rdvInp.value = '';
     const chkExclu = document.getElementById('note-modal-exclu');
@@ -2937,7 +2952,8 @@ function ouvrirNoteChantier(k, modeCreation) {
       }
       const dj = _dispoJour(p.salId, p.dateStr, k);
       const sal2 = salaries.find(x => String(x.id) === String(p.salId));
-      if (!autres && dj && dj.libre > 0 && sal2 && _eligibleTNA(sal2, p.dateStr)) { _setDuree(hSel, dj.libre); }
+      hSel.dataset.auto = '';
+      if (!autres && dj && dj.libre > 0 && sal2 && _eligibleTNA(sal2, p.dateStr)) { _setDuree(hSel, dj.libre); hSel.dataset.auto = _valDuree(dj.libre); }
     }
     majAlerteReport();
   }
@@ -3305,6 +3321,26 @@ function majNomCreation() {
   imm.value = (imm.value || '').trim().toUpperCase();
   const sub = document.getElementById('note-modal-sub');
   if (sub && imm.value) sub.textContent = 'Chantier : ' + imm.value;
+  // Chantier choisi dans la fenêtre (« ➕ chantier ») : heures du devis proposées par défaut.
+  // On ne remplace jamais une durée tapée à la main (seulement le temps libre du jour proposé
+  // à l'ouverture, ou une précédente proposition de devis).
+  if (!_modeGarage()) {
+    const hSel = document.getElementById('note-modal-heures');
+    const k = _noteCleCourante;
+    if (hSel && k) {
+      const prop = imm.value ? _heuresDevisProposees(k, imm.value) : null;
+      const actuel = _valDuree(hSel.value);
+      const auto = hSel.dataset.auto != null ? hSel.dataset.auto : '';
+      const remplacable = !String(hSel.value || '').trim() || actuel === '0'
+        || actuel === auto || (hSel.dataset.devis && actuel === _valDuree(hSel.dataset.devis));
+      if (remplacable) {
+        if (prop) { _setDuree(hSel, prop.h); hSel.dataset.devis = String(prop.h); }
+        else if (hSel.dataset.devis) { _setDuree(hSel, auto || 0); hSel.dataset.devis = ''; }
+        majAlerteReport();
+      }
+      _afficherInfoDevis(prop && hSel.dataset.devis ? prop : null);
+    }
+  }
   if (!_modeGarage() || !imm.value) return;
   Object.keys(_VEH_CHAMPS).forEach(id => {
     const champ = _VEH_CHAMPS[id];
@@ -4328,6 +4364,58 @@ function getTotalDevisChantier(nom) {
     }
   } catch (_) {}
   return total;
+}
+
+/* Heures proposées par défaut quand un chantier du prévisionnel (avec heures de devis)
+   est posé au planning prévu :
+     reste du devis = heures du devis − heures déjà planifiées pour ce chantier (toutes dates,
+     hors pavé k) ; plafonné au temps encore libre de la journée s'il y en a.
+   Règle : uniquement si les heures du devis sont INFÉRIEURES au temps contractuel du jour
+   du salarié à qui on l'affecte ; sinon aucune proposition depuis le devis (le
+   fonctionnement habituel s'applique).
+   Retourne { h, devis, reste } ou null s'il n'y a rien à proposer (pas de devis, devis
+   ≥ contrat du jour, devis entièrement planifié, client garagiste — qui a ses temps de référence). */
+function _heuresDevisProposees(k, nom) {
+  if (!nom || _modeGarage()) return null;
+  const nomU = String(nom).trim().toUpperCase();
+  if (!nomU || nomU === TNA) return null;
+  const devis = getTotalDevisChantier(nom);
+  if (!(devis > 0)) return null;
+  const pS = _kParts(k);
+  const sal = pS ? salaries.find(x => String(x.id) === String(pS.salId)) : null;
+  const contrat = sal ? (contratDuJour(sal, pS.dateStr) || 0) : 0;
+  if (!(contrat > 0) || devis >= contrat) return null;
+  const cible = normaliserChantier(nom);
+  let planifie = 0;
+  Object.keys(heures || {}).forEach(c => {
+    if (c === k || /abs$/.test(c)) return;
+    const e = heures[c];
+    if (e && e.chantier && normaliserChantier(e.chantier) === cible) planifie += parseFloat(e.heures) || 0;
+  });
+  const reste = Math.round(Math.max(0, devis - planifie) * 100) / 100;
+  if (!(reste > 0)) return null;
+  let h = reste;
+  const p = _kParts(k);
+  const dj = p ? _dispoJour(p.salId, p.dateStr, k) : null;
+  if (dj && dj.libre > 0) h = Math.min(h, dj.libre);
+  return { h: Math.round(h * 100) / 100, devis, reste };
+}
+/* Petite mention sous « Heures prévues » de la fenêtre Nouveau chantier. */
+function _afficherInfoDevis(prop) {
+  const hSel = document.getElementById('note-modal-heures');
+  if (!hSel) return;
+  let info = document.getElementById('note-modal-heures-devis');
+  if (!info) {
+    info = document.createElement('div');
+    info.id = 'note-modal-heures-devis';
+    info.style.cssText = 'margin:-6px 0 10px;font-size:0.76rem;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:5px 8px;';
+    hSel.insertAdjacentElement('afterend', info);
+  }
+  if (!prop) { info.style.display = 'none'; return; }
+  info.textContent = '📄 Proposé depuis le devis : ' + _libDuree(prop.devis) + ' au prévisionnel'
+    + (prop.reste < prop.devis ? ', reste ' + _libDuree(prop.reste) + ' à planifier' : '')
+    + (prop.h < prop.reste ? ' (limité au temps libre du jour)' : '') + '.';
+  info.style.display = 'block';
 }
 
 /* Objet des devis Henrri importés, par n° simplifié (« 26-06-99 »), chargé une fois
