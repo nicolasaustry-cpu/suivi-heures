@@ -85,7 +85,12 @@
 
   .no-data { color:#9ca3af; font-style:italic; text-align:center; padding:2rem; }
 
+  /* Heure de validation sur le mobile (sous les horaires) */
+  .horo { display:block; font-size:0.68rem; color:#94a3b8; margin-top:1px; cursor:help; }
+  .horo.tard { color:#c2410c; font-weight:700; }
+
   @media print {
+    .horo { display:none !important; }
     .top-bar { position:static; box-shadow:none; }
     .no-print { display:none !important; }
     #planning-wrapper { margin-top:0 !important; }
@@ -623,7 +628,7 @@ function afficherRealise() {
         rows += `<tr${excl ? ' style="opacity:0.55;"' : ''}>
           <td class="col-sal">${s.salarieNom}</td>
           <td class="col-ch">${c.nom}${excl ? ' <span style="font-size:0.7rem;color:#dc2626;font-weight:700;">(exclu ' + escapeHtmlRe(motif) + ')</span>' : ''}${c.isPrevisionnel ? ' <span style="font-size:0.7rem;color:#2563eb;">(prévu)</span>' : ''}</td>
-          <td class="col-h">${c.heureArrivee || '—'} → ${c.heureDepart || '—'}</td>
+          <td class="col-h">${c.heureArrivee || '—'} → ${c.heureDepart || '—'}${horoCellule(c, s.date)}</td>
           <td class="col-pause">${c.pause ? c.pause + ' min' : '—'}</td>
           <td class="col-h">${hh}h${String(mm).padStart(2,'0')}</td>
           <td class="col-depl">${c.deplacement ? c.deplacement + ' min' : '—'}</td>
@@ -775,6 +780,44 @@ function afficherRealise() {
 
   // Scroll auto vers le jour du jour (ou le plus proche si pas de saisie aujourd'hui)
   setTimeout(scrollVersAujourdhui, 100);
+}
+
+/* ══ HEURE DE SAISIE SUR LE MOBILE ══
+   Sous les horaires : heure à laquelle le salarié a validé son arrivée et son départ
+   sur le téléphone (enregistrée depuis la mise à jour du 07/12/2026 ; rien d'affiché
+   pour les saisies antérieures). En orange ⏱ quand une heure a été validée plus de
+   SEUIL_SAISIE_TARDIVE_MIN après l'heure déclarée (ex. tout saisi en fin de journée).
+   Le détail (dates complètes, envois au serveur) s'affiche au survol. */
+const SEUIL_SAISIE_TARDIVE_MIN = 120;
+function _hhmmLocal(d) { return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function _dateHeureLocal(d) { return d.toLocaleDateString('fr-FR') + ' à ' + _hhmmLocal(d); }
+/* Minutes écoulées entre l'heure déclarée (jour de la saisie) et la validation */
+function _retardMin(dateJour, heure, stamp) {
+  if (!heure || !stamp) return null;
+  const decl = new Date(dateJour + 'T' + heure.padStart(5, '0') + ':00');
+  if (isNaN(decl)) return null;
+  return Math.round((stamp - decl) / 60000);
+}
+function _fmtRetard(m) { return m >= 60 ? Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') : m + ' min'; }
+function horoCellule(c, dateJour) {
+  const dA = c.saisiArriveeLe ? new Date(c.saisiArriveeLe) : null;
+  const dD = c.saisiDepartLe  ? new Date(c.saisiDepartLe)  : null;
+  const okA = dA && !isNaN(dA), okD = dD && !isNaN(dD);
+  if (!okA && !okD) return '';
+  const rA = okA ? _retardMin(dateJour, c.heureArrivee, dA) : null;
+  const rD = okD ? _retardMin(dateJour, c.heureDepart,  dD) : null;
+  const tardA = rA != null && rA > SEUIL_SAISIE_TARDIVE_MIN;
+  const tardD = rD != null && rD > SEUIL_SAISIE_TARDIVE_MIN;
+  const autreJour = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') !== dateJour;
+  const court = d => (autreJour(d) ? d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' : '') + _hhmmLocal(d);
+  const txt = (okA ? court(dA) : '—') + ' · ' + (okD ? court(dD) : '—');
+  const info = ['Heure de validation sur le téléphone :'];
+  info.push('• Arrivée : ' + (okA ? _dateHeureLocal(dA) + (rA != null && rA > 0 ? ' (' + _fmtRetard(rA) + ' après l\'heure déclarée)' : '') : 'non renseignée'));
+  info.push('• Départ : '  + (okD ? _dateHeureLocal(dD) + (rD != null && rD > 0 ? ' (' + _fmtRetard(rD) + ' après l\'heure déclarée)' : '') : 'non renseignée'));
+  if (c.envoiLe)    info.push('Premier envoi au serveur : ' + _dateHeureLocal(new Date(c.envoiLe)));
+  if (c.envoiMajLe) info.push('Dernier envoi au serveur : ' + _dateHeureLocal(new Date(c.envoiMajLe)));
+  if (tardA || tardD) info.push('⏱ Validé plus de ' + _fmtRetard(SEUIL_SAISIE_TARDIVE_MIN) + ' après l\'heure déclarée.');
+  return `<span class="horo${tardA || tardD ? ' tard' : ''}" title="${escapeHtmlRe(info.join('\n'))}">${tardA || tardD ? '⏱ ' : ''}saisi ${txt}</span>`;
 }
 
 /* Aligne tous les tableaux jour sur le plus large : les colonnes à largeur variable
