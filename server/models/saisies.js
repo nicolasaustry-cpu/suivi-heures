@@ -34,7 +34,15 @@ const saisieChantierSchema = new mongoose.Schema({
   // dans la même journée, qui sans ce champ étaient fusionnées en une seule entrée
   // (la seconde écrasait la première). Par défaut 1 : ne change rien pour l'immense
   // majorité des saisies, où un chantier n'apparaît qu'une fois par jour.
-  occurrence:   { type: Number, default: 1 }
+  occurrence:   { type: Number, default: 1 },
+  // ── Horodatage de la saisie mobile (contrôle « tout saisi en fin de journée ? ») ──
+  // saisiArriveeLe / saisiDepartLe : moment où le salarié a VALIDÉ l'heure d'arrivée /
+  // de départ sur son téléphone (horloge du téléphone, conservé même hors réseau).
+  // envoiLe / envoiMajLe : réception par le serveur, premier envoi puis dernier envoi.
+  saisiArriveeLe: { type: Date, default: null },
+  saisiDepartLe:  { type: Date, default: null },
+  envoiLe:        { type: Date, default: null },
+  envoiMajLe:     { type: Date, default: null }
 }, { _id: false });
 
 const saisieJournaliereSchema = new mongoose.Schema({

@@ -646,6 +646,30 @@ function recalcDuree(c) {
   c.dureeMin = 0;
 }
 
+/* Horodatage d'une heure saisie sur le mobile (saisiArriveeLe / saisiDepartLe).
+   - valeur envoyée par le téléphone : retenue si c'est une date plausible (pas plus de
+     10 min dans le futur — décalage d'horloge toléré —, pas avant la veille du jour saisi) ;
+   - sinon (ancienne version de l'appli encore en cache) : heure de réception serveur,
+     mais seulement si l'heure saisie est nouvelle ou a changé ;
+   - sinon : on garde l'horodatage déjà enregistré. */
+function _dateEnvoyee(v, dateJour) {
+  if (!v) return null;
+  const d = new Date(v);
+  if (isNaN(d)) return null;
+  const maintenant = Date.now();
+  if (d.getTime() > maintenant + 10 * 60000) return null;
+  const veille = new Date(String(dateJour) + "T00:00:00");
+  if (!isNaN(veille) && d.getTime() < veille.getTime() - 86400000) return null;
+  return d;
+}
+function _horodater(envoye, heureNouvelle, heureAncienne, stampAncien, dateJour) {
+  if (!String(heureNouvelle || "").trim()) return stampAncien || null;      // pas d'heure : rien à horodater
+  const d = _dateEnvoyee(envoye, dateJour);
+  if (d) return d;
+  if (stampAncien && String(heureNouvelle).trim() === String(heureAncienne || "").trim()) return stampAncien;
+  return new Date();
+}
+
 router.post("/envoyer", async (req, res) => {
   try {
     const { codeEmploye, salarieId, salarieNom, date, chantier } = req.body;
@@ -682,8 +706,16 @@ router.post("/envoyer", async (req, res) => {
     const sansNull = c => { ["pieces", "motifs", "tarifMO"].forEach(k => { if (c && c[k] == null) delete c[k]; }); return c; };
 
     let motifsAvant = [];   // travaux déjà enregistrés pour ce passage (seuls les nouveaux sont comptés)
+    const recuLe = new Date();
+    if (chantier) {
+      chantier.saisiArriveeLe = _dateEnvoyee(chantier.saisiArriveeLe, date);
+      chantier.saisiDepartLe  = _dateEnvoyee(chantier.saisiDepartLe, date);
+    }
     if (!saisie) {
       recalcDuree(sansNull(chantier));
+      chantier.saisiArriveeLe = _horodater(chantier.saisiArriveeLe, chantier.heureArrivee, "", null, date);
+      chantier.saisiDepartLe  = _horodater(chantier.saisiDepartLe,  chantier.heureDepart,  "", null, date);
+      chantier.envoiLe = recuLe; chantier.envoiMajLe = recuLe;
       saisie = new Saisie({
         clientId: doc.clientId, salarieId, salarieNom, date,
         chantiers: [chantier],
@@ -715,11 +747,20 @@ router.post("/envoyer", async (req, res) => {
           pieces:         chantier.pieces         != null ? chantier.pieces         : (existant.pieces         || []),
           motifs:         chantier.motifs         != null ? chantier.motifs         : (existant.motifs         || []),
           tarifMO:        chantier.tarifMO        != null ? chantier.tarifMO        : (existant.tarifMO        || ""),
-          occurrence:     chantier.occurrence
+          occurrence:     chantier.occurrence,
+          saisiArriveeLe: _horodater(chantier.saisiArriveeLe, chantier.heureArrivee || existant.heureArrivee,
+                                     existant.heureArrivee, existant.saisiArriveeLe, date),
+          saisiDepartLe:  _horodater(chantier.saisiDepartLe,  chantier.heureDepart  || existant.heureDepart,
+                                     existant.heureDepart,  existant.saisiDepartLe,  date),
+          envoiLe:        existant.envoiLe || recuLe,
+          envoiMajLe:     recuLe
         };
         recalcDuree(saisie.chantiers[idx]);
       } else {
         recalcDuree(sansNull(chantier));
+        chantier.saisiArriveeLe = _horodater(chantier.saisiArriveeLe, chantier.heureArrivee, "", null, date);
+        chantier.saisiDepartLe  = _horodater(chantier.saisiDepartLe,  chantier.heureDepart,  "", null, date);
+        chantier.envoiLe = recuLe; chantier.envoiMajLe = recuLe;
         saisie.chantiers.push(chantier);
       }
       saisie.totalMin = saisie.chantiers.reduce((s, c) => s + (c.dureeMin || 0) + (c.deplacement || 0), 0);

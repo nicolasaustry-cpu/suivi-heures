@@ -3446,6 +3446,7 @@ function rendrePrev() {
 function majSaisiePrev(nom, champ, val) {
   if (!_saisiesPrev[nom]) _saisiesPrev[nom] = { arrivee: '', depart: '', depl: 0 };
   _saisiesPrev[nom][champ] = val;
+  if (val) _horodaterChamp(_saisiesPrev[nom], champ);
   const duree = calcDuree(_saisiesPrev[nom].arrivee, _saisiesPrev[nom].depart, _saisiesPrev[nom].pause);
   rendrePrev();
   majTotal();
@@ -3743,6 +3744,7 @@ function rendreAjout() {
 
 function majAjout(i, champ, val) {
   _chantiersA[i][champ] = val;
+  if (val) _horodaterChamp(_chantiersA[i], champ);
   rendreAjout();
   majTotal();
 }
@@ -4622,6 +4624,7 @@ async function validerHeurePrevData(btn) {
   if (!val) return;
   if (!_saisiesPrev[cle]) _saisiesPrev[cle] = { arrivee: '', depart: '', depl: 0 };
   _saisiesPrev[cle][champ] = val;
+  _horodaterChamp(_saisiesPrev[cle], champ);
   // Passer la bascule en vert et verrouiller le champ
   btn.classList.add('valide');
   const inpLock = document.getElementById(btn.dataset.inputId);
@@ -4691,6 +4694,7 @@ async function validerHeureAjoutData(btn) {
   const val   = document.getElementById(btn.dataset.input)?.value;
   if (!val) return;
   _chantiersA[i][champ] = val;
+  _horodaterChamp(_chantiersA[i], champ);
   // Passer la bascule en vert et verrouiller le champ
   btn.classList.add('valide');
   const inpLock = document.getElementById(btn.dataset.input);
@@ -5193,7 +5197,29 @@ function _repasLocal(chantier) {
   return !!(a && a.repas);
 }
 
+/* ── Horodatage des heures saisies (contrôle par le gérant : saisie au fil de l'eau
+   ou en fin de journée). Le moment où le salarié VALIDE son heure d'arrivée / de départ
+   est gardé avec le chantier sur le téléphone, puis part avec chaque envoi — y compris
+   par la file hors-ligne, qui conserve ainsi l'heure réelle de saisie. ── */
+function _horodaterChamp(etat, champ) {
+  if (!etat) return;
+  if (champ === 'arrivee') etat.saisiArriveeLe = new Date().toISOString();
+  else if (champ === 'depart') etat.saisiDepartLe = new Date().toISOString();
+}
+function _horoLocal(chantier) {
+  const nom = (chantier.nom || '').trim(), occ = parseInt(chantier.occurrence, 10) || 1;
+  const s = chantier.isPrevisionnel
+    ? _saisiesPrev[occ === 1 ? nom : nom + '__occ' + occ]
+    : _chantiersA.find(x => x.nom === nom && (x.occ || 1) === occ);
+  if (!s) return;
+  // Pas d'horodatage local (heure posée par un autre chemin, ou reprise du serveur) :
+  // on n'en invente pas — le serveur garde le sien, ou pose l'heure de réception.
+  if (chantier.saisiArriveeLe === undefined && s.saisiArriveeLe) chantier.saisiArriveeLe = s.saisiArriveeLe;
+  if (chantier.saisiDepartLe  === undefined && s.saisiDepartLe && chantier.heureDepart) chantier.saisiDepartLe = s.saisiDepartLe;
+}
+
 async function _envoyerChantier(chantier, date) {
+  if (chantier) _horoLocal(chantier);
   if (optionRepasPause() && chantier && chantier.repas === undefined) chantier.repas = _repasLocal(chantier);
   if (typeof optionScanPieces === 'function' && optionScanPieces() && chantier && chantier.pieces === undefined) Object.assign(chantier, _scanLocal(chantier));
   const payload = {
@@ -5277,6 +5303,7 @@ async function envoyerChantier() {
   });
 
   if (!aEnvoyer.length) { alert('Saisissez au moins un chantier avec des horaires'); return; }
+  aEnvoyer.forEach(_horoLocal);
 
   const btn = document.getElementById('btn-envoyer');
   btn.disabled = true;
