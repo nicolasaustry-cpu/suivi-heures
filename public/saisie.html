@@ -1280,6 +1280,8 @@
     width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.95rem;
   }
   .bon-case-ligne { display:flex; align-items:center; gap:8px; font-size:0.92rem; padding:4px 0; }
+  .bon-case-choix { display:inline-flex; align-items:center; gap:8px; margin-right:28px; cursor:pointer; }
+  .bon-case-choix input { width:20px; height:20px; margin:0; }
   .bon-cases-multi label { display:flex; align-items:center; gap:8px; font-size:0.9rem; padding:5px 0; border-bottom:1px solid #f1f5f9; }
   .bon-auto-badge { display:inline-block; font-size:0.72rem; font-weight:700; color:#7c3aed; background:#f3e8ff; border-radius:5px; padding:1px 7px; margin-left:6px; }
   .bon-dicter-row { display:flex; gap:8px; margin-top:6px; }
@@ -6548,11 +6550,29 @@ function _bonRendreChamps() {
     } else if (c.type === 'case') {
       const ligne = document.createElement('div');
       ligne.className = 'bon-case-ligne';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox'; cb.id = 'bon-in-' + c.id;
-      cb.onchange = function () { _bonReponses[c.id] = this.checked; };
-      const sp = document.createElement('span'); sp.textContent = 'Oui';
-      ligne.appendChild(cb); ligne.appendChild(sp);
+      ligne.id = 'bon-in-' + c.id;
+      // Deux cases exclusives Oui / Non : cocher l'une décoche l'autre ;
+      // tout décocher = pas de réponse (le contrôle « obligatoire » joue alors).
+      const cases = [];
+      [[true, 'Oui'], [false, 'Non']].forEach(function (o) {
+        const lab = document.createElement('label');
+        lab.className = 'bon-case-choix';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = _bonReponses[c.id] === o[0];
+        cb.onchange = function () {
+          if (this.checked) {
+            cases.forEach(function (x) { if (x !== cb) x.checked = false; });
+            _bonReponses[c.id] = o[0];
+          } else {
+            delete _bonReponses[c.id];
+          }
+        };
+        cases.push(cb);
+        const sp = document.createElement('span'); sp.textContent = o[1];
+        lab.appendChild(cb); lab.appendChild(sp);
+        ligne.appendChild(lab);
+      });
       wrap.appendChild(ligne);
     } else if (c.type === 'liste') {
       const sel = document.createElement('select');
