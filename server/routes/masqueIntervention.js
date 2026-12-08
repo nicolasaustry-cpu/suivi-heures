@@ -84,6 +84,7 @@ function assainirChamps(brut) {
       dictee: type === "texte" ? !!c?.dictee : false,
       signataire: type === "signature" ? (c?.signataire === "client" ? "client" : "salarie") : "salarie",
       options,
+      autre: type === "liste" ? !!c?.autre : false,
       auto: type === "datetime" ? auto : ""
     });
   }

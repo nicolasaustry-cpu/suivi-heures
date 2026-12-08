@@ -1282,6 +1282,7 @@
   .bon-case-ligne { display:flex; align-items:center; gap:8px; font-size:0.92rem; padding:4px 0; }
   .bon-case-choix { display:inline-flex; align-items:center; gap:8px; margin-right:28px; cursor:pointer; }
   .bon-case-choix input { width:20px; height:20px; margin:0; }
+  .bon-champ input.bon-autre-saisie { margin-top:6px; }
   .bon-cases-multi label { display:flex; align-items:center; gap:8px; font-size:0.9rem; padding:5px 0; border-bottom:1px solid #f1f5f9; }
   .bon-auto-badge { display:inline-block; font-size:0.72rem; font-weight:700; color:#7c3aed; background:#f3e8ff; border-radius:5px; padding:1px 7px; margin-left:6px; }
   .bon-dicter-row { display:flex; gap:8px; margin-top:6px; }
@@ -6342,6 +6343,10 @@ function _plqValeur(cible, k) {
   if (k === 'fluide' && cible !== 'bon') return _fluideLire(_plqId(cible, k)) || '';
   const id = _plqId(cible, k);
   const el = id ? document.getElementById(id) : null;
+  if (el && el.value === '__autre__') {   // liste du masque sur « Autre : … »
+    const a = document.getElementById(el.id.replace(/^bon-in-/, 'bon-autre-'));
+    return a ? a.value.trim() : '';
+  }
   return el ? el.value.trim() : '';
 }
 function _plqEcrire(cible, k, v, doute) {
@@ -6352,15 +6357,27 @@ function _plqEcrire(cible, k, v, doute) {
     // Champ du masque : liste déroulante → option la plus proche, sinon on laisse choisir
     if (el.tagName === 'SELECT') {
       const n = function (x) { return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
-      const opts = Array.prototype.filter.call(el.options, function (o) { return o.value; });
+      const opts = Array.prototype.filter.call(el.options, function (o) { return o.value && o.value !== '__autre__'; });
       const opt = opts.find(function (o) { return n(o.value) === n(v); })
         || opts.find(function (o) { return n(v).indexOf(n(o.value)) >= 0 || n(o.value).indexOf(n(v)) >= 0; })
         || opts.find(function (o) { const mots = n(o.value).split(' ').filter(function (m) { return m.length > 3; }); return mots.length && mots.every(function (m) { return n(v).indexOf(m) >= 0; }); });
-      if (!opt) return false;
-      v = opt.value;
+      const inpA = document.getElementById(el.id.replace(/^bon-in-/, 'bon-autre-'));
+      if (!opt && inpA) {
+        // hors liste mais « Autre » autorisé : valeur lue reprise dans la saisie libre
+        el.value = '__autre__'; inpA.style.display = '';
+        inpA.value = k === 'chargeKg' ? String(v).replace('.', ',') : v;
+        _bonReponses[el.id.replace(/^bon-in-/, '')] = inpA.value;
+        el = inpA;
+      } else {
+        if (!opt) return false;
+        if (inpA) inpA.style.display = 'none';
+        el.value = opt.value;
+        _bonReponses[el.id.replace(/^bon-in-/, '')] = el.value;
+      }
+    } else {
+      el.value = k === 'chargeKg' ? String(v).replace('.', ',') : v;
+      _bonReponses[el.id.replace(/^bon-in-/, '')] = el.value;
     }
-    el.value = k === 'chargeKg' ? String(v).replace('.', ',') : v;
-    _bonReponses[el.id.replace(/^bon-in-/, '')] = el.value;
   } else if (k === 'fluide') {
     const autre = document.getElementById(id + '-autre');
     const existe = Array.prototype.some.call(el.options, function (o) { return o.value === v; });
@@ -6496,7 +6513,11 @@ function _bonAppliquerEquipement() {
     if (!el) return;
     const wrap = el.closest('.bon-champ');
     if (!e) {
-      if (_bonChampsEquip[c.id]) { el.value = ''; delete _bonReponses[c.id]; delete _bonChampsEquip[c.id]; }
+      if (_bonChampsEquip[c.id]) {
+        el.value = ''; delete _bonReponses[c.id]; delete _bonChampsEquip[c.id];
+        const inpA = document.getElementById('bon-autre-' + c.id);
+        if (inpA) { inpA.value = ''; inpA.style.display = 'none'; }
+      }
       if (wrap) wrap.style.display = '';
       return;
     }
@@ -6504,8 +6525,17 @@ function _bonAppliquerEquipement() {
     if (cle === 'modele' && !aSerie && e.numeroSerie) val = [val, '(' + e.numeroSerie + ')'].filter(Boolean).join(' ');
     if (c.type === 'liste') {
       const opt = Array.from(el.options).find(function (o) { return norm(o.value) === norm(val); });
+      const inpA = document.getElementById('bon-autre-' + c.id);
+      if (!opt && inpA && val) {
+        // valeur hors liste mais « Autre » autorisé : reprise dans la saisie libre
+        el.value = '__autre__'; inpA.value = val; inpA.style.display = '';
+        _bonReponses[c.id] = val; _bonChampsEquip[c.id] = true;
+        if (wrap) wrap.style.display = 'none';
+        return;
+      }
       if (!opt) { if (wrap) wrap.style.display = ''; return; }   // valeur hors liste : on laisse choisir
       val = opt.value;
+      if (inpA) inpA.style.display = 'none';
     }
     el.value = val; _bonReponses[c.id] = val; _bonChampsEquip[c.id] = true;
     if (wrap) wrap.style.display = 'none';
@@ -6585,6 +6615,28 @@ function _bonRendreChamps() {
       });
       sel.onchange = function () { _bonReponses[c.id] = this.value; };
       wrap.appendChild(sel);
+      if (c.autre) {
+        // Choix « Autre : … » : la réponse enregistrée est le texte saisi
+        const optA = document.createElement('option'); optA.value = '__autre__'; optA.textContent = 'Autre : …';
+        sel.appendChild(optA);
+        const inpA = document.createElement('input');
+        inpA.type = 'text'; inpA.id = 'bon-autre-' + c.id;
+        inpA.className = 'bon-autre-saisie';
+        inpA.placeholder = 'Préciser…';
+        inpA.style.display = 'none';
+        inpA.oninput = function () { _bonReponses[c.id] = this.value.trim(); };
+        wrap.appendChild(inpA);
+        sel.onchange = function () {
+          if (this.value === '__autre__') {
+            inpA.style.display = '';
+            _bonReponses[c.id] = inpA.value.trim();
+            inpA.focus();
+          } else {
+            inpA.style.display = 'none';
+            _bonReponses[c.id] = this.value;
+          }
+        };
+      }
     } else if (c.type === 'cases_multiples') {
       const cont = document.createElement('div');
       cont.className = 'bon-cases-multi';

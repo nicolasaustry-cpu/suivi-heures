@@ -174,6 +174,7 @@ function versionClient(doc, { masque, entreprise, cerfaTitre }) {
     if (c.type === "liste" || c.type === "cases_multiples") {
       hRep = 12;
       for (let i = 0; i < opts.length; i += 2) hRep += hauteurRangee(opts.slice(i, i + 2), WV / 2) + 4;
+      if (c.type === "liste" && c.autre) hRep += 18;
       hRep = Math.min(hRep, 300);   // très longues listes : coupure possible entre rangées
     }
     doc.font("Helvetica-Bold").fontSize(9);
@@ -206,6 +207,14 @@ function versionClient(doc, { masque, entreprise, cerfaTitre }) {
           doc.fillColor(TEXTE).font("Helvetica").fontSize(9.5).text(o, x + 14, yy, { width: wCol - 20 });
         });
         yy += hRang + 4;
+      }
+      if (c.type === "liste" && c.autre) {
+        // Choix « Autre : … » : case + ligne à compléter à la main
+        if (yy + 14 > basPage()) { doc.addPage(); yy = doc.y; }
+        caseVide(XV, yy);
+        doc.fillColor(TEXTE).font("Helvetica").fontSize(9.5).text("Autre :", XV + 14, yy, { lineBreak: false });
+        ligneVide(XV + 52, yy + 10, WV - 52);
+        yy += 18;
       }
       yFin = yy - 4;
     } else if (c.type === "datetime") {
@@ -301,7 +310,7 @@ function versionFiche(doc, { masque, entreprise, cerfaTitre }) {
 
   champs.forEach((c, i) => {
     const details = [];
-    if (c.type === "liste" || c.type === "cases_multiples") details.push("Options : " + (c.options || []).join(" · "));
+    if (c.type === "liste" || c.type === "cases_multiples") details.push("Options : " + (c.options || []).join(" · ") + (c.type === "liste" && c.autre ? " · Autre : … (saisie libre)" : ""));
     if (c.type === "datetime") details.push(c.auto ? "Pré-rempli : " + (LIB_AUTOS[c.auto] || c.auto) : "Saisie libre");
     if (c.type === "texte" && c.dictee) details.push("Dictée vocale autorisée");
     if (c.type === "signature") details.push(c.signataire === "client" ? "Signée par le client" : "Signée par le technicien");

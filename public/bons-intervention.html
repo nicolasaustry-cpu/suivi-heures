@@ -884,10 +884,15 @@
         champ = '<textarea id="' + ed + '">' + esc(v == null ? '' : v) + '</textarea>';
       } else if (c.type === 'liste') {
         var opts = (c.options || []).slice();
-        if (v && opts.indexOf(v) < 0) opts.unshift(v);
-        champ = '<select id="' + ed + '"><option value="">—</option>' + opts.map(function (o) {
+        var horsListe = !!v && opts.indexOf(v) < 0;
+        if (horsListe && !c.autre) opts.unshift(v);
+        var surAutre = horsListe && c.autre;
+        champ = '<select id="' + ed + '"' + (c.autre ? ' onchange="var a=document.getElementById(\'' + ed + '__autre\');a.style.display=this.value===\'__autre__\'?\'\':\'none\';"' : '') + '>' +
+          '<option value="">—</option>' + opts.map(function (o) {
           return '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>';
-        }).join('') + '</select>';
+        }).join('') +
+          (c.autre ? '<option value="__autre__"' + (surAutre ? ' selected' : '') + '>Autre : …</option>' : '') + '</select>' +
+          (c.autre ? '<input type="text" id="' + ed + '__autre" placeholder="Préciser…" value="' + esc(surAutre ? v : '') + '" style="margin-top:4px;' + (surAutre ? '' : 'display:none;') + '">' : '');
       } else if (c.type === 'case') {
         var oui = v === true || v === 'true';
         champ = '<div class="bi-choix" id="' + ed + '">' +
@@ -939,6 +944,9 @@
         reponses[c.id] = !!(r && r.value === '1');
       } else if (c.type === 'cases_multiples') {
         reponses[c.id] = Array.prototype.map.call(el.querySelectorAll('input:checked'), function (x) { return x.value; });
+      } else if (c.type === 'liste' && el.value === '__autre__') {
+        var a = document.getElementById(_idEd(c.id) + '__autre');
+        reponses[c.id] = a ? a.value.trim() : '';
       } else {
         reponses[c.id] = el.value;
       }

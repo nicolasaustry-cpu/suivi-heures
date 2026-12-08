@@ -182,7 +182,7 @@
   }
 
   function ajouterChamp(champExistant) {
-    var c = champExistant || { id: nouvelIdChamp(), libelle: '', type: 'texte', obligatoire: false, dictee: false, signataire: 'salarie', options: [], auto: '' };
+    var c = champExistant || { id: nouvelIdChamp(), libelle: '', type: 'texte', obligatoire: false, dictee: false, autre: false, signataire: 'salarie', options: [], auto: '' };
     _champs.push(c);
     rendreChamps();
   }
@@ -211,7 +211,11 @@
       var optionsHtml = (c.type === 'liste' || c.type === 'cases_multiples')
         ? '<div class="cr-options"><label>Options (une par ligne)</label>' +
           '<textarea rows="3" onchange="majChamp(\'' + c.id + '\',\'options\',this.value.split(\'\\n\').map(function(s){return s.trim();}).filter(Boolean))">' +
-          (c.options || []).join('\n') + '</textarea></div>'
+          (c.options || []).join('\n') + '</textarea>' +
+          (c.type === 'liste'
+            ? '<label class="cr-obligatoire" style="margin-top:4px;"><input type="checkbox"' + (c.autre ? ' checked' : '') + ' onchange="majChamp(\'' + c.id + '\',\'autre\',this.checked)"> Ajouter « Autre : … » (saisie libre)</label>'
+            : '') +
+          '</div>'
         : '';
 
       var autoHtml = c.type === 'datetime'
@@ -265,6 +269,7 @@
       if (!gardeOptions) c.options = [];
       if (type !== 'datetime') c.auto = '';
       if (type !== 'texte') c.dictee = false;
+      if (type !== 'liste') c.autre = false;
     }
     rendreChamps();
   }

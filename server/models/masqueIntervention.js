@@ -12,6 +12,7 @@ const champMasqueSchema = new mongoose.Schema({
   dictee:      { type: Boolean, default: false },   // type "texte" uniquement : dictée vocale autorisée sur mobile
   signataire:  { type: String, enum: ["salarie", "client"], default: "salarie" }, // type "signature" uniquement : qui signe
   options:     { type: [String], default: [] },     // pour type "liste" ou "cases_multiples"
+  autre:       { type: Boolean, default: false },   // type "liste" uniquement : choix « Autre : … » avec saisie libre
   // Pré-remplissage automatique depuis Suiv'Heures (type "datetime" uniquement) :
   auto:        { type: String, enum: ["", "date", "heureDebut", "heureFin", "duree"], default: "" }
 }, { _id: false });

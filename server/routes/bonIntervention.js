@@ -719,7 +719,7 @@ router.put("/pc/:id", verifyToken, async (req, res) => {
       if (c.type === "datetime" && c.auto) continue;
       if (!Object.prototype.hasOwnProperty.call(recues, c.id)) continue;
       const v = valeurPropre(c, recues[c.id]);
-      if (c.type === "liste" && v && Array.isArray(c.options) && c.options.length && !c.options.includes(v)) continue;
+      if (c.type === "liste" && !c.autre && v && Array.isArray(c.options) && c.options.length && !c.options.includes(v)) continue;
       if (!memeValeur(actuelles[c.id], v)) { nouvelles[c.id] = v; modifies.push(c.libelle || c.id); }
     }
     // Nom du signataire client (la signature elle-même reste inchangée)
