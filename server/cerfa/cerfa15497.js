@@ -9,6 +9,8 @@
 // - signatures : où apposer les signatures du bon sur le formulaire.
 // ─────────────────────────────────────────────────────────────
 
+import { qualiteSignataireClient, qualiteOperateur } from "./outils.js";
+
 export const CODE = "15497";
 export const TITRE = "CERFA 15497*04 — Fiche d'intervention fluides frigorigènes";
 export const FICHIER = "cerfa_15497-04.pdf";
@@ -301,10 +303,11 @@ export function preremplir(ctx) {
   const signClient = champs.find(c => c.type === "signature" && c.signataire === "client");
   const dateFr = jjmmaaaa(bon.dateIntervention);
   v.Sign_Operateur_Nom = bon.salarieNom || "";
-  v.Sign_Operateur_Qualite = reglages.qualiteOperateur || "Technicien";
+  v.Sign_Operateur_Qualite = qualiteOperateur(reglages);
   v.Sign_Operateur_Date = dateFr;
   v.Sign_Detenteur_Nom = signClient ? (rep[signClient.id + "__nom"] || "") : "";
-  v.Sign_Detenteur_Qualite = eq.detenteurQualite || "";
+  // Qualité saisie sous la signature du bon ; à défaut, celle de la fiche installation
+  v.Sign_Detenteur_Qualite = qualiteSignataireClient(bon, champs) || eq.detenteurQualite || "";
   v.Sign_Detenteur_Date = dateFr;
   return v;
 }

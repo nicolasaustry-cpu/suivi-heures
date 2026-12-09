@@ -115,7 +115,8 @@ router.post("/signataire", async (req, res) => {
       if (cleClient(b.chantier) !== cle) continue;
       const rep = b.reponses || {};
       const k = Object.keys(rep).find(x => x.endsWith("__nom") && String(rep[x] || "").trim());
-      if (k) return res.json({ ok: true, nom: String(rep[k]).trim(), source: "dernier bon" });
+      if (k) return res.json({ ok: true, nom: String(rep[k]).trim(),
+        qualite: String(rep[k.replace(/__nom$/, "__qualite")] || "").trim(), source: "dernier bon" });
     }
     res.json({ ok: true, nom: parDefaut, source: "client" });
   } catch (err) {
@@ -373,7 +374,8 @@ async function joindreCerfaMobile(bon, code, brut, clientId) {
   await BonIntervention.updateOne({ _id: b._id }, { $set: { cerfas: [{ code, valeurs: finales, modifieLe: new Date(), origine: "mobile" }] } });
   if (saisie.Detecteur_ID) await ReglageCerfa.updateOne({ clientId }, { $set: { "valeurs.detecteur": saisie.Detecteur_ID, maj: new Date() } }, { upsert: true });
   // Fluide / charge / détection constatés sur place : reportés dans la fiche installation s'ils y manquent
-  await completerFicheInstallation(b.equipementId, clientId, saisie);
+  // (la qualité du signataire client, saisie sous la signature du bon, y est reportée aussi)
+  await completerFicheInstallation(b.equipementId, clientId, { ...saisie, Sign_Detenteur_Qualite: finales.Sign_Detenteur_Qualite });
 }
 
 /* Fiche installation complétée par un CERFA 15497 (mobile ou bureau) : seules
@@ -728,6 +730,13 @@ router.put("/pc/:id", verifyToken, async (req, res) => {
       if (!Object.prototype.hasOwnProperty.call(recues, cle)) continue;
       const v = String(recues[cle] || "").trim().slice(0, 200);
       if (!memeValeur(actuelles[cle], v)) { nouvelles[cle] = v; modifies.push(`Nom du signataire (${c.libelle || "client"})`); }
+    }
+    // Qualité du signataire client (propriétaire, gérant, locataire…)
+    for (const c of champs.filter(x => x.type === "signature" && x.signataire === "client")) {
+      const cle = c.id + "__qualite";
+      if (!Object.prototype.hasOwnProperty.call(recues, cle)) continue;
+      const v = String(recues[cle] || "").trim().slice(0, 120);
+      if (!memeValeur(actuelles[cle], v)) { nouvelles[cle] = v; modifies.push(`Qualité du signataire (${c.libelle || "client"})`); }
     }
 
     if (!modifies.length) return res.json({ ok: true, inchange: true });

@@ -8,7 +8,7 @@
 // Le n° de certificat et le visa sont réservés à l'organisme de contrôle.
 // ─────────────────────────────────────────────────────────────
 
-import { T, Z, C, R, N, jjmmaaaa, nomClient, cpVille, blocEntreprise, signataireClient, libelleEq } from "./outils.js";
+import { T, Z, C, R, N, jjmmaaaa, nomClient, cpVille, blocEntreprise, signataireClient, libelleEq, qualiteOperateur } from "./outils.js";
 
 export const CODE = "16026";
 export const TITRE = "CERFA 16026*02 — Certificat de conformité gaz, modèle 2 (CC2)";
@@ -96,7 +96,9 @@ export const SECTIONS = [
     T("guide_autresTxt", "Autres guides (éditeur, référence, édition)", { pos: P(352, 644, 220, { taille: 7 }) })
   ] },
   { titre: "Attestation de l'installateur", aide: "La signature du technicien saisie sur le bon est apposée automatiquement.", champs: [
-    T("date", "Date", { court: true, pos: P(92, 740, 120) })
+    T("date", "Date", { court: true, pos: P(92, 740, 120) }),
+    T("signNom", "Nom du signataire", { pos: P(178, 760, 110, { taille: 7.5 }) }),
+    T("signQualite", "Qualité du signataire", { memo: "qualiteOperateur", pos: P(178, 772, 110, { taille: 7.5 }) })
   ] }
 ];
 
@@ -163,5 +165,7 @@ export function preremplir(ctx) {
   if (/remplacement|remplac/.test(texte)) v.trav_rempl = true;
   else if (/mise en service|installation neuve|cr[ée]ation/.test(texte)) v.trav_neuve = true;
   v.date = jjmmaaaa(bon.dateIntervention);
+  v.signNom = bon.salarieNom || "";
+  v.signQualite = qualiteOperateur(reglages);
   return v;
 }

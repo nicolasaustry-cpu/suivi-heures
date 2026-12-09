@@ -471,7 +471,9 @@
 
     if (sigs.length) {
       h += '<div class="bi-sigs">' + sigs.map(function (c) {
-        var nom = c.signataire === 'client' ? (rep[c.id + '__nom'] || '') : (b.salarieNom || '');
+        var nom = c.signataire === 'client'
+          ? [rep[c.id + '__nom'] || '', rep[c.id + '__qualite'] || ''].filter(Boolean).join(' — ')
+          : (b.salarieNom || '');
         var img = rep[c.id];
         return '<div class="bi-sig"><div class="l">' + esc(c.libelle) + '</div><div class="n">' + esc(nom || ' ') + '</div>' +
           '<div class="cadre">' + (estImage(img) ? '<img src="' + img + '" alt="Signature">' : '<span style="color:#94a3b8;">Non signé</span>') + '</div></div>';
@@ -911,7 +913,8 @@
     sigs.forEach(function (c) {
       var img = estImage(rep[c.id]) ? '<img src="' + rep[c.id] + '" alt="Signature" style="max-height:60px;vertical-align:middle;">' : '<span style="color:#94a3b8;">Non signé</span>';
       var nom = c.signataire === 'client'
-        ? '<label style="font-size:0.78rem;color:#64748b;">Nom du signataire</label><input type="text" id="' + _idEd(c.id + '__nom') + '" value="' + esc(rep[c.id + '__nom'] || '') + '">'
+        ? '<label style="font-size:0.78rem;color:#64748b;">Nom du signataire</label><input type="text" id="' + _idEd(c.id + '__nom') + '" value="' + esc(rep[c.id + '__nom'] || '') + '">' +
+          '<label style="font-size:0.78rem;color:#64748b;">Qualité du signataire</label><input type="text" id="' + _idEd(c.id + '__qualite') + '" value="' + esc(rep[c.id + '__qualite'] || '') + '" placeholder="Propriétaire, gérant, locataire…">'
         : esc(b.salarieNom || '');
       h += '<div class="bi-ligne"><div class="l">' + esc(c.libelle) + '</div><div class="v">' + nom +
         '<div style="margin-top:4px;">' + img + ' <span class="bi-fige">(signature inchangée)</span></div></div></div>';
@@ -934,6 +937,8 @@
       if (c.type === 'signature' && c.signataire === 'client') {
         var n = document.getElementById(_idEd(c.id + '__nom'));
         if (n) reponses[c.id + '__nom'] = n.value.trim();
+        var q = document.getElementById(_idEd(c.id + '__qualite'));
+        if (q) reponses[c.id + '__qualite'] = q.value.trim();
         return;
       }
       if (!_modifiable(c)) return;

@@ -200,7 +200,9 @@ export function genererPdfBon({ bon, champs, entreprise, coord }) {
         const x = M + col * (w + 14);
         const nom = c.signataire === "client" ? (rep[c.id + "__nom"] || "") : (bon.salarieNom || "");
         doc.fillColor(GRIS).font("Helvetica-Bold").fontSize(9).text(c.libelle, x, yLigne, { width: w });
-        if (nom) doc.fillColor(TEXTE).font("Helvetica").fontSize(9).text(nom, x, yLigne + 12, { width: w });
+        const qualite = c.signataire === "client" ? String(rep[c.id + "__qualite"] || "").trim() : "";
+        const nomQ = [nom, qualite].filter(Boolean).join(" — ");
+        if (nomQ) doc.fillColor(TEXTE).font("Helvetica").fontSize(9).text(nomQ, x, yLigne + 12, { width: w, lineBreak: false, ellipsis: true });
         doc.lineWidth(0.8).strokeColor(BORD).roundedRect(x, yLigne + 26, w, hSig, 4).stroke();
         const img = rep[c.id];
         if (estImage(img)) {

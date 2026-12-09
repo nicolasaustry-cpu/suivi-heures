@@ -6676,7 +6676,13 @@ function _bonRendreChamps() {
       inpNom.style.marginBottom = '8px';
       inpNom.oninput = function () { _bonReponses[c.id + '__nom'] = this.value; };
       wrap.appendChild(inpNom);
-      _bonProposerSignataire(c.id, inpNom);
+      const inpQual = document.createElement('input');
+      inpQual.type = 'text'; inpQual.id = 'bon-sigqual-' + c.id;
+      inpQual.placeholder = 'Qualité (propriétaire, gérant, locataire…)';
+      inpQual.style.marginBottom = '8px';
+      inpQual.oninput = function () { _bonReponses[c.id + '__qualite'] = this.value; };
+      wrap.appendChild(inpQual);
+      _bonProposerSignataire(c.id, inpNom, inpQual);
 
       const zoneSign = document.createElement('div');
       zoneSign.id = 'bon-sigzone-' + c.id;
@@ -7039,13 +7045,22 @@ function _bonChargerSignatureSalarie(callback) {
 /* Nom du signataire client proposé d'office : le dernier nom saisi pour ce
    client sur un bon précédent, sinon le nom du client. Reste modifiable. */
 let _bonSignataireCache = {};   // { nomChantier: nom proposé }
-function _bonProposerSignataire(idChamp, inp) {
+function _bonProposerSignataire(idChamp, inp, inpQual) {
   const chantier = _bonNomChantier();
   const appliquer = function (nom) {
     if (!nom || inp.value.trim()) return;           // ne jamais écraser une saisie
     inp.value = nom; _bonReponses[idChamp + '__nom'] = nom;
   };
-  if (_bonSignataireCache[chantier] !== undefined) { appliquer(_bonSignataireCache[chantier]); return; }
+  // Qualité : celle du dernier bon de ce client, jamais en écrasant une saisie
+  const appliquerQualite = function (q) {
+    if (!inpQual || !q || inpQual.value.trim()) return;
+    inpQual.value = q; _bonReponses[idChamp + '__qualite'] = q;
+  };
+  if (_bonSignataireCache[chantier] !== undefined) {
+    appliquer(_bonSignataireCache[chantier]);
+    appliquerQualite(_bonSignataireCache['__qualite__' + chantier]);
+    return;
+  }
   appliquer(chantier.replace(/\s+\d{2}-\d{2}-\d+\s*$/, ''));   // immédiat, même hors connexion
   fetch('/api/bons-intervention/signataire', {
     method: 'POST',
@@ -7054,6 +7069,8 @@ function _bonProposerSignataire(idChamp, inp) {
   }).then(function (r) { return r.json(); }).then(function (d) {
     if (!d.ok || !d.nom) return;
     _bonSignataireCache[chantier] = d.nom;
+    _bonSignataireCache['__qualite__' + chantier] = d.qualite || '';
+    appliquerQualite(d.qualite);
     // Remplace la proposition par défaut (nom du chantier) si l'utilisateur n'y a pas touché
     const auto = chantier.replace(/\s+\d{2}-\d{2}-\d+\s*$/, '');
     if (inp.value.trim() === auto) { inp.value = d.nom; _bonReponses[idChamp + '__nom'] = d.nom; }

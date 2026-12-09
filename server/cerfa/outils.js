@@ -47,6 +47,16 @@ export function signataireClient(bon, champs = []) {
   return c ? String(rep[c.id + "__nom"] || "").trim() : "";
 }
 
+/* Qualité du signataire client saisie sur le bon (propriétaire, gérant…). */
+export function qualiteSignataireClient(bon, champs = []) {
+  const rep = bon.reponses || {};
+  const c = champs.find(x => x.type === "signature" && x.signataire === "client");
+  return c ? String(rep[c.id + "__qualite"] || "").trim() : "";
+}
+
+/* Qualité de l'opérateur (technicien) : mémorisée dans les réglages CERFA, « Technicien » à défaut. */
+export const qualiteOperateur = (reglages = {}) => String(reglages.qualiteOperateur || "").trim() || "Technicien";
+
 /* Texte du rapport / des observations du bon (premier champ texte qui s'y rapporte). */
 export function rapportDuBon(bon, champs = []) {
   const rep = bon.reponses || {};

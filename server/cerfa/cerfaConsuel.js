@@ -11,7 +11,7 @@
 // l'installateur reporte ensuite dans son espace Consuel.
 // ─────────────────────────────────────────────────────────────
 
-import { T, Z, C, R, N, jjmmaaaa, nomClient, cpVille, blocEntreprise, signataireClient, rapportDuBon } from "./outils.js";
+import { T, Z, C, R, N, jjmmaaaa, nomClient, cpVille, blocEntreprise, signataireClient, qualiteSignataireClient, qualiteOperateur, rapportDuBon } from "./outils.js";
 
 const AVERTISSEMENT = "Document de préparation établi avec Suiv'Heures : il ne remplace pas l'attestation de conformité. " +
   "Seule l'attestation achetée auprès du Consuel, portant son numéro et son visa, est valable pour la mise en service. " +
@@ -42,13 +42,15 @@ const TERRE = [
 ];
 const OBSERVATIONS = { titre: "Observations", champs: [Z("obs", "Observations / réserves")] };
 const SIGNATURES = {
-  operateur: { titre: "L'installateur (date et signature)", champNom: "signTech" },
-  detenteur: { titre: "Le client", champNom: "signClient" }
+  operateur: { titre: "L'installateur (date et signature)", champNom: "signTech", champQualite: "signTechQualite" },
+  detenteur: { titre: "Le client", champNom: "signClient", champQualite: "signClientQualite" }
 };
 const SIGN_SECTION = { titre: "Signataires", aide: "Les signatures du bon sont reprises sur la fiche.", champs: [
   T("signTech", "Installateur : nom du signataire"),
+  T("signTechQualite", "Installateur : qualité", { memo: "qualiteOperateur" }),
   T("signDate", "Date", { court: true }),
-  T("signClient", "Client : nom du signataire")
+  T("signClient", "Client : nom du signataire"),
+  T("signClientQualite", "Client : qualité")
 ] };
 
 // ── Production photovoltaïque (bleue et violette) ──
@@ -201,8 +203,10 @@ function creer(d) {
       if (d.CODE === "15523" || d.CODE === "15524") { v.source = "Photovoltaïque"; v.mode = "surplus"; }
       v.obs = rapportDuBon(bon, champs).slice(0, 900);
       v.signTech = bon.salarieNom || "";
+      v.signTechQualite = qualiteOperateur(reglages);
       v.signDate = jjmmaaaa(bon.dateIntervention);
       v.signClient = signataireClient(bon, champs);
+      v.signClientQualite = qualiteSignataireClient(bon, champs);
       return v;
     }
   };

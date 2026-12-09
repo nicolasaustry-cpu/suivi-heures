@@ -291,6 +291,8 @@ async function genererFiche(m, v, signatures) {
       texte(z.titre || qui, x + 6, y - 2, 8, gras);
       const nom = z.champNom ? v[z.champNom] : "";
       if (nom) texte(nom, x + 6, y - 13, 8, helv, bleu);
+      const qualite = z.champQualite ? String(v[z.champQualite] || "").trim() : "";
+      if (qualite) texte("Qualité : " + qualite, x + 6, y - 23, 7.5, helv, bleu);
       z._x = x; z._w = w;
     });
     for (const [qui, z] of cadres) {
@@ -299,7 +301,7 @@ async function genererFiche(m, v, signatures) {
       try {
         const octets = Buffer.from(img.split(",")[1], "base64");
         const image = /png/i.test(img.slice(0, 20)) ? await doc.embedPng(octets) : await doc.embedJpg(octets);
-        const k = Math.min((z._w - 16) / image.width, 50 / image.height);
+        const k = Math.min((z._w - 16) / image.width, 40 / image.height);   // sous le nom et la qualité
         page.drawImage(image, { x: z._x + 8, y: y - 68, width: image.width * k, height: image.height * k });
       } catch (e) { /* image illisible : ignorée */ }
     }
