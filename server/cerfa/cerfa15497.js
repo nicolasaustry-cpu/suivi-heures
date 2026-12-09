@@ -45,9 +45,9 @@ export const SECTIONS = [
   ] },
   { titre: "[5] [6] Contrôle d'étanchéité", champs: [
     T("Detecteur_ID", "Détecteur manuel de fuite : identification", { memo: "detecteur" }),
-    T("Controle_Jour", "Contrôlé le : jour", { court: true }),
-    T("Controle_Mois", "mois", { court: true }),
-    T("Controle_Annee", "année", { court: true }),
+    T("Controle_Jour", "Détecteur contrôlé le : jour", { court: true, memo: "detecteurJour", aide: "Date du dernier contrôle (étalonnage) du détecteur, pas la date de l'intervention. Mémorisée pour les fiches suivantes." }),
+    T("Controle_Mois", "mois", { court: true, memo: "detecteurMois" }),
+    T("Controle_Annee", "année", { court: true, memo: "detecteurAnnee" }),
     { pdf: "Bouton_Oui", label: "Système permanent de détection de fuites", type: "radio", options: [["1", "Oui"], ["2", "Non"]] }
   ] },
   { titre: "[7] Quantité de fluide dans l'équipement", aide: "Cochée automatiquement d'après le fluide et la charge, à vérifier.", champs: [
@@ -244,6 +244,7 @@ export function situation(eq = {}, dernierControle = "", aujourdhui = new Date()
 }
 
 const fr = n => String(Math.round(n * 1000) / 1000).replace(".", ",");
+const fr2 = n => String(Math.round(n * 100) / 100).replace(".", ",");   // tonnage éq. CO2 : 2 décimales
 const num = v => { const t = String(v ?? "").trim(); if (!t) return null; const n = Number(t.replace(",", ".")); return Number.isFinite(n) ? n : null; };
 const jjmmaaaa = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ""); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
 
@@ -255,7 +256,12 @@ export function preremplir(ctx) {
   const v = {};
 
   v.Fiche_no = bon.numero || "";
-  v.Operateur = reglages.operateur || entreprise.nom || "";
+  // [1] Opérateur : nom, SIRET et adresse de l'entreprise (page Entreprise) si rien n'est mémorisé
+  v.Operateur = reglages.operateur || [
+    [entreprise.nom, entreprise.siret ? "SIRET : " + entreprise.siret : ""].filter(Boolean).join(" - "),
+    entreprise.adresse,
+    [entreprise.codePostal, entreprise.ville].filter(Boolean).join(" ")
+  ].filter(x => String(x || "").trim()).join("\n");
   v.Attestation_no = reglages.attestation || "";
   // [2] Détenteur : celui de la fiche installation s'il est renseigné, sinon le client du chantier
   const detNom = eq.detenteurNom || String(bon.chantier || "").replace(/\s+\d{2}-\d{2}-\d+\s*$/, "").trim();
@@ -270,7 +276,7 @@ export function preremplir(ctx) {
   const charge = num(eq.chargeKg);
   if (charge != null) v.Equipement_Charge = fr(charge);
   const teq = fl && charge != null ? charge * fl.prg / 1000 : null;
-  if (teq != null) v.Equipement_teqCO2 = fr(teq);
+  if (teq != null) v.Equipement_teqCO2 = fr2(teq);
 
   // [4] Nature : d'après le texte du bon (type d'activité, rapport…)
   const texte = Object.values(rep).filter(x => typeof x === "string" && !x.startsWith("data:")).join(" ").toLowerCase();
@@ -278,11 +284,11 @@ export function preremplir(ctx) {
   if (/contr[ôo]le d.?[ée]tanch/.test(texte)) v.Case_CtrlPerio = true;
   if (/d[ée]pannage|entretien|maintenance|r[ée]paration/.test(texte)) v.Case_Maintenance = true;
   if (/d[ée]mant[eè]lement|d[ée]pose/.test(texte)) v.Case_Demantel = true;
-  if (v.Case_CtrlPerio) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(bon.dateIntervention || "");
-    if (m) { v.Controle_Jour = m[3]; v.Controle_Mois = m[2]; v.Controle_Annee = m[1]; }
-  }
+  // [5] Détecteur : identification et date de SON dernier contrôle (mémorisées), indépendantes de l'intervention
   v.Detecteur_ID = reglages.detecteur || "";
+  v.Controle_Jour = reglages.detecteurJour || "";
+  v.Controle_Mois = reglages.detecteurMois || "";
+  v.Controle_Annee = reglages.detecteurAnnee || "";
 
   // [7] [8] [9] Seuils d'après le fluide et la charge ; détection permanente
   // d'après la fiche installation (« Non » par défaut quand elle n'est pas renseignée)
@@ -315,6 +321,7 @@ export function preremplir(ctx) {
 /* Calculs avant impression : totaux A+B+C et D+E. */
 export function completer(v) {
   const out = { ...v };
+  for (const k of ["11_QA", "11_QB", "11_QC", "11_QD", "11_QE"]) if (!String(out[k] ?? "").trim()) out[k] = "0";
   const s = (...k) => k.map(x => num(out[x])).filter(n => n != null);
   const abc = s("11_QA", "11_QB", "11_QC"), de = s("11_QD", "11_QE");
   if (abc.length && !String(out["11_Quantite"] || "").trim()) out["11_Quantite"] = fr(abc.reduce((a, b) => a + b, 0));

@@ -357,11 +357,7 @@ async function joindreCerfaMobile(bon, code, brut, clientId) {
   if (natures.some(k => saisie[k])) natures.forEach(k => { if (!saisie[k]) delete proposees[k]; });
   const valeurs = { ...proposees };
   for (const [k, v] of Object.entries(saisie)) if (v !== "" && v !== false) valeurs[k] = v;
-  // Date du contrôle d'étanchéité = date du bon
-  if ((valeurs.Case_CtrlPerio || valeurs.Case_CtrlNonPerio) && !valeurs.Controle_Annee) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(b.dateIntervention || "");
-    if (m) { valeurs.Controle_Jour = m[3]; valeurs.Controle_Mois = m[2]; valeurs.Controle_Annee = m[1]; }
-  }
+  // « Contrôlé le » [5] = date du dernier contrôle du DÉTECTEUR (réglages mémorisés), pas celle du bon
   // Seuils [7] [8] recalculés si le fluide / la charge viennent du mobile
   if (saisie.Equipement_Fluide || saisie.Equipement_Charge) {
     const recalc = CERFAS[code].preremplir({ bon: b, champs, coord: {}, entreprise: {}, reglages: {},
