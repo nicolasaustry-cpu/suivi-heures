@@ -33,6 +33,7 @@ import BonIntervention, { prochainNumeroBon, BonOriginal } from "../models/bonIn
 import Saisie from "../models/saisies.js";
 import ReglageCerfa from "../models/reglageCerfa.js";
 import { MODELES as CERFAS, listeModeles, assainirValeurs, remplirCerfa, assemblerPdf, demarche } from "../cerfa/index.js";
+import { detecteursDe, trouverDetecteur, majDetecteurs, controleVersChamps } from "../cerfa/cerfa15497.js";
 import { verifyToken } from "../middleware/authMiddleware.js";
 import Equipement, { cleClient, libelleEquipement } from "../models/equipement.js";
 import { genererPdfBon } from "../services/pdfBon.js";
@@ -94,7 +95,7 @@ router.post("/cerfa-mobile", async (req, res) => {
     if (!m || !m.MOBILE) return res.status(404).json({ ok: false, message: "CERFA inconnu" });
     const reg = await ReglageCerfa.findOne({ clientId: ctx.clientId }).lean();
     res.json({ ok: true, code: m.CODE, titre: m.TITRE, sections: m.MOBILE, demarche: demarche(m.CODE),
-      memo: { Detecteur_ID: reg?.valeurs?.detecteur || "" } });
+      memo: { Detecteur_ID: detecteursDe(reg?.valeurs)[0]?.nom || "", detecteurs: detecteursDe(reg?.valeurs) } });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
 });
 
@@ -365,10 +366,18 @@ async function joindreCerfaMobile(bon, code, brut, clientId) {
     for (const k of Object.keys(valeurs)) if (/^Case_(HCFC|HFC|HFO|Sans|Avec)_/.test(k)) delete valeurs[k];
     for (const [k, v] of Object.entries(recalc)) if (/^Case_(HCFC|HFC|HFO|Sans|Avec)_|^Equipement_teqCO2$/.test(k)) valeurs[k] = v;
   }
+  // [5] Détecteur choisi dans la liste (ou nouveau) : « Contrôlé le » = SA date de contrôle
+  let dateDet = "";
+  if (code === "15497") {
+    const regDet = (await ReglageCerfa.findOne({ clientId }).lean())?.valeurs || {};
+    const connu = trouverDetecteur(regDet, valeurs.Detecteur_ID);
+    dateDet = String(brut?.Detecteur_Controle || "").trim() || (connu ? connu.controle : "");
+    controleVersChamps(valeurs, dateDet);
+  }
   alignerFrequences(valeurs);   // « Avec / sans détection permanente » d'après la réponse du technicien
   const finales = assainirValeurs(code, valeurs);
   await BonIntervention.updateOne({ _id: b._id }, { $set: { cerfas: [{ code, valeurs: finales, modifieLe: new Date(), origine: "mobile" }] } });
-  if (saisie.Detecteur_ID) await ReglageCerfa.updateOne({ clientId }, { $set: { "valeurs.detecteur": saisie.Detecteur_ID, maj: new Date() } }, { upsert: true });
+  if (code === "15497" && finales.Detecteur_ID) await memoriserDetecteur(clientId, finales.Detecteur_ID, dateDet);
   // Fluide / charge / détection constatés sur place : reportés dans la fiche installation s'ils y manquent
   // (la qualité du signataire client, saisie sous la signature du bon, y est reportée aussi)
   await completerFicheInstallation(b.equipementId, clientId, { ...saisie, Sign_Detenteur_Qualite: finales.Sign_Detenteur_Qualite });
@@ -397,6 +406,15 @@ function alignerFrequences(valeurs) {
     if (avec && valeurs[a]) { delete valeurs[a]; valeurs[z] = true; }
     if (sans && valeurs[z]) { delete valeurs[z]; valeurs[a] = true; }
   }
+}
+
+/* Détecteur utilisé : ajouté à la liste de l'entreprise (ou sa date de contrôle mise à jour),
+   et placé en tête pour être proposé par défaut. */
+async function memoriserDetecteur(clientId, nom, controle) {
+  if (!String(nom || "").trim()) return;
+  const reg = await ReglageCerfa.findOne({ clientId }).lean();
+  const liste = majDetecteurs(reg?.valeurs || {}, nom, controle);
+  await ReglageCerfa.updateOne({ clientId }, { $set: { "valeurs.detecteurs": liste, "valeurs.detecteur": liste[0].nom, maj: new Date() } }, { upsert: true });
 }
 
 /* Mémorise les valeurs propres à l'entreprise (champs marqués « memo »). */
@@ -616,6 +634,7 @@ router.get("/pc/:id/cerfa/:code", verifyToken, async (req, res) => {
         regles: typeof m.regles === "function" ? m.regles() : null },   // recalcul en direct (15497)
       valeurs: joint ? joint.valeurs : proposees,
       proposees,
+      detecteurs: m.CODE === "15497" ? detecteursDe((await ReglageCerfa.findOne({ clientId: ctx.clientId }).lean())?.valeurs) : [],
       joint: !!joint
     });
   } catch (err) { res.status(500).json({ ok: false, message: err.message }); }
@@ -633,6 +652,10 @@ router.put("/pc/:id/cerfa/:code", verifyToken, async (req, res) => {
     cerfas.push({ code, valeurs, modifieLe: new Date() });
     await BonIntervention.updateOne({ _id: bon._id }, { $set: { cerfas } });
     await memoriserReglages(ctx.clientId, code, valeurs);
+    if (code === "15497" && valeurs.Detecteur_ID) {
+      const j = valeurs.Controle_Jour, mo = valeurs.Controle_Mois, a = valeurs.Controle_Annee;
+      await memoriserDetecteur(ctx.clientId, valeurs.Detecteur_ID, j && mo && a ? `${j}/${mo}/${a}` : "");
+    }
     // Fluide / charge / détection / qualité du détenteur saisis sur le CERFA :
     // reportés dans la fiche installation s'ils y manquent
     if (code === "15497") await completerFicheInstallation(bon.equipementId, ctx.clientId, valeurs);
