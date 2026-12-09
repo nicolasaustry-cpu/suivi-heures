@@ -1272,6 +1272,8 @@
   .bon-cerfa-aide { font-size:0.74rem; color:#64748b; margin-bottom:6px; }
   .bon-cerfa-champ { margin-bottom:8px; }
   .bon-cerfa-champ input[type=text] { width:100%; box-sizing:border-box; }
+  .bon-cerfa-champ select, .bon-cerfa-champ input[type=date] { width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.95rem; background:#fff; }
+  .bon-det-autre { margin-top:8px; padding:8px; border:1px dashed #cbd5e1; border-radius:8px; background:#f8fafc; }
   .bon-cerfa-lbl { display:block; font-size:0.78rem; font-weight:600; color:#334155; margin-bottom:4px; }
   .bon-auto-info { font-size:0.8rem; color:#5b21b6; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; padding:7px 10px; margin:4px 0 12px; }
   .bon-champ label.bon-lbl { display:block; font-size:0.85rem; font-weight:700; color:#0f172a; margin-bottom:6px; }
@@ -6862,6 +6864,8 @@ function _bonFormCerfa(corps, def) {
           ligne.appendChild(b);
         });
         w.appendChild(ligne);
+      } else if (c.pdf === 'Detecteur_ID') {
+        _bonChampDetecteur(w, c, v, def, corps);
       } else {
         const lab = document.createElement('label'); lab.className = 'bon-cerfa-lbl'; lab.textContent = c.label; w.appendChild(lab);
         const inp = document.createElement('input');
@@ -6875,6 +6879,49 @@ function _bonFormCerfa(corps, def) {
     });
     corps.appendChild(sec);
   });
+}
+
+/* Détecteur de fuite : menu déroulant des détecteurs de l'entreprise (le dernier
+   utilisé par défaut), chacun avec sa date de contrôle ; « Autre détecteur » pour
+   en saisir un nouveau (nom + date de contrôle), ajouté ensuite à la liste. */
+function _bonChampDetecteur(w, c, v, def, corps) {
+  const liste = (def.memo && def.memo.detecteurs) || [];
+  const cle = function (s) { return String(s || '').trim().replace(/\s+/g, ' ').toUpperCase(); };
+  const lab = document.createElement('label'); lab.className = 'bon-cerfa-lbl'; lab.textContent = c.label; w.appendChild(lab);
+  // Mode « autre » : aucun détecteur connu, ou nom saisi absent de la liste
+  if (v._detAutre === undefined) v._detAutre = !liste.length || (!!v.Detecteur_ID && !liste.some(function (d) { return cle(d.nom) === cle(v.Detecteur_ID); }));
+  if (!v._detAutre && !v.Detecteur_ID && liste.length) v.Detecteur_ID = liste[0].nom;
+  if (liste.length) {
+    const sel = document.createElement('select');
+    liste.forEach(function (d) {
+      const o = document.createElement('option');
+      o.value = d.nom;
+      o.textContent = d.nom + (d.controle ? ' — contrôlé le ' + d.controle : ' — date de contrôle non renseignée');
+      if (!v._detAutre && cle(d.nom) === cle(v.Detecteur_ID)) o.selected = true;
+      sel.appendChild(o);
+    });
+    const oA = document.createElement('option'); oA.value = '__autre__'; oA.textContent = '➕ Autre détecteur…';
+    if (v._detAutre) oA.selected = true;
+    sel.appendChild(oA);
+    sel.onchange = function () {
+      if (this.value === '__autre__') { v._detAutre = true; v.Detecteur_ID = ''; v.Detecteur_Controle = ''; }
+      else { v._detAutre = false; v.Detecteur_ID = this.value; delete v.Detecteur_Controle; }
+      _bonFormCerfa(corps, def);
+    };
+    w.appendChild(sel);
+  }
+  if (!v._detAutre) return;
+  const bloc = document.createElement('div'); bloc.className = 'bon-det-autre';
+  const l1 = document.createElement('label'); l1.className = 'bon-cerfa-lbl'; l1.textContent = 'Identification (marque, modèle, n° de série)';
+  const inN = document.createElement('input'); inN.type = 'text'; inN.value = v.Detecteur_ID || '';
+  inN.oninput = function () { v.Detecteur_ID = this.value; };
+  const l2 = document.createElement('label'); l2.className = 'bon-cerfa-lbl'; l2.style.marginTop = '6px'; l2.textContent = 'Date de son dernier contrôle';
+  const inD = document.createElement('input'); inD.type = 'date';
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.Detecteur_Controle || '');
+  if (m) inD.value = m[3] + '-' + m[2] + '-' + m[1];
+  inD.onchange = function () { const p = this.value.split('-'); v.Detecteur_Controle = p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; };
+  bloc.appendChild(l1); bloc.appendChild(inN); bloc.appendChild(l2); bloc.appendChild(inD);
+  w.appendChild(bloc);
 }
 
 /* Dictée par champ : CHAQUE clic sur « Dicter » ajoute une NOUVELLE LIGNE

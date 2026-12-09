@@ -44,10 +44,10 @@ export const SECTIONS = [
     T("Autre", "Autre (préciser)")
   ] },
   { titre: "[5] [6] Contrôle d'étanchéité", champs: [
-    T("Detecteur_ID", "Détecteur manuel de fuite : identification", { memo: "detecteur" }),
-    T("Controle_Jour", "Détecteur contrôlé le : jour", { court: true, memo: "detecteurJour", aide: "Date du dernier contrôle (étalonnage) du détecteur, pas la date de l'intervention. Mémorisée pour les fiches suivantes." }),
-    T("Controle_Mois", "mois", { court: true, memo: "detecteurMois" }),
-    T("Controle_Annee", "année", { court: true, memo: "detecteurAnnee" }),
+    T("Detecteur_ID", "Détecteur manuel de fuite : identification"),
+    T("Controle_Jour", "Détecteur contrôlé le : jour", { court: true, aide: "Date du dernier contrôle (étalonnage) du détecteur, pas la date de l'intervention. Mémorisée avec le détecteur." }),
+    T("Controle_Mois", "mois", { court: true }),
+    T("Controle_Annee", "année", { court: true }),
     { pdf: "Bouton_Oui", label: "Système permanent de détection de fuites", type: "radio", options: [["1", "Oui"], ["2", "Non"]] }
   ] },
   { titre: "[7] Quantité de fluide dans l'équipement", aide: "Cochée automatiquement d'après le fluide et la charge, à vérifier.", champs: [
@@ -248,6 +248,48 @@ const fr2 = n => String(Math.round(n * 100) / 100).replace(".", ",");   // tonna
 const num = v => { const t = String(v ?? "").trim(); if (!t) return null; const n = Number(t.replace(",", ".")); return Number.isFinite(n) ? n : null; };
 const jjmmaaaa = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ""); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
 
+/* ── Détecteurs de fuite de l'entreprise ──
+   reglages.detecteurs = [{ nom, controle: "jj/mm/aaaa", dernierUsage }], le plus
+   récemment utilisé en premier. Anciennes fiches (un seul détecteur mémorisé dans
+   detecteur / detecteurJour / detecteurMois / detecteurAnnee) reprises telles quelles. */
+const cleDet = s => String(s || "").trim().replace(/\s+/g, " ").toUpperCase();
+export function dateDetecteur(t) {          // « 30/10/2026 », « 2026-10-30 » → « 30/10/2026 » ; sinon ""
+  const s = String(t || "").trim();
+  let m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(s);
+  if (m) return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${m[3]}`;
+  m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+export function detecteursDe(reglages = {}) {
+  let liste = Array.isArray(reglages.detecteurs) ? reglages.detecteurs.filter(d => d && String(d.nom || "").trim()) : [];
+  if (!liste.length && String(reglages.detecteur || "").trim()) {
+    const j = reglages.detecteurJour, mo = reglages.detecteurMois, a = reglages.detecteurAnnee;
+    liste = [{ nom: String(reglages.detecteur).trim(), controle: j && mo && a ? dateDetecteur(`${j}/${mo}/${a}`) : "" }];
+  }
+  return [...liste].sort((x, y) => String(y.dernierUsage || "").localeCompare(String(x.dernierUsage || "")))
+    .map(d => ({ nom: String(d.nom).trim(), controle: dateDetecteur(d.controle), dernierUsage: d.dernierUsage || "" }));
+}
+export function trouverDetecteur(reglages, nom) {
+  const k = cleDet(nom);
+  return k ? detecteursDe(reglages).find(d => cleDet(d.nom) === k) || null : null;
+}
+/* Liste mise à jour après usage d'un détecteur (ajout, ou nouvelle date de contrôle). */
+export function majDetecteurs(reglages, nom, controle) {
+  const liste = detecteursDe(reglages);
+  const k = cleDet(nom); if (!k) return liste;
+  const date = dateDetecteur(controle);
+  const i = liste.findIndex(d => cleDet(d.nom) === k);
+  const d = i >= 0 ? liste.splice(i, 1)[0] : { nom: String(nom).trim().slice(0, 200), controle: "" };
+  if (date) d.controle = date;
+  d.dernierUsage = new Date().toISOString();
+  return [d, ...liste].slice(0, 30);
+}
+/* « Contrôlé le » [5] d'après une date jj/mm/aaaa. */
+export function controleVersChamps(v, date) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dateDetecteur(date));
+  v.Controle_Jour = m ? m[1] : ""; v.Controle_Mois = m ? m[2] : ""; v.Controle_Annee = m ? m[3] : "";
+}
+
 /* Valeurs proposées. ctx = { bon, champs, equipement, coord, entreprise, reglages } */
 export function preremplir(ctx) {
   const { bon, champs = [], coord = {}, entreprise = {}, reglages = {} } = ctx;
@@ -285,10 +327,9 @@ export function preremplir(ctx) {
   if (/d[ée]pannage|entretien|maintenance|r[ée]paration/.test(texte)) v.Case_Maintenance = true;
   if (/d[ée]mant[eè]lement|d[ée]pose/.test(texte)) v.Case_Demantel = true;
   // [5] Détecteur : identification et date de SON dernier contrôle (mémorisées), indépendantes de l'intervention
-  v.Detecteur_ID = reglages.detecteur || "";
-  v.Controle_Jour = reglages.detecteurJour || "";
-  v.Controle_Mois = reglages.detecteurMois || "";
-  v.Controle_Annee = reglages.detecteurAnnee || "";
+  const det = detecteursDe(reglages)[0];            // le dernier utilisé
+  v.Detecteur_ID = det ? det.nom : "";
+  controleVersChamps(v, det ? det.controle : "");
 
   // [7] [8] [9] Seuils d'après le fluide et la charge ; détection permanente
   // d'après la fiche installation (« Non » par défaut quand elle n'est pas renseignée)

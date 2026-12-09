@@ -595,6 +595,7 @@
         : 'Valeurs <strong>pré-remplies</strong> d\'après le bon, l\'équipement, le client et vos saisies précédentes. Complétez puis joignez-le au bon.';
       var dm = res.body.modele.demarche || [];
       if (dm.length) document.getElementById('cf-info').innerHTML += _htmlDemarche(dm);
+      _cf.detecteurs = res.body.detecteurs || [];
       rendreFormCerfa(res.body.valeurs || {});
     });
   }
@@ -619,6 +620,18 @@
           }).join('') + '</div>';
         } else if (c.type === 'zone') {
           h += '<div class="cf-champ large"><label for="' + id + '">' + esc(c.label) + '</label><textarea id="' + id + '">' + esc(val || '') + '</textarea></div>';
+        } else if (c.pdf === 'Detecteur_ID' && (_cf.detecteurs || []).length) {
+          // Menu des détecteurs de l'entreprise (avec leur date de contrôle) + saisie libre
+          var trouve = false;
+          var opts = _cf.detecteurs.map(function (d, i) {
+            var sel = String(d.nom).trim().toUpperCase() === String(val || '').trim().toUpperCase();
+            if (sel) trouve = true;
+            return '<option value="' + i + '"' + (sel ? ' selected' : '') + '>' + esc(d.nom + (d.controle ? ' — contrôlé le ' + d.controle : ' — date de contrôle non renseignée')) + '</option>';
+          }).join('');
+          h += '<div class="cf-champ large"><label for="' + id + '">' + esc(c.label) + '</label>' +
+            '<select id="cf-det-choix" style="width:100%;margin-bottom:4px;">' + opts + '<option value="autre"' + (trouve ? '' : ' selected') + '>➕ Autre détecteur (saisir ci-dessous)</option></select>' +
+            '<input type="text" id="' + id + '" value="' + esc(val == null ? '' : val) + '" placeholder="Identification du détecteur">' +
+            '<div class="cf-aide" style="margin:2px 0 0;">La date de contrôle du détecteur choisi est reprise dans « Contrôlé le ». Une nouvelle date saisie est mémorisée avec lui.</div></div>';
         } else {
           h += '<div class="cf-champ' + (c.court ? '' : ' large') + '"><label for="' + id + '">' + esc(c.label) + (c.calcule ? ' <span style="color:#7c3aed;">(calculé si vide)</span>' : '') + '</label>' +
             '<input type="text" id="' + id + '" value="' + esc(val == null ? '' : val) + '">' + (c.aide ? '<div class="cf-aide" style="margin:2px 0 0;">' + esc(c.aide) + '</div>' : '') + '</div>';
@@ -627,7 +640,24 @@
       h += '</div></div>';
     });
     document.getElementById('cf-form').innerHTML = h;
+    _cfBrancherDetecteur();
     _cfBrancherRecalcul();
+  }
+
+  /* Choix d'un détecteur : son nom et sa date de contrôle remplissent [5]. */
+  function _cfBrancherDetecteur() {
+    var sel = document.getElementById('cf-det-choix'); if (!sel) return;
+    sel.addEventListener('change', function () {
+      var nom = document.getElementById(_cfId('Detecteur_ID'));
+      var champs = ['Controle_Jour', 'Controle_Mois', 'Controle_Annee'].map(function (k) { return document.getElementById(_cfId(k)); });
+      if (sel.value === 'autre') {
+        nom.value = ''; champs.forEach(function (el) { if (el) el.value = ''; }); nom.focus(); return;
+      }
+      var d = _cf.detecteurs[Number(sel.value)]; if (!d) return;
+      nom.value = d.nom;
+      var p = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d.controle || '') || [];
+      champs.forEach(function (el, i) { if (el) el.value = p[i + 1] || ''; });
+    });
   }
 
   /* ── CERFA 15497 : § 3 (tonnage), § 7 (quantité) et § 8-9 (fréquence) recalculés
