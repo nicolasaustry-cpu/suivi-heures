@@ -90,6 +90,17 @@
     background: #f1f5f9;
   }
 
+  /* ══ PIED DE MOIS FIGÉ (Total + boutons) ══
+     Collé en bas de la zone qui défile : seule la liste des chantiers bouge. */
+  .pied-mois {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    background: inherit;
+    box-shadow: 0 -3px 6px rgba(15,23,42,0.08);
+  }
+  .pied-mois table { margin: 0; border-collapse: collapse; table-layout: fixed; }
+
   /* ══ PARTIE HAUTE FIGÉE ══ */
   .zone-figee {
     position: sticky;
@@ -1505,9 +1516,11 @@ function rendreChantiersConstat() {
       </tr>`;
     });
     const totH = lignes.reduce((s, ch) => s + (parseFloat(ch.hPrevues) || 0), 0);
+    html += `</tbody></table><div class="pied-mois"><table style="width:${w}px;font-size:0.88rem;">
+      <colgroup><col style="width:150px;"><col style="width:200px;"><col style="width:66px;"><col style="width:66px;"></colgroup><tbody>`;
     html += `<tr class="tr-total"><td style="padding:3px 5px;font-weight:700;">Total · ${lignes.length} véh.</td><td></td>
       <td style="padding:3px 5px;text-align:right;font-weight:700;white-space:nowrap;" id="tot-ch-${annee}_${mi}">${totH > 0 ? (Math.round(totH * 10) / 10).toString().replace('.', ',') + 'h' : '—'}</td><td></td></tr>`;
-    html += `</tbody></table></div>`;
+    html += `</tbody></table></div></div>`;
   });
   cont.innerHTML = html;
   rechercherChantierPrev();
@@ -1557,12 +1570,13 @@ function rendreChantiers() {
     html += `<div data-mois-bloc="${annee}-${mi}" data-hors="${isHors ? 1 : 0}" style="background:${_bgBloc};border-right:2px solid #94a3b8;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;flex:0 0 ${_wBloc}px;width:${_wBloc}px;overflow:clip;">`;
     html += `<div class="bloc-mois-header${classHorsAnnee}">${MOIS_FULL[mi]}${labelAnnee}<span id="alerte-bloc-${annee}_${mi}">${alerteDepassementHTML(annee, mi)}</span></div>`;
     html += `<table style="width:${_wBloc}px;border-collapse:collapse;font-size:0.88rem;table-layout:fixed;">`;
-    html += `<colgroup>
+    const _colgroup = `<colgroup>
       <col style="width:${_garage ? 132 : 196}px;">
       ${_garage ? '<col style="width:194px;">' : ''}
       <col style="width:66px;">
       <col style="width:90px;">
     </colgroup>`;
+    html += _colgroup;
     html += `<thead><tr class="tr-chantier-header">
       <th style="text-align:left;padding:4px 5px;font-size:0.88rem;">Client</th>
       ${_garage ? '<th style="text-align:left;padding:4px 5px;font-size:0.88rem;" title="Type d\'opération prévu — le temps constructeur est proposé dans les heures">Opération</th>' : ''}
@@ -1641,7 +1655,8 @@ function rendreChantiers() {
       </tr>`;
     }
 
-    // Ligne total
+    // Pied figé en bas de la zone qui défile : ligne Total + boutons
+    html += `</tbody></table><div class="pied-mois"><table style="width:${_wBloc}px;font-size:0.88rem;">${_colgroup}<tbody>`;
     const totH = chantiers.reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
     const totTxt = totH > 0 ? (Number.isInteger(totH) ? totH + 'h' : totH.toFixed(1).replace('.0','') + 'h') : '—';
     html += `<tr class="tr-total">
@@ -1655,7 +1670,7 @@ function rendreChantiers() {
     html += `<div style="padding:5px 6px;border-top:1px solid #e5e7eb;">
       ${nbPerimes ? `<button class="btn-nettoyer" onclick="nettoyerLignesPerimees(${annee},${mi})" title="Retirer les lignes remontées du planning dont le chantier n'y figure plus ce mois-ci">🧹 Nettoyer les lignes périmées (${nbPerimes})</button>` : ''}
       <button class="btn-add-row" onclick="ajouterChantier(${annee},${mi})" style="width:100%;font-size:0.88rem;padding:4px 0;">+ Chantier</button>
-    </div></div>`;
+    </div></div></div>`;
   });
 
   cont.innerHTML = html;
@@ -2093,14 +2108,8 @@ function majChantier(annee, mi, ci, champ, val) {
   majDepassementsDevis();   // la modification des heures prévues ou du nom peut créer / lever un dépassement
   majLigne(`${annee}_${mi}`);
   const totH = dm.chantiers.reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
-  const tbody = document.getElementById(`tbody-ch-${annee}_${mi}`);
-  if (tbody) {
-    const totRow = tbody.querySelector('.tr-total');
-    if (totRow) {
-      const cellTot = document.getElementById(`tot-ch-${annee}_${mi}`);   // (colonne Opération éventuelle avant)
-      if (cellTot) cellTot.textContent = totH > 0 ? totH.toFixed(1) + ' h' : '—';
-    }
-  }
+  const cellTot = document.getElementById(`tot-ch-${annee}_${mi}`);   // ligne Total (pied figé du mois)
+  if (cellTot) cellTot.textContent = totH > 0 ? totH.toFixed(1) + ' h' : '—';
 }
 
 /* ═══════════════════════════════
