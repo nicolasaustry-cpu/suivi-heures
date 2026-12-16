@@ -62,6 +62,7 @@
     .tr-apercu td { padding:5px 6px; border-bottom:1px solid #f1f5f9; }
     .tr-apercu td.h { font-weight:700; color:#0f3a8a; white-space:nowrap; }
     .tr-apercu td.t { color:#94a3b8; font-size:0.76rem; white-space:nowrap; }
+    .tr-apercu tr.tr-pause td { background:#f5f0ff; color:#6d28d9; }
     .tr-apercu tr.tr-reste td { background:#fffbeb; color:#92400e; white-space:normal; }
     .tr-apercu tr.tr-reste summary { cursor:pointer; font-weight:700; }
     .tr-note { font-size:0.75rem; color:#64748b; margin-bottom:6px; }
@@ -215,8 +216,12 @@
         <div class="champ"><label for="tr-marge">Marge par trajet (min)</label><input type="number" id="tr-marge" min="0" max="120" step="5" value="10" oninput="majApercuTournee()"></div>
         <div class="champ"><label for="tr-fin">Fin de journée (retour compris)</label><input type="time" id="tr-fin" value="17:00" oninput="majApercuTournee()"></div>
       </div>
+      <div class="ligne2">
+        <div class="champ"><label for="tr-pause">Pause déjeuner (min)</label><input type="number" id="tr-pause" min="0" max="180" step="5" value="45" oninput="majApercuTournee()"></div>
+        <div class="champ"></div>
+      </div>
       <table class="tr-apercu"><thead><tr><th>Heure</th><th>Étape</th><th>Trajet</th></tr></thead><tbody id="tr-corps"></tbody></table>
-      <div class="tr-note">Le dernier RDV est calé pour que le chantier et le retour au dépôt soient terminés à l'heure de fin de journée ; les chantiers suivants sont proposés le jour d'après. Temps de trajet calculé par la route (service d'itinéraire de l'IGN), arrondi aux 5 min supérieures, plus la marge (chargement, stationnement…). « estimé » : service indisponible, calcul approché à partir de la distance à vol d'oiseau. Les heures restent modifiables ensuite dans le Planning.</div>
+      <div class="tr-note">Le dernier RDV est calé pour que le chantier et le retour au dépôt soient terminés à l'heure de fin de journée ; les chantiers suivants sont proposés le jour d'après. La pause déjeuner est placée entre deux RDV, à partir de 12h00 (0 = pas de pause). Temps de trajet calculé par la route (service d'itinéraire de l'IGN), arrondi aux 5 min supérieures, plus la marge (chargement, stationnement…). « estimé » : service indisponible, calcul approché à partir de la distance à vol d'oiseau. Les heures restent modifiables ensuite dans le Planning.</div>
       <div class="se-m-msg" id="tr-msg"></div>
     </div>
     <div class="se-m-f">
@@ -679,24 +684,31 @@ function _trTrajet(a, b) {
 }
 function _trMin(id) { const m = /^(\d{2}):(\d{2})/.exec(document.getElementById(id).value || ''); return m ? +m[1] * 60 + +m[2] : null; }
 
-/* Construit la journée chantier par chantier. Un chantier n'est retenu que si
+const TR_MIDI = 12 * 60;
+/* Construit la journée chantier par chantier.
+   Pause déjeuner : prise une seule fois, à l'arrivée devant le premier RDV qui tomberait à 12h00
+   ou après (donc toujours entre deux RDV). Aucune pause si la tournée commence l'après-midi. Un chantier n'est retenu que si
    RDV + durée + trajet de retour au dépôt (marge comprise) tient avant la fin de journée.
    Les trajets ne sont demandés que pour les chantiers examinés. */
 async function _trConstruire(deb, fin, duree, perime) {
   const t = _rgTournees[_trIdx];
   const j = { plan: [], reste: [], aller: null, retour: null, finMin: null, retourMin: null };
   let cur = deb;
+  let pause = deb < TR_MIDI ? Math.max(0, parseFloat(document.getElementById('tr-pause').value) || 0) : 0;   // 0 une fois prise
   for (let i = 0; i < _trEtapes.length; i++) {
     const e = _trEtapes[i];
     const [leg, retour] = await Promise.all([_trTrajet(i ? _trEtapes[i - 1] : t.depart, e), _trTrajet(e, t.depart)]);
     if (perime()) return null;
     const trajet = i ? _trMinutes(leg) : null;
-    const rdv = cur + (trajet || 0);
+    const arrivee = cur + (trajet || 0);
+    const pauseIci = i && arrivee >= TR_MIDI ? pause : 0;
+    const rdv = arrivee + pauseIci;
     const finCh = rdv + duree * 60;
     const rentre = finCh + _trMinutes(retour);
     if (rentre > fin) { j.reste = _trEtapes.slice(i); if (!i) j.auPlusTot = rentre; break; }
     if (!i) j.aller = leg;
-    j.plan.push({ nom: e.nom, rdv: _trHeure(rdv), rdvMin: rdv, trajet: trajet, leg: i ? leg : null });
+    j.plan.push({ nom: e.nom, rdv: _trHeure(rdv), rdvMin: rdv, trajet: trajet, leg: i ? leg : null, pause: pauseIci });
+    if (pauseIci) pause = 0;
     j.retour = retour; j.finMin = finCh; j.retourMin = rentre;
     cur = finCh;
   }
@@ -736,7 +748,7 @@ async function majApercuTournee() {
   const n = j.plan.length, r = j.reste.length;
   let html = '';
   if (t.depart) html += '<tr><td class="h">' + _trHeure(j.plan[0].rdvMin - _trMinutes(j.aller)) + '</td><td>🏠 Départ du dépôt</td><td class="t">' + lbl(j.aller) + ' → ' + _trMinutes(j.aller) + ' min retenues</td></tr>';
-  html += j.plan.map(p => '<tr><td class="h">' + p.rdv + '</td><td>' + echap(p.nom) + '</td><td class="t">' + (p.leg ? lbl(p.leg) + ' → ' + p.trajet + ' min retenues' : '—') + '</td></tr>').join('');
+  html += j.plan.map(p => (p.pause ? '<tr class="tr-pause"><td class="h">' + _trHeure(p.rdvMin - p.pause) + '</td><td>🍽️ Pause déjeuner</td><td class="t">' + p.pause + ' min</td></tr>' : '') + '<tr><td class="h">' + p.rdv + '</td><td>' + echap(p.nom) + '</td><td class="t">' + (p.leg ? lbl(p.leg) + ' → ' + p.trajet + ' min retenues' : '—') + '</td></tr>').join('');
   if (t.depart) html += '<tr><td class="h">' + _trHeure(j.retourMin) + '</td><td>🏠 Retour au dépôt</td><td class="t">' + lbl(j.retour) + ' → ' + _trMinutes(j.retour) + ' min retenues</td></tr>';
   if (r) html += '<tr class="tr-reste"><td colspan="3"><details><summary>⏭ ' + r + ' chantier' + (r > 1 ? 's' : '') + ' à planifier un autre jour</summary>' + j.reste.map(e => echap(e.nom)).join(' · ') + '</details></td></tr>';
   corps.innerHTML = html;
