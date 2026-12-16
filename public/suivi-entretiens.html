@@ -62,6 +62,8 @@
     .tr-apercu td { padding:5px 6px; border-bottom:1px solid #f1f5f9; }
     .tr-apercu td.h { font-weight:700; color:#0f3a8a; white-space:nowrap; }
     .tr-apercu td.t { color:#94a3b8; font-size:0.76rem; white-space:nowrap; }
+    .tr-apercu tr.tr-reste td { background:#fffbeb; color:#92400e; white-space:normal; }
+    .tr-apercu tr.tr-reste summary { cursor:pointer; font-weight:700; }
     .tr-note { font-size:0.75rem; color:#64748b; margin-bottom:6px; }
     .btn-se-rg { background:#0f3a8a; color:#fff; border:none; border-radius:6px; padding:7px 14px; font-weight:700; font-size:0.85rem; cursor:pointer; }
     .btn-se-rg:disabled { background:#cbd5e1; cursor:not-allowed; }
@@ -203,7 +205,7 @@
     <div class="se-m-b">
       <div class="ligne2">
         <div class="champ"><label for="tr-date">Date</label><input type="date" id="tr-date" oninput="majApercuTournee()"></div>
-        <div class="champ"><label for="tr-sal">Technicien</label><select id="tr-sal"></select></div>
+        <div class="champ"><label for="tr-sal">Technicien</label><select id="tr-sal" onchange="majApercuTournee()"></select></div>
       </div>
       <div class="ligne2">
         <div class="champ"><label for="tr-debut">1er RDV</label><input type="time" id="tr-debut" value="08:30" oninput="majApercuTournee()"></div>
@@ -211,10 +213,10 @@
       </div>
       <div class="ligne2">
         <div class="champ"><label for="tr-marge">Marge par trajet (min)</label><input type="number" id="tr-marge" min="0" max="120" step="5" value="10" oninput="majApercuTournee()"></div>
-        <div class="champ"></div>
+        <div class="champ"><label for="tr-fin">Fin de journée (retour compris)</label><input type="time" id="tr-fin" value="17:00" oninput="majApercuTournee()"></div>
       </div>
       <table class="tr-apercu"><thead><tr><th>Heure</th><th>Étape</th><th>Trajet</th></tr></thead><tbody id="tr-corps"></tbody></table>
-      <div class="tr-note">Temps de trajet calculé par la route (service d'itinéraire de l'IGN), arrondi aux 5 min supérieures, plus la marge (chargement, stationnement…). « estimé » : service indisponible, calcul approché à partir de la distance à vol d'oiseau. Les heures restent modifiables ensuite dans le Planning.</div>
+      <div class="tr-note">Le dernier RDV est calé pour que le chantier et le retour au dépôt soient terminés à l'heure de fin de journée ; les chantiers suivants sont proposés le jour d'après. Temps de trajet calculé par la route (service d'itinéraire de l'IGN), arrondi aux 5 min supérieures, plus la marge (chargement, stationnement…). « estimé » : service indisponible, calcul approché à partir de la distance à vol d'oiseau. Les heures restent modifiables ensuite dans le Planning.</div>
       <div class="se-m-msg" id="tr-msg"></div>
     </div>
     <div class="se-m-f">
@@ -435,6 +437,8 @@ function _seSalaries() {
   try { return (JSON.parse(localStorage.getItem('salariesdata') || '[]') || []).filter(s => !s.administratif); } catch (e) { return []; }
 }
 function _seIso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+const SE_TNA = 'TEMPS NON AFFECTE';
+const SE_NB_SLOTS = 60;   // même plafond interne que planning.html (NB_SLOTS) : pas de limite en pratique
 function _seCle(n) { return String(n || '').trim().toUpperCase(); }
 
 /* Prochain passage déjà planifié (aujourd'hui ou après) pour ce chantier, tous techniciens confondus */
@@ -497,9 +501,9 @@ async function validerPlanif() {
   const h = _seHeures();
   const prefixe = String(salId) + date.replace(/-/g, '_') + 'ch';
   let cle = null;
-  for (let i = 1; i <= 5; i++) { const e = h[prefixe + i]; if (e && _seCle(e.chantier) === _seCle(nom)) { cle = prefixe + i; break; } }
-  if (!cle) for (let i = 1; i <= 5; i++) { const e = h[prefixe + i]; if (!e || !String(e.chantier || '').trim()) { cle = prefixe + i; break; } }
-  if (!cle) return err('Ce technicien a déjà 5 chantiers ce jour-là : choisissez une autre date.');
+  for (let i = 1; i <= SE_NB_SLOTS; i++) { const e = h[prefixe + i]; if (e && _seCle(e.chantier) === _seCle(nom)) { cle = prefixe + i; break; } }
+  if (!cle) for (let i = 1; i <= SE_NB_SLOTS; i++) { const e = h[prefixe + i]; if (!e || !String(e.chantier || '').trim()) { cle = prefixe + i; break; } }
+  if (!cle) return err('La journée de ce technicien est pleine : choisissez une autre date.');
 
   const entry = h[cle] && String(h[cle].chantier || '').trim() ? h[cle] : {};
   entry.chantier = nom;          // nom EXACT : conserve les coordonnées du client
@@ -511,10 +515,10 @@ async function validerPlanif() {
   const btn = document.getElementById('se-m-ok');
   btn.disabled = true; btn.textContent = '…';
   try {
-    if (window.SYNC && typeof SYNC.sauvegarderTout === 'function') await SYNC.sauvegarderTout();
+    if (typeof SYNC !== 'undefined' && typeof SYNC.sauvegarderTout === 'function') await SYNC.sauvegarderTout();
     fermerPlanif();
     rendre(listeFiltree());
-    if (window.SYNC && typeof SYNC.afficherNotif === 'function')
+    if (typeof SYNC !== 'undefined' && typeof SYNC.afficherNotif === 'function')
       SYNC.afficherNotif('✔ Entretien planifié le ' + date.split('-').reverse().join('/'));
   } catch (e) {
     err('Enregistrement impossible : ' + (e && e.message ? e.message : e));
@@ -615,10 +619,16 @@ async function proposerRegroupement() {
 
 /* ════════ Planifier une tournée entière ════════
    Tous les chantiers d'une tournée, même jour, même technicien, dans l'ordre de visite proposé.
-   RDV échelonnés : 1er RDV, puis + durée du chantier + trajet estimé vers le suivant. */
+   RDV échelonnés : 1er RDV, puis + durée du chantier + trajet estimé vers le suivant.
+   La journée s'arrête au dernier chantier qui permet d'être rentré au dépôt à l'heure de fin
+   de journée ; les chantiers suivants restent à planifier un autre jour. */
 let _trIdx = null;
-let _trLegs = null;      // trajets de la tournée ouverte : [dépôt→1, 1→2, …, dernier→dépôt] = { min, km, source }
+let _trEtapes = [];      // chantiers de la tournée restant à planifier, dans l'ordre de visite
+let _trJour = null;      // journée calculée : { plan, reste, aller, retour, finMin, retourMin } (null = calcul en cours ou impossible)
+let _trDeja = 0;         // chantiers de la tournée déjà planifiés (non repris)
 let _trJeton = 0;
+let _trMemo = {};        // trajets déjà obtenus depuis l'ouverture de la modale (estimations comprises)
+let _trEchecs = 0;       // échecs successifs du service d'itinéraire : au 2e, estimation directe
 
 /* Temps de trajet par la route entre deux points (service d'itinéraire IGN, gratuit, sans clé).
    Résultat mémorisé sur le poste (une paire d'adresses n'est calculée qu'une fois).
@@ -634,6 +644,7 @@ async function _trRoute(a, b) {
   const cle = f(a.lat) + ',' + f(a.lon) + '>' + f(b.lat) + ',' + f(b.lon);
   const cache = _trCacheLire();
   if (cache[cle]) return Object.assign({ source: 'route' }, cache[cle]);
+  if (_trEchecs >= 2) return _trEstime(a, b);
   try {
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 8000);
     const url = 'https://data.geopf.fr/navigation/itineraire?resource=bdtopo-osrm&profile=car&optimization=fastest'
@@ -648,8 +659,10 @@ async function _trRoute(a, b) {
     const res = { min: min, km: isFinite(km) ? km : null };
     const c2 = _trCacheLire(); c2[cle] = res;
     try { localStorage.setItem('routeCache', JSON.stringify(c2)); } catch (e) {}
+    _trEchecs = 0;
     return Object.assign({ source: 'route' }, res);
   } catch (e) {
+    _trEchecs++;
     return _trEstime(a, b);
   }
 }
@@ -658,75 +671,123 @@ function _trMinutes(leg) {                                   // trajet retenu : 
   const marge = Math.max(0, parseFloat(document.getElementById('tr-marge').value) || 0);
   return Math.ceil((leg ? leg.min : 0) / 5) * 5 + (leg && leg.source !== 'aucun' ? marge : 0);
 }
-/* Plan horaire de la tournée à partir des trajets calculés */
-function _trPlan() {
-  const t = _rgTournees[_trIdx]; if (!t || !_trLegs) return [];
-  const deb = (document.getElementById('tr-debut').value || '08:30').split(':').map(Number);
-  const duree = parseFloat(document.getElementById('tr-duree').value) || 0;
-  let cur = deb[0] * 60 + deb[1];
-  return t.etapes.map((e, i) => {
-    let traj = null;
-    if (i) { traj = _trMinutes(_trLegs[i]); cur += traj; }
-    const p = { nom: e.nom, rdv: _trHeure(cur), rdvMin: cur, trajet: traj, leg: i ? _trLegs[i] : null };
-    cur += duree * 60;
-    return p;
-  });
+/* Trajet entre deux points, demandé une seule fois par ouverture de la modale */
+function _trTrajet(a, b) {
+  if (!a || !b) return Promise.resolve({ min: 0, km: 0, source: 'aucun' });
+  const cle = [a.lat, a.lon, b.lat, b.lon].join('|');
+  return _trMemo[cle] || (_trMemo[cle] = _trRoute(a, b));
 }
-async function _trCalculerTrajets() {
+function _trMin(id) { const m = /^(\d{2}):(\d{2})/.exec(document.getElementById(id).value || ''); return m ? +m[1] * 60 + +m[2] : null; }
+
+/* Construit la journée chantier par chantier. Un chantier n'est retenu que si
+   RDV + durée + trajet de retour au dépôt (marge comprise) tient avant la fin de journée.
+   Les trajets ne sont demandés que pour les chantiers examinés. */
+async function _trConstruire(deb, fin, duree, perime) {
+  const t = _rgTournees[_trIdx];
+  const j = { plan: [], reste: [], aller: null, retour: null, finMin: null, retourMin: null };
+  let cur = deb;
+  for (let i = 0; i < _trEtapes.length; i++) {
+    const e = _trEtapes[i];
+    const [leg, retour] = await Promise.all([_trTrajet(i ? _trEtapes[i - 1] : t.depart, e), _trTrajet(e, t.depart)]);
+    if (perime()) return null;
+    const trajet = i ? _trMinutes(leg) : null;
+    const rdv = cur + (trajet || 0);
+    const finCh = rdv + duree * 60;
+    const rentre = finCh + _trMinutes(retour);
+    if (rentre > fin) { j.reste = _trEtapes.slice(i); if (!i) j.auPlusTot = rentre; break; }
+    if (!i) j.aller = leg;
+    j.plan.push({ nom: e.nom, rdv: _trHeure(rdv), rdvMin: rdv, trajet: trajet, leg: i ? leg : null });
+    j.retour = retour; j.finMin = finCh; j.retourMin = rentre;
+    cur = finCh;
+  }
+  return j;
+}
+/* Chantiers déjà posés ce jour-là pour ce technicien (hors temps non affecté) */
+function _trDejaCeJour() {
+  const h = _seHeures(), pre = document.getElementById('tr-sal').value + document.getElementById('tr-date').value.replace(/-/g, '_') + 'ch';
+  let n = 0;
+  for (let i = 1; i <= SE_NB_SLOTS; i++) { const c = _seCle(h[pre + i] && h[pre + i].chantier); if (c && c !== SE_TNA) n++; }
+  return n;
+}
+async function majApercuTournee() {
   const t = _rgTournees[_trIdx]; if (!t) return;
   const jeton = ++_trJeton;
-  _trLegs = null;
-  document.getElementById('tr-ok').disabled = true;
-  document.getElementById('tr-corps').innerHTML = '<tr><td colspan="3" style="color:#64748b;">Calcul des temps de trajet par la route…</td></tr>';
-  const pts = t.etapes.map(e => ({ lat: e.lat, lon: e.lon }));
-  const paires = [[t.depart, pts[0]]];
-  for (let i = 1; i < pts.length; i++) paires.push([pts[i - 1], pts[i]]);
-  paires.push([pts[pts.length - 1], t.depart]);
-  const legs = await Promise.all(paires.map(p => (p[0] && p[1]) ? _trRoute(p[0], p[1]) : Promise.resolve({ min: 0, km: 0, source: 'aucun' })));
-  if (jeton !== _trJeton) return;
-  _trLegs = legs;
-  document.getElementById('tr-ok').disabled = false;
-  majApercuTournee();
-}
-function majApercuTournee() {
-  if (!_trLegs) return;
-  const plan = _trPlan();
-  const t = _rgTournees[_trIdx];
-  const duree = parseFloat(document.getElementById('tr-duree').value) || 0;
+  const ok = document.getElementById('tr-ok'), corps = document.getElementById('tr-corps'), msg = document.getElementById('tr-msg');
+  _trJour = null;
+  ok.disabled = true;
+  const err = m => { corps.innerHTML = ''; document.getElementById('tr-titre').textContent = 'Planifier la tournée ' + t.num; msg.style.color = '#dc2626'; msg.textContent = m; };
+  if (!_trEtapes.length) return err('Tous les chantiers de cette tournée sont déjà planifiés. Pour les déplacer, passez par le Planning.');
+  const deb = _trMin('tr-debut'), fin = _trMin('tr-fin');
+  const duree = parseFloat(document.getElementById('tr-duree').value);
+  if (deb == null) return err('Indiquez l\'heure du 1er RDV.');
+  if (fin == null) return err('Indiquez l\'heure de fin de journée.');
+  if (fin <= deb) return err('La fin de journée doit être après le 1er RDV.');
+  if (!(duree > 0)) return err('Indiquez la durée par chantier.');
+  if (!corps.innerHTML) corps.innerHTML = '<tr><td colspan="3" style="color:#64748b;">Calcul des temps de trajet par la route…</td></tr>';
+  const j = await _trConstruire(deb, fin, duree, () => jeton !== _trJeton);
+  if (!j || jeton !== _trJeton) return;
+  if (!j.plan.length) return err('Aucun chantier ne tient dans cette journée : avec ces réglages, le premier se termine à ' + _trHeure(j.auPlusTot) + (t.depart ? ' retour compris' : '') + '. Repoussez la fin de journée ou réduisez la durée.');
+  _trJour = j;
+  ok.disabled = false;
+
   const lbl = leg => leg && leg.source !== 'aucun'
     ? Math.round(leg.min) + ' min' + (leg.km != null ? ' · ' + (Math.round(leg.km * 10) / 10).toString().replace('.', ',') + ' km' : '') + (leg.source === 'estime' ? ' <b style="color:#b45309">estimé</b>' : '')
     : '—';
+  const n = j.plan.length, r = j.reste.length;
   let html = '';
-  const aller = _trLegs[0], retour = _trLegs[_trLegs.length - 1];
-  const avecDepot = t.depart && aller && aller.source !== 'aucun';
-  if (avecDepot) html += '<tr><td class="h">' + _trHeure(plan[0].rdvMin - _trMinutes(aller)) + '</td><td>🏠 Départ du dépôt</td><td class="t">' + lbl(aller) + '</td></tr>';
-  html += plan.map(p => '<tr><td class="h">' + p.rdv + '</td><td>' + echap(p.nom) + '</td><td class="t">' + (p.leg ? lbl(p.leg) + (p.trajet ? ' → ' + p.trajet + ' min retenues' : '') : '—') + '</td></tr>').join('');
-  const finMin = plan.length ? plan[plan.length - 1].rdvMin + duree * 60 : 0;
-  const retourMin = avecDepot ? finMin + _trMinutes(retour) : null;
-  if (avecDepot) html += '<tr><td class="h">' + _trHeure(retourMin) + '</td><td>🏠 Retour au dépôt</td><td class="t">' + lbl(retour) + '</td></tr>';
-  document.getElementById('tr-corps').innerHTML = html;
-  const msg = document.getElementById('tr-msg');
-  const ref = retourMin != null ? retourMin : finMin;
-  msg.style.color = ref > 18 * 60 ? '#b45309' : '#64748b';
-  msg.textContent = 'Fin du dernier chantier : ' + _trHeure(finMin) + (retourMin != null ? ' · retour au dépôt : ' + _trHeure(retourMin) : '')
-    + (ref > 18 * 60 ? ' — journée chargée, pensez à répartir sur deux jours.' : '')
+  if (t.depart) html += '<tr><td class="h">' + _trHeure(j.plan[0].rdvMin - _trMinutes(j.aller)) + '</td><td>🏠 Départ du dépôt</td><td class="t">' + lbl(j.aller) + ' → ' + _trMinutes(j.aller) + ' min retenues</td></tr>';
+  html += j.plan.map(p => '<tr><td class="h">' + p.rdv + '</td><td>' + echap(p.nom) + '</td><td class="t">' + (p.leg ? lbl(p.leg) + ' → ' + p.trajet + ' min retenues' : '—') + '</td></tr>').join('');
+  if (t.depart) html += '<tr><td class="h">' + _trHeure(j.retourMin) + '</td><td>🏠 Retour au dépôt</td><td class="t">' + lbl(j.retour) + ' → ' + _trMinutes(j.retour) + ' min retenues</td></tr>';
+  if (r) html += '<tr class="tr-reste"><td colspan="3"><details><summary>⏭ ' + r + ' chantier' + (r > 1 ? 's' : '') + ' à planifier un autre jour</summary>' + j.reste.map(e => echap(e.nom)).join(' · ') + '</details></td></tr>';
+  corps.innerHTML = html;
+  document.getElementById('tr-titre').textContent = 'Tournée ' + t.num + ' — ' + n + ' chantier' + (n > 1 ? 's' : '') + ' ce jour' + (r ? ' sur ' + (n + r) + ' restants' : '');
+
+  const occupe = _trDejaCeJour();
+  msg.style.color = occupe ? '#b45309' : '#64748b';
+  msg.textContent = (occupe ? '⚠ Ce technicien a déjà ' + occupe + ' chantier' + (occupe > 1 ? 's' : '') + ' ce jour-là : vérifiez que les horaires ne se chevauchent pas. ' : '')
+    + 'Fin du dernier chantier : ' + _trHeure(j.finMin) + (t.depart ? ' · retour au dépôt : ' + _trHeure(j.retourMin) : '')
+    + (_trDeja ? ' · ' + _trDeja + ' déjà planifié' + (_trDeja > 1 ? 's' : '') + ', non repris' : '')
     + (!t.depart ? ' (point de départ non renseigné dans la page Entreprise : trajets dépôt non calculés)' : '');
 }
+
+/* Jours fériés : même calcul que planning.html */
+function _trPaques(y){var a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,mm=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*mm+114)/31),jo=((h+l-7*mm+114)%31)+1;return new Date(y,mo-1,jo);}
+function _trFerie(d) {
+  if (['01-01', '05-01', '05-08', '07-14', '08-15', '11-01', '11-11', '12-25'].includes(_seIso(d).slice(5))) return true;
+  const p = _trPaques(d.getFullYear());
+  return [1, 39, 50].some(n => _seIso(new Date(p.getFullYear(), p.getMonth(), p.getDate() + n)) === _seIso(d));
+}
+/* Premier jour ouvré (ni week-end ni férié) à partir de d inclus */
+function _trJourOuvre(d) {
+  const r = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  while (r.getDay() === 0 || r.getDay() === 6 || _trFerie(r)) r.setDate(r.getDate() + 1);
+  return r;
+}
+/* Garde les chantiers de la tournée qui n'ont pas encore de passage planifié */
+function _trChargerEtapes() {
+  const t = _rgTournees[_trIdx];
+  _trEtapes = t.etapes.filter(e => !_seProchainPlanifie(e.nom));
+  _trDeja = t.etapes.length - _trEtapes.length;
+  document.getElementById('tr-titre').textContent = 'Planifier la tournée ' + t.num;
+  document.getElementById('tr-corps').innerHTML = '';
+  document.getElementById('tr-msg').textContent = '';
+}
 function ouvrirTournee(idx) {
-  _trIdx = idx;
   const t = _rgTournees[idx]; if (!t) return;
-  document.getElementById('tr-titre').textContent = 'Planifier la tournée ' + t.num + ' — ' + t.etapes.length + ' chantiers';
+  _trIdx = idx; _trMemo = {}; _trEchecs = 0;
   const dem = new Date(); dem.setDate(dem.getDate() + 1);
   const mois = document.getElementById('se-filtre-mois').value;
   let d = dem;
   if (mois) { const p = mois.split('-').map(Number); const d1 = new Date(p[0], p[1] - 1, 1); if (d1 > dem) d = d1; }
-  document.getElementById('tr-date').value = _seIso(d);
+  document.getElementById('tr-date').value = _seIso(_trJourOuvre(d));
+  try { const f = localStorage.getItem('trFinJournee'); if (/^\d{2}:\d{2}$/.test(f || '')) document.getElementById('tr-fin').value = f; } catch (e) {}
   const sel = document.getElementById('tr-sal');
   sel.innerHTML = _seSalaries().map(s => '<option value="' + s.id + '">' + echap(((s.prenom || '') + ' ' + (s.nom || '')).trim()) + '</option>').join('');
+  _trChargerEtapes();
   document.getElementById('tr-modal').classList.add('ouvert');
-  _trCalculerTrajets();
+  majApercuTournee();
 }
-function fermerTournee() { document.getElementById('tr-modal').classList.remove('ouvert'); _trIdx = null; _trLegs = null; _trJeton++; }
+function fermerTournee() { document.getElementById('tr-modal').classList.remove('ouvert'); _trIdx = null; _trJour = null; _trJeton++; }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('tr-modal').classList.contains('ouvert')) { e.stopImmediatePropagation(); fermerTournee(); } }, true);
 
 async function validerTournee() {
@@ -738,42 +799,57 @@ async function validerTournee() {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return err('Choisissez une date.');
   if (!salId) return err('Choisissez un technicien.');
   if (!(duree > 0)) return err('Indiquez la durée par chantier.');
-  if (!_trLegs) return err('Calcul des trajets en cours, patientez un instant.');
-  const plan = _trPlan();
+  if (!_trJour) return err('Calcul des trajets en cours, patientez un instant.');
+  const plan = _trJour.plan, reste = _trJour.reste.length;
   const h = _seHeures();
   const prefixe = String(salId) + date.replace(/-/g, '_') + 'ch';
 
-  // Attribution des créneaux (5 par jour) : chantier déjà présent ce jour = mis à jour, sinon 1er créneau libre
+  // Attribution des créneaux : chantier déjà présent ce jour = mis à jour, sinon 1er créneau libre
   const pris = {}, cles = [];
   for (const p of plan) {
     let cle = null;
-    for (let i = 1; i <= 5; i++) { const e = h[prefixe + i]; if (e && _seCle(e.chantier) === _seCle(p.nom)) { cle = prefixe + i; break; } }
-    if (!cle) for (let i = 1; i <= 5; i++) { const k = prefixe + i; const e = h[k]; if (!pris[k] && (!e || !String(e.chantier || '').trim())) { cle = k; break; } }
-    if (!cle) return err('Pas assez de créneaux libres ce jour-là pour ce technicien (5 chantiers maximum par jour). Choisissez une autre date ou un autre technicien.');
+    for (let i = 1; i <= SE_NB_SLOTS; i++) { const e = h[prefixe + i]; if (e && _seCle(e.chantier) === _seCle(p.nom)) { cle = prefixe + i; break; } }
+    if (!cle) for (let i = 1; i <= SE_NB_SLOTS; i++) { const k = prefixe + i; const e = h[k]; if (!pris[k] && (!e || !String(e.chantier || '').trim())) { cle = k; break; } }
+    if (!cle) return err('La journée de ce technicien est pleine. Choisissez une autre date ou un autre technicien.');
     pris[cle] = true; cles.push(cle);
   }
+  let ajout = 0;   // heures ajoutées à la journée
   plan.forEach((p, i) => {
     const k = cles[i];
     const entry = h[k] && String(h[k].chantier || '').trim() ? h[k] : {};
     entry.chantier = p.nom;          // nom EXACT : coordonnées du client conservées
+    ajout += duree - (parseFloat(entry.heures) || 0);
     entry.heures = duree;
     entry.rdv = p.rdv; entry.rdvAuteur = 'gerant'; delete entry.rdvNotifie;
     h[k] = entry;
   });
+  // Le « Temps non affecté » du jour diminue d'autant (même règle que le Planning)
+  for (let i = 1; i <= SE_NB_SLOTS; i++) {
+    const e = h[prefixe + i];
+    if (!e || _seCle(e.chantier) !== SE_TNA) continue;
+    const r = Math.round(((parseFloat(e.heures) || 0) - ajout) * 100) / 100;
+    if (r > 0.001) e.heures = r; else delete h[prefixe + i];
+  }
   localStorage.setItem('heuresdata', JSON.stringify(h));
 
   const btn = document.getElementById('tr-ok');
   btn.disabled = true; btn.textContent = '…';
   try {
-    if (window.SYNC && typeof SYNC.sauvegarderTout === 'function') await SYNC.sauvegarderTout();
-    fermerTournee();
+    if (typeof SYNC !== 'undefined' && typeof SYNC.sauvegarderTout === 'function') await SYNC.sauvegarderTout();
+    try { localStorage.setItem('trFinJournee', document.getElementById('tr-fin').value); } catch (e) {}
     rendre(listeFiltree());
-    if (window.SYNC && typeof SYNC.afficherNotif === 'function')
-      SYNC.afficherNotif('✔ Tournée planifiée le ' + date.split('-').reverse().join('/') + ' (' + plan.length + ' chantiers)');
+    if (reste && _trIdx != null) {                     // suite de la tournée : jour ouvré suivant, même technicien
+      const p = date.split('-').map(Number);
+      document.getElementById('tr-date').value = _seIso(_trJourOuvre(new Date(p[0], p[1] - 1, p[2] + 1)));
+      _trChargerEtapes(); _trJour = null;
+    } else fermerTournee();
+    if (typeof SYNC !== 'undefined' && typeof SYNC.afficherNotif === 'function')
+      SYNC.afficherNotif('✔ Tournée planifiée le ' + date.split('-').reverse().join('/') + ' (' + plan.length + ' chantier' + (plan.length > 1 ? 's' : '') + ')' + (reste ? ' — reste ' + reste + ' à planifier' : ''));
   } catch (e) {
     err('Enregistrement impossible : ' + (e && e.message ? e.message : e));
   } finally {
     btn.disabled = false; btn.textContent = '📅 Planifier la tournée';
+    if (_trIdx != null && !_trJour) majApercuTournee();
   }
 }
 
