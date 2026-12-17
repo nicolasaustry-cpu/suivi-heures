@@ -75,6 +75,28 @@
   .tdb-cote-chiffres { flex:0 0 210px; display:flex; flex-direction:column; gap:16px; }
   .tdb-cote-graph { flex:1 1 auto; min-width:0; }
   .tdb-cote-graph .tdb-legende { margin-top:10px; }
+  /* Camembert à droite du graphique (passe dessous quand l'écran est étroit). */
+  .vq-camembert { flex:0 0 250px; padding-left:24px; border-left:1px solid #eef0f3; }
+  .vq-cam-titre { font-size:13px; color:#6b7684; margin-bottom:10px; }
+  .vq-camembert svg { width:170px; height:170px; display:block; margin:0 auto; }
+  .vq-camembert path, .vq-camembert circle { cursor:pointer; }
+  .vq-cam-liste { margin-top:12px; font-size:14px; color:#374151; }
+  .vq-cam-liste > div { display:flex; align-items:center; gap:8px; padding:3px 0; }
+  .vq-cam-liste .n { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vq-cam-liste .h { color:#6b7684; white-space:nowrap; }
+  .vq-cam-liste b { flex:0 0 52px; text-align:right; color:#111827; font-weight:600; white-space:nowrap; }
+  @media (max-width:1250px) {
+    .tdb-cote.vq-cote { flex-wrap:wrap; }
+    .vq-cote .tdb-cote-graph { flex-basis:calc(100% - 240px); }
+    .vq-camembert { flex:1 1 100%; display:flex; flex-wrap:wrap; align-items:center; gap:8px 30px; padding:14px 0 0; border-left:none; border-top:1px solid #eef0f3; }
+    .vq-cam-titre { flex:1 1 100%; margin:0; }
+    .vq-camembert svg { margin:0; }
+    .vq-cam-liste { flex:0 1 300px; margin:0; }
+  }
+  @media (max-width:820px) {
+    .tdb-cote.vq-cote { flex-wrap:nowrap; align-items:stretch; }
+    .vq-cote .tdb-cote-graph, .vq-camembert { flex:none; }
+  }
   /* Détail des heures exclues sous le graphique : colonnes de 4 lignes. */
   .vq-motifs-bloc { margin-top:16px; padding-top:12px; border-top:1px solid #eef0f3; }
   .vq-motifs-titre { font-size:13px; color:#6b7684; margin-bottom:4px; }
@@ -271,7 +293,7 @@
       <a class="tdb-lien" href="rapports.html">Rapports →</a>
     </div>
     <div class="tdb-sous" id="vq-sous">Heures vendables (prévisionnel), heures vendues (réalisé hors exclusions) et heures exclues par motif, de janvier à décembre</div>
-    <div class="tdb-cote">
+    <div class="tdb-cote vq-cote">
       <div class="tdb-cote-chiffres">
         <div><div class="tdb-val" id="vq-vend">0<u>h</u></div><div class="tdb-lbl">vendables sur l'année</div></div>
         <div><div class="tdb-val" id="vq-vendu">0<u>h</u></div><div class="tdb-lbl" id="vq-vendu-lbl">vendues à ce jour</div></div>
@@ -284,6 +306,7 @@
           <span><i class="tdb-trait" style="border-top-style:solid;border-top-color:#0f3a8a;"></i>Heures <span id="vq-legende-mot">vendues</span></span>
           <span><i class="tdb-pastille" style="background:#d1495b"></i>SAV</span>
           <span><i class="tdb-pastille" style="background:#b45309"></i>Fournisseur</span>
+          <span><i class="tdb-pastille" style="background:#0ea5e9"></i>RDV client</span>
           <span><i class="tdb-pastille" style="background:#7c3aed"></i>Visite client</span>
           <span><i class="tdb-pastille" style="background:#64748b"></i>Temps non affecté</span>
           <span><i class="tdb-pastille" style="background:#e6f4f1;outline:2px solid #0d9488;outline-offset:-2px"></i>Mois en cours</span>
@@ -294,6 +317,7 @@
           <div class="tdb-liste vq-motifs" id="vq-detail-motifs"></div>
         </div>
       </div>
+      <div class="vq-camembert" id="vq-camembert" hidden></div>
     </div>
   </section>
 
@@ -1357,6 +1381,7 @@ const TDB_COULEURS_MOTIF = {
   'SAV': '#d1495b',
   'Fournisseur': '#b45309',
   'Visite client': '#7c3aed',
+  'RDV client': '#0ea5e9',
   'Temps non affecté': '#64748b'
 };
 const TDB_PALETTE_MOTIF_FALLBACK = ['#0891b2', '#be185d', '#166534', '#9333ea'];
@@ -1436,6 +1461,49 @@ function tdbGraphVenteQualite(d) {
     + 'aria-label="Heures vendables, ' + (tdbEstPlus() ? 'vendues' : 'planifiées') + ' et exclues, mois par mois sur l\'année, avec le taux d\'exclusion au-dessus de chaque barre">' + g + '</svg>';
 }
 
+/* ── Camembert de l'année : mêmes éléments que le graphique, en parts ──
+   Parts = heures vendues (ou planifiées) + heures exclues, motif par motif.
+   Le % est la part de ce total (et non des vendables, comme au-dessus des barres). */
+let _tdbCamParts = [];
+function tdbCamembert(vendu, parMotif) {
+  const zone = document.getElementById('vq-camembert');
+  if (!zone) return;
+  const parts = [{ nom: tdbEstPlus() ? 'Vendues' : 'Planifiées', h: vendu, coul: '#0f3a8a' }]
+    .concat(Object.keys(parMotif).sort(function (a, b) { return parMotif[b] - parMotif[a]; })
+      .map(function (mo) { return { nom: mo, h: parMotif[mo], coul: tdbCouleurMotif(mo) }; }))
+    .filter(function (p) { return p.h > 0; });
+  const total = parts.reduce(function (s, p) { return s + p.h; }, 0);
+  zone.hidden = !(total > 0);
+  if (!(total > 0)) { zone.innerHTML = ''; return; }
+  parts.forEach(function (p) { p.pct = p.h / total * 100; });
+  _tdbCamParts = parts;
+
+  const R = 90;
+  const pt = function (a, r) { return (r * Math.sin(a)).toFixed(2) + ' ' + (-r * Math.cos(a)).toFixed(2); };
+  let a0 = 0, g = '', txt = '';
+  parts.forEach(function (p, i) {
+    const a1 = a0 + p.h / total * 2 * Math.PI, ev = ' onmouseenter="tdbCamSurvol(event,' + i + ')" onmousemove="tdbCamSurvol(event,' + i + ')" onmouseleave="tdbTooltipCacher()"';
+    if (parts.length === 1) g += '<circle r="' + R + '" fill="' + p.coul + '"' + ev + '/>';
+    else g += '<path d="M0 0 L' + pt(a0, R) + ' A' + R + ' ' + R + ' 0 ' + (a1 - a0 > Math.PI ? 1 : 0) + ' 1 ' + pt(a1, R) + ' Z" fill="' + p.coul + '" stroke="#fff" stroke-width="1.5"' + ev + '/>';
+    if (p.pct >= 8) {                       // part trop fine : le % se lit dans la liste
+      const c = parts.length === 1 ? '0 0' : pt((a0 + a1) / 2, R * 0.62);
+      txt += '<text transform="translate(' + c + ')" dy="5" text-anchor="middle" font-size="15" font-weight="600" fill="#fff" pointer-events="none">' + tdbNb(p.pct, 0) + ' %</text>';
+    }
+    a0 = a1;
+  });
+  zone.innerHTML = '<div class="vq-cam-titre">Répartition sur l\'année</div>'
+    + '<svg viewBox="-92 -92 184 184" role="img" aria-label="Répartition des heures : '
+    + parts.map(function (p) { return tdbEsc(p.nom) + ' ' + tdbNb(p.pct, 1) + ' %'; }).join(', ') + '">' + g + txt + '</svg>'
+    + '<div class="vq-cam-liste">' + parts.map(function (p) {
+        return '<div><i class="tdb-pastille" style="background:' + p.coul + '"></i><span class="n" title="' + tdbEsc(p.nom) + '">' + tdbEsc(p.nom)
+          + '</span><span class="h">' + tdbNb(p.h, 0) + ' h</span><b>' + tdbNb(p.pct, 1) + ' %</b></div>';
+      }).join('') + '</div>';
+}
+function tdbCamSurvol(evt, i) {
+  const p = _tdbCamParts[i];
+  if (p) tdbTooltipMontrer(evt, '<b class="tdb-tooltip-titre">' + tdbEsc(p.nom) + '</b><div><span>' + tdbNb(p.h, 0) + ' h</span><b>' + tdbNb(p.pct, 1) + ' %</b></div>');
+}
+
 function tdbVqSurvol(evt, i) {
   const m = _tdbVqData[i];
   if (!m) return;
@@ -1499,6 +1567,7 @@ async function tdbChargerVenteQualite() {
 
   tdbTexte('vq-an', an);
   tdbGraphVenteQualite({ mois: serie });
+  tdbCamembert(totVendu, parMotifAnnee);
   tdbValeur('vq-vend', totVend, 'h', 0);
   tdbValeur('vq-vendu', totVendu, 'h', 0);
   tdbValeur('vq-exclu', totExclu, 'h', 0);
