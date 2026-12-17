@@ -155,8 +155,14 @@
   .tdb-tab th:first-child, .tdb-tab td:first-child { text-align:left; padding-left:0; }
   .tdb-tab td { text-align:right; padding:7px 0 7px 8px; border-bottom:1px solid #f1f3f6; white-space:nowrap; }
   .tdb-tab td:first-child { overflow:hidden; text-overflow:ellipsis; }
-  .tdb-tab col.c-nom { width:auto; } .tdb-tab col.c-h { width:62px; } .tdb-tab col.c-pct { width:84px; }
+  .tdb-tab col.c-nom { width:auto; } .tdb-tab col.c-h { width:70px; } .tdb-tab col.c-pct { width:98px; }
   .tdb-tab td.pct { font-weight:500; }
+  /* Liste déroulante : 5 lignes visibles, en-tête fixe (hauteur posée par tdbLimiterLignes) */
+  .tdb-tab-defile { overflow-x:hidden; overflow-y:auto; margin-top:14px; scrollbar-width:thin; overscroll-behavior:contain; }
+  .tdb-tab-defile .tdb-tab { margin-top:0; }
+  .tdb-tab-defile .tdb-tab th { position:sticky; top:0; z-index:1; }
+  .tdb-tab-defile.defile { padding-right:8px; }
+  @media print { .tdb-tab-defile { max-height:none !important; overflow:visible; } }
   .tdb-tab .tag-m1 { display:inline-block; margin-left:6px; font-size:12px; color:#5f6b7a; background:#f1f3f6;
                      border-radius:4px; padding:1px 5px; vertical-align:1px; }
   .tdb-vide { font-size:15px; color:#5f6b7a; margin-top:14px; }
@@ -769,7 +775,9 @@ function tdbVignetteChantiers100(d) {
   /* Une ligne par chantier : heures du devis (prévisionnel), heures
      réalisées, et % du devis consommé = réalisé ÷ devis. Le repère « M-1 »
      signale un chantier du mois précédent encore replanifié sur M ou M+1. */
-  zone.innerHTML = '<table class="tdb-tab">'
+  const cadre = zone.querySelector('.tdb-tab-defile');
+  const position = cadre ? cadre.scrollTop : 0;      // gardée lors des rafraîchissements automatiques
+  zone.innerHTML = '<div class="tdb-tab-defile" tabindex="0"><table class="tdb-tab">'
     + '<colgroup><col class="c-nom"><col class="c-h"><col class="c-h"><col class="c-pct"></colgroup>'
     + '<thead><tr><th>Chantier</th><th title="Devis total du chantier au prévisionnel, tous mois confondus (lignes jaunes et bleues non comptées : ce ne sont pas des devis)">Devis</th>'
     + '<th title="Heures pointées sur le chantier, cumulées jusqu\'au mois choisi">Réalisé</th><th>% du devis</th></tr></thead><tbody>'
@@ -782,7 +790,17 @@ function tdbVignetteChantiers100(d) {
           + '<td class="pct" style="color:' + coul + '">' + c.pct + ' %</td>'
           + '</tr>';
       }).join('')
-    + '</tbody></table>';
+    + '</tbody></table></div>';
+  tdbLimiterLignes(zone.firstChild, 5);
+  zone.firstChild.scrollTop = position;
+}
+/* Hauteur du cadre = en-tête + n lignes ; au-delà, la liste défile. */
+function tdbLimiterLignes(cadre, n) {
+  const lignes = cadre.querySelectorAll('tbody tr');
+  cadre.classList.toggle('defile', lignes.length > n);
+  if (lignes.length <= n) { cadre.style.maxHeight = ''; return; }
+  const h = lignes[n - 1].getBoundingClientRect().bottom - cadre.querySelector('table').getBoundingClientRect().top;
+  cadre.style.maxHeight = (h > 0 ? Math.ceil(h) : 200) + 'px';
 }
 
 /* ── 8 · Heures non vendables ── */
