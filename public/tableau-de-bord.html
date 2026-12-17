@@ -755,6 +755,12 @@ function tdbHeures(h) {
 }
 
 /* ── 5 · Chantiers > 100 % ── */
+/* Info-bulle : détail mois par mois d'un total, ex. « 09/2026 : 4 h ». */
+function tdbDetailMois(titre, det) {
+  const ks = Object.keys(det || {}).sort();
+  if (!ks.length) return '';
+  return tdbEsc(titre) + '&#10;' + ks.map(function (k) { return k.slice(5) + '/' + k.slice(0, 4) + ' : ' + tdbHeures(det[k]); }).join('&#10;');
+}
 function tdbVignetteChantiers100(d) {
   tdbTexte('ch100-nb', d.liste.length);
   const zone = document.getElementById('ch100-liste');
@@ -765,14 +771,14 @@ function tdbVignetteChantiers100(d) {
      signale un chantier du mois précédent encore replanifié sur M ou M+1. */
   zone.innerHTML = '<table class="tdb-tab">'
     + '<colgroup><col class="c-nom"><col class="c-h"><col class="c-h"><col class="c-pct"></colgroup>'
-    + '<thead><tr><th>Chantier</th><th title="Heures prévues au prévisionnel, tous mois confondus">Devis</th>'
+    + '<thead><tr><th>Chantier</th><th title="Devis total du chantier au prévisionnel, tous mois confondus (lignes jaunes et bleues non comptées : ce ne sont pas des devis)">Devis</th>'
     + '<th title="Heures pointées sur le chantier, cumulées jusqu\'au mois choisi">Réalisé</th><th>% du devis</th></tr></thead><tbody>'
     + d.liste.map(function (c) {
         const coul = c.pct > 110 ? '#d1495b' : (c.pct > 100 ? '#b45309' : '#111827');
         return '<tr>'
           + '<td title="' + tdbEsc(c.nom) + '">' + tdbEsc(c.nom) + (c.m1 ? '<span class="tag-m1">M-1</span>' : '') + '</td>'
-          + '<td>' + tdbHeures(c.devis) + '</td>'
-          + '<td>' + tdbHeures(c.real) + '</td>'
+          + '<td title="' + tdbDetailMois('Devis total', c.detDevis) + '">' + tdbHeures(c.devis) + '</td>'
+          + '<td title="' + tdbDetailMois('Réalisé cumulé', c.detReal) + '">' + tdbHeures(c.real) + '</td>'
           + '<td class="pct" style="color:' + coul + '">' + c.pct + ' %</td>'
           + '</tr>';
       }).join('')
@@ -1595,14 +1601,17 @@ function tdbPrevisionnelMois(annee, mois) {
    (ex. 98 h étalées sur juillet à octobre). Comparer la tranche d'un seul
    mois au réalisé de ce mois donnait des pourcentages absurdes (8 h de
    tranche contre 20,5 h réalisées = 256 %). On compare donc :
-     · devis   = somme des hPrevues du chantier sur TOUS les mois du prévisionnel ;
+     · devis   = somme des hPrevues du chantier sur TOUS les mois du prévisionnel,
+                 lignes de DEVIS uniquement : les lignes jaunes (remontées du planning) et
+                 bleues (ajoutées sur mobile) portent les heures planifiées / pointées d'un
+                 seul mois, pas un devis. Un chantier sans devis n'est donc pas comparé ;
      · réalisé = somme des heures pointées sur le chantier, tous mois
                  jusqu'à la fin du mois de référence inclus.
    C'est la même lecture que la page Rapports (« Heures prévues dans le devis »). */
 async function tdbCumulsChantiers(refDate) {
   let data = {};
   try { data = JSON.parse(localStorage.getItem('previsionnel_data') || '{}'); } catch (e) {}
-  const devis = {};
+  const devis = {}, detDevis = {}, detReal = {};   // det… : détail par mois (info-bulles)
   const annees = {};
   Object.keys(data || {}).forEach(function (an) {
     if (!/^\d{4}$/.test(an)) return;
@@ -1612,9 +1621,13 @@ async function tdbCumulsChantiers(refDate) {
       const dm = moisObj[m];
       if (!dm || !Array.isArray(dm.chantiers)) return;
       dm.chantiers.forEach(function (ch) {
+        if (!ch || ch._depuisPlanning || ch._depuisMobile) return;   // pas des heures de devis
         const nom = String(ch.client || '').trim().toUpperCase();
-        if (!nom) return;
-        devis[nom] = (devis[nom] || 0) + (parseFloat(ch.hPrevues) || 0);
+        const h = parseFloat(ch.hPrevues) || 0;
+        if (!nom || !h) return;
+        devis[nom] = (devis[nom] || 0) + h;
+        const ymD = an + '-' + String(+m + 1).padStart(2, '0');
+        (detDevis[nom] || (detDevis[nom] = {}))[ymD] = (detDevis[nom][ymD] || 0) + h;
       });
     });
   });
@@ -1633,11 +1646,13 @@ async function tdbCumulsChantiers(refDate) {
       const pc = (mois[ym] && mois[ym].parChantier) || {};
       Object.keys(pc).forEach(function (nom) {
         const n = String(nom).trim().toUpperCase();
-        real[n] = (real[n] || 0) + (parseFloat(pc[nom]) || 0);
+        const h = parseFloat(pc[nom]) || 0;
+        real[n] = (real[n] || 0) + h;
+        if (h) (detReal[n] || (detReal[n] = {}))[ym] = (detReal[n][ym] || 0) + h;
       });
     });
   });
-  return { devis: devis, real: real };
+  return { devis: devis, real: real, detDevis: detDevis, detReal: detReal };
 }
 
 /* ── 3 · Chantiers à 100 % — mois de référence sélectionnable ──
@@ -1686,7 +1701,7 @@ async function tdbChargerChantiers100(refDate) {
        Test sur les heures et non sur le % arrondi : 100,4 % compte bien. */
     if (!(real > dv)) return;
     const pct = Math.round((real / dv) * 100);
-    liste.push({ nom: nom, devis: dv, real: real, pct: pct, m1: m1 });
+    liste.push({ nom: nom, devis: dv, real: real, pct: pct, m1: m1, detDevis: cumuls.detDevis[nom], detReal: cumuls.detReal[nom] });
   }
   const devisM = tdbPrevisionnelMois(refDate.getFullYear(), refDate.getMonth());
   Object.keys(devisM).forEach(function (nom) { ajouter(nom, false); });
@@ -1700,7 +1715,7 @@ async function tdbChargerChantiers100(refDate) {
   const MOIS_LONGS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
   const auj = new Date();
   const estMoisCourant = refDate.getFullYear() === auj.getFullYear() && refDate.getMonth() === auj.getMonth();
-  tdbTexte('ch100-lbl', 'au-delà du devis ' + (estMoisCourant ? 'ce mois' : ('en ' + MOIS_LONGS[refDate.getMonth()] + ' ' + refDate.getFullYear())));
+  tdbTexte('ch100-lbl', 'au-delà de leur devis total · réalisé cumulé ' + (estMoisCourant ? 'à ce jour' : ('jusqu\'à fin ' + MOIS_LONGS[refDate.getMonth()] + ' ' + refDate.getFullYear())));
 
   tdbVignetteChantiers100({ liste: liste });
 }
