@@ -81,12 +81,9 @@
   .synth-table { width:auto; max-width:100%; margin:0 auto; border-collapse:collapse; font-size:0.82rem; table-layout:fixed; }
   .synth-table col.col-sal-synth { width:180px; }
   .synth-table col.col-h-synth   { width:90px; }
-  /* Rappel du planifié côté réalisé (gris) ; la cellule réalisée prend la couleur de l'écart réalisé / planifié */
+  /* Rappel du planifié côté réalisé (gris) */
   .col-planif { color:#64748b !important; font-weight:400 !important; text-align:right; }
   th.col-planif { color:#fff !important; font-weight:700 !important; opacity:.85; }
-  td.reel-coul { border-radius:0; font-weight:700; }
-  .legende-planif { font-size:0.72rem; color:#64748b; padding:4px 10px 2px; display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
-  .legende-planif i { display:inline-block; width:10px; height:10px; border-radius:2px; border:1px solid; margin-right:3px; vertical-align:-1px; }
   .synth-table th { padding:5px 10px; font-weight:700; text-align:left; }
   .synth-table th:last-child { text-align:right; }
   /* Forcer le fond opaque sur les <th> car certains contextes (sticky, parents flex) 
@@ -132,6 +129,22 @@
   .detail-table.realise tfoot td { background:#dcfce7; color:#15803d; border-color:#16a34a; }
   .tri-icone { font-size:0.7rem; margin-left:3px; opacity:0.6; }
 
+  /* ══ LIGNE TOTAL mise en avant (planifié : bleu, réalisé : vert) ══ */
+  .synth-table tfoot tr:first-child td,
+  .detail-table tfoot tr:first-child td {
+    color:#fff !important; font-weight:800 !important; font-size:0.98rem;
+    padding-top:7px; padding-bottom:7px; white-space:nowrap; font-variant-numeric:tabular-nums;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
+  }
+  .synth-table.prevu   tfoot tr:first-child td,
+  .detail-table.prevu   tfoot tr:first-child td { background:#1d4ed8; border-color:#1d4ed8; }
+  .synth-table.realise tfoot tr:first-child td,
+  .detail-table.realise tfoot tr:first-child td { background:#15803d; border-color:#15803d; }
+  /* Synthèse réalisée : le total reste visible quand la liste des salariés défile */
+  .synth-realise-tableau .synth-table tfoot { position:sticky; bottom:0; z-index:2; }
+  .synth-realise-tableau .synth-table tfoot tr:first-child td { box-shadow:0 3px 0 #15803d; }
+  .synth-realise-tableau .synth-table tfoot tr.synth-depl td { background:#dcfce7; }
+
   /* ══ DROPDOWN FILTRE ══ */
   .col-filtre-dropdown { display:none; position:fixed; background:#fff; border:1px solid #d1d5db; min-width:230px; max-height:300px; z-index:3000; box-shadow:0 8px 24px rgba(0,0,0,0.15); border-radius:8px; flex-direction:column; }
   .col-filtre-dropdown.open { display:flex; }
@@ -169,7 +182,7 @@
   }
   /* Wrapper scrollable autour du tableau Synthèse réalisée : limite à ~4 lignes */
   .synth-realise-tableau .synth-scroll {
-    max-height: calc(4 * 2.1rem + 2.2rem);   /* 4 lignes + en-tête */
+    max-height: calc(4 * 2.1rem + 4.2rem);   /* 4 lignes + en-tête + total */
     overflow-y: auto;
   }
   /* Conserver le sticky pour thead pendant le scroll, avec fond opaque qui correspond à la couleur de fond du thead */
@@ -378,15 +391,11 @@
               <tbody id="tbody-synth-real"></tbody>
               <tfoot>
                 <tr><td>Total</td><td class="col-planif" id="total-synth-real-plan">0 h</td><td id="total-synth-real">0 h</td></tr>
-                <tr class="synth-depl"><td>dont temps de déplacement</td><td></td><td id="depl-synth-real">0 h</td></tr>
+                <tr class="synth-depl"><td colspan="2">dont temps de déplacement</td><td id="depl-synth-real">0 h</td></tr>
               </tfoot>
             </table>
           </div>
           <p class="msg-vide" id="vide-synth-real" style="display:none;">Aucune donnée</p>
-          <div class="legende-planif" title="Même règle que l'encart « Heures prévues dans le devis »">Réalisé / planifié :
-            <span><i style="background:#dcfce7;border-color:#15803d;"></i>&lt; 90 %</span>
-            <span><i style="background:#ffedd5;border-color:#c2410c;"></i>90 à 100 %</span>
-            <span><i style="background:#fee2e2;border-color:#dc2626;"></i>&gt; 100 %</span></div>
         </div>
         <!-- Encart "Heures prévues" : visible seulement si un filtre chantier est appliqué -->
         <div class="synth-prevu-encart" id="synth-prevu-encart" style="display:none;">
@@ -845,8 +854,8 @@ async function genererRapport() {
 /* ── Rappel du planifié côté réalisé ──
    Index des heures planifiées (lignes planifiées filtrées comme le réalisé), par salarié,
    par ligne (salarié + jour + chantier), par chantier et par chantier × type d'opération.
-   Couleur de la cellule réalisée = même règle que l'encart « Heures prévues dans le devis » :
-   réalisé < 90 % du planifié → vert, 90 à 100 % → orange, > 100 % → rouge. */
+   Les heures réalisées restent sans couleur : seul l'encart « Heures prévues dans le devis »
+   signale l'écart. */
 let _planIdx = { sal: {}, ligne: {}, ch: {}, chOp: {} };
 function _cleNom(n) { return String(n || '').trim().toUpperCase(); }
 function _indexerPlanifie(prev) {
@@ -863,21 +872,8 @@ function _indexerPlanifie(prev) {
   });
   return ix;
 }
-/* Cellule « réalisé » colorée selon le planifié (pas de couleur sans planifié) */
-function _styleReel(real, plan) {
-  if (!(plan > 0)) return '';
-  const c = _couleurSynthCh(real, plan);
-  return `background:${c.bg};color:${c.fg};`;
-}
 function _txtPlan(h) { return h > 0 ? h.toFixed(2) + ' h' : '—'; }
-/* Valeur réalisée en pastille colorée (lisible aussi sur les lignes vertes des tableaux réalisés) */
-function _valReel(real, plan) {
-  const txt = real.toFixed(2) + ' h';
-  if (!(plan > 0)) return txt;
-  const c = _couleurSynthCh(real, plan);
-  const pct = Math.round(real / plan * 100);
-  return `<span title="${pct} % du planifié" style="display:inline-block;background:${c.bg};color:${c.fg};border:1px solid ${c.fg};border-radius:5px;padding:0 6px;font-weight:700;">${txt}</span>`;
-}
+function _txtReel(h) { return h.toFixed(2) + ' h'; }
 
 function appliquerEtAfficher() {
   prevVisible = filtrer(lignesPrev);
@@ -1022,23 +1018,21 @@ function afficherSynthese(type, lignes) {
   const grand = sals.reduce((s,k) => s + parSalarie[k], 0);
 
   if (type === 'real') {
-    // Rappel du planifié par salarié + couleur de l'écart (salariés planifiés sans réalisé inclus)
+    // Rappel du planifié par salarié (salariés planifiés sans réalisé inclus)
     const tous = [...new Set([...sals, ...Object.keys(_planIdx.sal)])].sort((a,b) => a.localeCompare(b,'fr'));
     tbody.innerHTML = tous.map(s => {
       const r = parSalarie[s] || 0, pl = _planIdx.sal[s] || 0;
-      return `<tr><td>${s}</td><td class="col-planif">${_txtPlan(pl)}</td><td>${_valReel(r, pl)}</td></tr>`;
+      return `<tr><td>${s}</td><td class="col-planif">${_txtPlan(pl)}</td><td>${_txtReel(r)}</td></tr>`;
     }).join('');
     const totPlan = Object.values(_planIdx.sal).reduce((a, b) => a + b, 0);
     const tp = document.getElementById('total-synth-real-plan');
     if (tp) tp.textContent = _txtPlan(totPlan);
-    total.dataset.plan = totPlan;
   } else {
     tbody.innerHTML = sals.map(s =>
       `<tr><td>${s}</td><td>${parSalarie[s].toFixed(2)} h</td></tr>`
     ).join('');
   }
-  if (type === 'real') total.innerHTML = _valReel(grand, parseFloat(total.dataset.plan) || 0);
-  else total.textContent = grand.toFixed(2) + ' h';
+  total.textContent = _txtReel(grand);
   badge.textContent = grand.toFixed(1) + ' h';
 
   // Ligne « dont temps de déplacement » (synthèse réalisée uniquement)
@@ -1072,19 +1066,18 @@ function afficherDetail(type, lignes) {
   const vusPlan = new Set();
   tbody.innerHTML = triees.map(l => {
     sum += l.heures;
-    let celPlan = '', styleR = '';
+    let celPlan = '';
     if (estReal) {
       const kl = l.salarie + '|' + l.dateStr + '|' + _cleNom(l.chantier);
       const pl = _planIdx.ligne[kl] || 0;
       if (!vusPlan.has(kl)) { vusPlan.add(kl); sumPlan += pl; }
       celPlan = `<td class="col-planif" style="text-align:right;">${_txtPlan(pl)}</td>`;
-      styleR = pl;   // planifié de la ligne (pastille colorée)
     }
     return `<tr${l.motif ? ' style="background:#fef2f2;"' : ''}>
       <td>${l.dateStr}</td>
       <td>${l.salarie}</td>
       <td>${l.chantier}${l.motif ? ' <span style="font-size:0.68rem;font-weight:700;color:#dc2626;background:#fee2e2;border-radius:999px;padding:1px 7px;">' + escapeHtmlRapport(l.motif) + '</span>' : ''}${_badgeOpHTML(l.operation)}</td>
-      ${celPlan}<td style="text-align:right;font-weight:600;">${estReal ? _valReel(l.heures, styleR) : l.heures.toFixed(2) + ' h'}</td>
+      ${celPlan}<td style="text-align:right;font-weight:600;">${_txtReel(l.heures)}</td>
     </tr>`;
   }).join('');
 
@@ -1092,7 +1085,6 @@ function afficherDetail(type, lignes) {
   if (estReal) {
     const tp = document.getElementById('total-det-real-plan');
     if (tp) tp.textContent = _txtPlan(sumPlan);
-    total.innerHTML = _valReel(sum, sumPlan);
   }
   badge.textContent = triees.length + ' ligne' + (triees.length > 1 ? 's' : '');
   vide.style.display = triees.length ? 'none' : '';
@@ -1133,14 +1125,12 @@ function afficherRegroupeChantier(type, lignes) {
   const grand = noms.reduce((s, n) => s + parChantier[n], 0);
 
   const estReal = type === 'real';
-  // Côté réalisé : rappel du planifié par chantier (et par type d'opération) + couleur de l'écart
+  // Côté réalisé : rappel du planifié par chantier (et par type d'opération)
   const celPlan = (pl) => estReal ? `<td class="col-planif" style="text-align:right;">${_txtPlan(pl)}</td>` : '';
-  const valR = (r, pl) => estReal ? _valReel(r, pl) : r.toFixed(2) + ' h';
   if (estReal) {
     const tp = document.getElementById('total-regroupe-real-plan');
     const totPlan = noms.reduce((t, n) => t + (_planIdx.ch[_cleNom(n)] || 0), 0);
     if (tp) tp.textContent = _txtPlan(totPlan);
-    total.dataset.plan = totPlan;
   }
   if (_modeGarageRapport()) {
     // Client garagiste : une ligne par chantier, détaillée par type d'opération dessous
@@ -1156,19 +1146,18 @@ function afficherRegroupeChantier(type, lignes) {
       const detail = (ops.length === 1 && !ops[0]) ? '' : ops.map(op => {
         const plOp = _planIdx.chOp[_cleNom(n) + '|' + op] || 0;
         return `<tr><td style="padding-left:22px;color:#64748b;font-size:0.82rem;">${op ? _badgeOpHTML(op) : '<span style="color:#94a3b8;">' + SANS_TYPE_OP + '</span>'}</td>
-          ${celPlan(plOp)}<td style="text-align:right;color:#64748b;font-size:0.82rem;">${valR(parOp[n][op], plOp)}</td></tr>`;
+          ${celPlan(plOp)}<td style="text-align:right;color:#64748b;font-size:0.82rem;">${_txtReel(parOp[n][op])}</td></tr>`;
       }).join('');
       const pl = _planIdx.ch[_cleNom(n)] || 0;
-      return `<tr><td>${n}</td>${celPlan(pl)}<td style="text-align:right;font-weight:600;">${valR(parChantier[n], pl)}</td></tr>` + detail;
+      return `<tr><td>${n}</td>${celPlan(pl)}<td style="text-align:right;font-weight:600;">${_txtReel(parChantier[n])}</td></tr>` + detail;
     }).join('');
   } else {
     tbody.innerHTML = noms.map(n => {
       const pl = _planIdx.ch[_cleNom(n)] || 0;
-      return `<tr><td>${n}</td>${celPlan(pl)}<td style="text-align:right;font-weight:600;">${valR(parChantier[n], pl)}</td></tr>`;
+      return `<tr><td>${n}</td>${celPlan(pl)}<td style="text-align:right;font-weight:600;">${_txtReel(parChantier[n])}</td></tr>`;
     }).join('');
   }
-  if (estReal) total.innerHTML = _valReel(grand, parseFloat(total.dataset.plan) || 0);
-  else total.textContent = grand.toFixed(2) + ' h';
+  total.textContent = _txtReel(grand);
   badge.textContent = noms.length + ' chantier' + (noms.length > 1 ? 's' : '');
   vide.style.display = noms.length ? 'none' : '';
 }
