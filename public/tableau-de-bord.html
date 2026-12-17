@@ -1075,9 +1075,9 @@ function tdbChargerPlanning() {
 }
 
 /* ══════════════════════════════════════════════════════════════════════
-   BLOC RECOPIÉ VERBATIM DE chantiers.html (lignes 661-720).
+   BLOC RECOPIÉ VERBATIM DE chantiers.html (de _cvPad2 à hVendablesMois).
    Ne pas le réécrire : c'est lui qui définit les HEURES VENDABLES du
-   prévisionnel — contrat effectif × seuil orange de la jauge. Le moindre
+   prévisionnel — contrat effectif × taux de performance de chaque salarié. Le moindre
    écart ferait diverger le tableau de bord de la page Prévisionnel.
    Si chantiers.html évolue, recopier le bloc tel quel.
    ══════════════════════════════════════════════════════════════════════ */
@@ -1101,15 +1101,21 @@ function _cvFeries(y){ if(_cvCacheF[y])return _cvCacheF[y]; var f={},isod=functi
 function _cvEstFerie(d){ var iso=d.getFullYear()+'-'+_cvPad2(d.getMonth()+1)+'-'+_cvPad2(d.getDate()); return !!_cvFeries(d.getFullYear())[iso]; }
 function _cvDansPeriode(s,d){ if(s.dateEntree){var de=new Date(s.dateEntree+'T00:00:00'); if(d<de)return false;} if(s.dateSortie){var ds=new Date(s.dateSortie+'T00:00:00'); if(d>ds)return false;} return true; }
 var _cvCacheCE={};
-function contratEffectifMois(annee, mois){
-  var key=annee+'-'+mois;
+/* Taux de performance individuel (fiche Salariés, en %). Salarié sans taux renseigné :
+   repli sur le seuil orange de la jauge (ancien calcul global, comptes existants). */
+function _cvTauxSal(s, defaut){ var t=parseFloat(s&&s.tauxPerformance); return (isFinite(t)&&t>=0)?t:defaut; }
+/* ponderer=true : chaque salarié compte pour contrat effectif × son taux / 100 (= H. vendables) */
+function contratEffectifMois(annee, mois, ponderer){
+  var key=annee+'-'+mois+(ponderer?'-v':'');
   if(_cvCacheCE[key]!=null) return _cvCacheCE[key];
+  var tauxDefaut=ponderer?_cvSeuilOrange():100;
   var salaries=[], heures={};
   try{ salaries=JSON.parse(localStorage.getItem('salariesdata')||'[]'); }catch(e){}
   try{ heures=JSON.parse(localStorage.getItem('heuresdata')||'{}'); }catch(e){}
   if(!Array.isArray(salaries)) salaries=[];
   var nbJours=new Date(annee,mois+1,0).getDate(), total=0;
   salaries.forEach(function(s){
+    var coef=ponderer?_cvTauxSal(s,tauxDefaut)/100:1, totS=0;
     for(var j=1;j<=nbJours;j++){
       var d=new Date(annee,mois,j), iso=annee+'-'+_cvPad2(mois+1)+'-'+_cvPad2(j);
       if(!_cvDansPeriode(s,d)) continue;
@@ -1120,8 +1126,9 @@ function contratEffectifMois(annee, mois){
       var absence;
       if(s.apprenti&&Array.isArray(s.joursEcole)&&s.joursEcole.indexOf(iso)!==-1) absence=contrat;
       else { var e=heures[String(s.id)+iso.replace(/-/g,'_')+'abs']; absence=(e&&parseFloat(e.heures))||0; }
-      total+=Math.max(0,contrat-absence);
+      totS+=Math.max(0,contrat-absence);
     }
+    total+=totS*coef;
   });
   _cvCacheCE[key]=total; return total;
 }
@@ -1138,8 +1145,9 @@ function _cvSeuilOrange(){
   // Dernier repli : clé locale non synchronisée (peut disparaître à la fermeture)
   return parseInt(localStorage.getItem('jaugeOrange'))||0;
 }
+/* H. vendables = Σ par salarié de (heures contrat − absences) × taux de performance du salarié */
 function hVendablesMois(annee, mois){
-  return contratEffectifMois(annee, mois) * _cvSeuilOrange() / 100;
+  return contratEffectifMois(annee, mois, true);
 }
 
 /* ── Adaptation Standard / Plus ─────────────────────────────────────
@@ -1284,8 +1292,9 @@ async function tdbChargerAnnee() {
 }
 
 /* ── Vignette Vendables / Vendues / Exclues ────────────────────────────
-   Vendables : somme du prévisionnel (previsionnel_data), mois par mois —
-   même source que la vignette « Chantiers à 100 % ».
+   Vendables : hVendablesMois, même calcul que la ligne « H. vendables » de la
+   page Prévisionnel et que la vignette Année. Les heures des devis (ligne
+   « H. devis ») sont rappelées à part, dans la bulle du mois.
    Exclues : lues dans le planning local (heuresdata), en durée PRÉVUE
    (data.heures) des créneaux marqués .exclu, groupées par motif. Choix
    volontaire pour rester léger (aucun appel serveur supplémentaire : cette
@@ -1414,6 +1423,7 @@ function tdbVqSurvol(evt, i) {
   tdbTooltipMontrer(evt,
     '<b class="tdb-tooltip-titre">' + tdbEsc(m.cle) + (m.courant ? ' · mois en cours' : '') + '</b>' +
     '<div><span>Vendables</span><b>' + tdbNb(m.vend, 0) + ' h</b></div>' +
+    (m.devis != null ? '<div><span>Devis (prévisionnel)</span><b>' + tdbNb(m.devis, 0) + ' h</b></div>' : '') +
     '<div><span>' + (tdbEstPlus() ? 'Vendues' : 'Planifiées') + '</span><b>' + tdbNb(m.vendu, 0) + ' h</b></div>' +
     '<div><span>Exclues (total)</span><b>' + tdbNb(m.exclu, 0) + ' h · ' + pct + ' %</b></div>' +
     detail
@@ -1439,7 +1449,8 @@ async function tdbChargerVenteQualite() {
   for (let m = 0; m < 12; m++) {
     const ym = an + '-' + String(m + 1).padStart(2, '0');
     const devis = tdbPrevisionnelMois(an, m);
-    const vend = Object.keys(devis).reduce(function (s, k) { return s + devis[k]; }, 0);
+    const hDevis = Object.keys(devis).reduce(function (s, k) { return s + devis[k]; }, 0);
+    const vend = hVendablesMois(an, m);
     const exMois = exclusions[ym] || { totalExclu: 0, totalTNA: 0, parMotif: {} };
     let brut;
     if (plus) {
@@ -1459,7 +1470,7 @@ async function tdbChargerVenteQualite() {
     Object.keys(exMois.parMotif).forEach(function (mo) {
       parMotifAnnee[mo] = (parMotifAnnee[mo] || 0) + exMois.parMotif[mo];
     });
-    serie.push({ cle: NOMS[m], vend: vend, vendu: vendu, exclu: exCumul, motifsMois: exMois.parMotif, courant: m === now.getMonth() });
+    serie.push({ cle: NOMS[m], vend: vend, devis: hDevis, vendu: vendu, exclu: exCumul, motifsMois: exMois.parMotif, courant: m === now.getMonth() });
   }
 
   tdbTexte('vq-an', an);
@@ -1513,14 +1524,16 @@ async function tdbAgregeMois(ym) {
 /* Contrat effectif sur une PÉRIODE quelconque, en réutilisant exactement les
    règles du prévisionnel (grille et alternance, fériés, période de contrat,
    jours d'école comptés comme absence). Sommée sur un mois entier, cette
-   fonction redonne contratEffectifMois. */
-function tdbContratEffectif(d1, d2) {
+   fonction redonne contratEffectifMois (ponderer : même sens). */
+function tdbContratEffectif(d1, d2, ponderer) {
+  const tauxDefaut = ponderer ? _cvSeuilOrange() : 100;
   let salaries = [], heures = {};
   try { salaries = JSON.parse(localStorage.getItem('salariesdata') || '[]'); } catch (e) {}
   try { heures = JSON.parse(localStorage.getItem('heuresdata') || '{}'); } catch (e) {}
   if (!Array.isArray(salaries)) salaries = [];
   let total = 0;
   salaries.forEach(function (s) {
+    const coef = ponderer ? _cvTauxSal(s, tauxDefaut) / 100 : 1;
     const d = new Date(d1.getFullYear(), d1.getMonth(), d1.getDate());
     while (d <= d2) {
       const iso = tdbIso(d);
@@ -1532,7 +1545,7 @@ function tdbContratEffectif(d1, d2) {
           let absence;
           if (s.apprenti && Array.isArray(s.joursEcole) && s.joursEcole.indexOf(iso) !== -1) absence = contrat;
           else { const e = heures[String(s.id) + iso.replace(/-/g, '_') + 'abs']; absence = (e && parseFloat(e.heures)) || 0; }
-          total += Math.max(0, contrat - absence);
+          total += Math.max(0, contrat - absence) * coef;
         }
       }
       d.setDate(d.getDate() + 1);
@@ -1540,7 +1553,8 @@ function tdbContratEffectif(d1, d2) {
   });
   return total;
 }
-function tdbCapacite(d1, d2) { return tdbContratEffectif(d1, d2) * _cvSeuilOrange() / 100; }
+/* Capacité VENDABLE : chaque salarié compte pour son taux de performance (= hVendablesMois sur un mois). */
+function tdbCapacite(d1, d2) { return tdbContratEffectif(d1, d2, true); }
 
 /* Heures planifiées (hors temps non affecté) sur une période, par mois et
    par semaine — lues dans le planning, salariés supprimés exclus. */
