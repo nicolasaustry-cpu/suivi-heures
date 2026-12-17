@@ -192,12 +192,14 @@
   .tdb-barre { height:3px; background:#f1f3f6; margin:14px 0 10px; }
   .tdb-barre i { display:block; height:100%; }
 
-  .tdb-repart { font-size:15px; color:#374151; margin-top:16px; }
-  .tdb-repart > div { display:flex; align-items:center; gap:9px; padding:4px 0; }
-  .tdb-repart .n { width:76px; flex:0 0 auto; }
-  .tdb-repart .b { flex:1; height:3px; background:#f1f3f6; }
-  .tdb-repart .b i { display:block; height:100%; background:#0f3a8a; }
-  .tdb-repart .j { width:40px; text-align:right; color:#111827; }
+  /* Absences prévues : qui, motif, dates, durée */
+  .abs-tab col.c-dates { width:136px; } .abs-tab col.c-duree { width:62px; }
+  .abs-tab th, .abs-tab td { border-left:none; border-right:none; }
+  .abs-tab th { padding-top:5px; padding-bottom:5px; }
+  .abs-tab td { padding-top:5px; padding-bottom:5px; line-height:1.35; }
+  .abs-tab td small { display:block; font-size:13px; color:#6b7684; overflow:hidden; text-overflow:ellipsis; }
+  .abs-tab td small b { font-weight:500; color:#b45309; }
+  .abs-total { font-size:13px; color:#6b7684; line-height:1.6; margin-top:14px; }
 
   /* Mini-courbes. En mode « signé », une ligne de zéro coupe la zone en deux :
      les valeurs positives montent, les négatives descendent. Sans elle, une
@@ -376,10 +378,10 @@
       <span class="tdb-titre">Absences prévues</span>
       <a class="tdb-lien" href="planning.html">Planning prévu →</a>
     </div>
-    <div class="tdb-val" id="abs-m">18<u>j</u></div>
-    <div class="tdb-lbl" id="abs-m-lbl">juillet · 126 h</div>
-    <div class="tdb-second" id="abs-m1">41 j en août · 287 h</div>
-    <div class="tdb-repart" id="abs-repart"></div>
+    <div class="tdb-val" id="abs-nb">0</div>
+    <div class="tdb-lbl" id="abs-lbl">salarié absent</div>
+    <div id="abs-liste"></div>
+    <div class="abs-total" id="abs-total"></div>
   </section>
 
   <!-- ────── 4 · Solde compteur ────── -->
@@ -757,18 +759,80 @@ function tdbVignetteTna(d) {
 }
 
 /* ── 3 · Absences prévues ── */
+/* d.periodes : absences en cours ou à venir, une ligne par salarié et par période. */
 function tdbVignetteAbsences(d) {
-  tdbValeur('abs-m', d.moisJours, 'j', 0);
-  tdbTexte('abs-m-lbl', d.moisNom + ' · ' + tdbNb(d.moisHeures, 0) + ' h');
-  tdbTexte('abs-m1', d.suivantJours + ' j en ' + d.suivantNom + ' · ' + tdbNb(d.suivantHeures, 0) + ' h');
-  const zone = document.getElementById('abs-repart');
+  const qui = {};
+  d.periodes.forEach(function (p) { qui[p.id] = 1; });
+  const nb = Object.keys(qui).length;
+  tdbTexte('abs-nb', nb);
+  tdbTexte('abs-lbl', (nb > 1 ? 'salariés absents' : 'salarié absent') + ", d'aujourd'hui à fin " + d.suivantNom);
+  const tot = function (nom, j, h) {
+    return nom.charAt(0).toUpperCase() + nom.slice(1) + ' : '
+         + (j ? j + ' jour' + (j > 1 ? 's' : '') + ' (' + tdbHeures(h) + ')' : 'aucune absence');
+  };
+  tdbHtml('abs-total', "Total de l'équipe, mois entier<br>"
+    + tdbEsc(tot(d.moisNom, d.moisJours, d.moisHeures) + ' · ' + tot(d.suivantNom, d.suivantJours, d.suivantHeures)));
+
+  const zone = document.getElementById('abs-liste');
   if (!zone) return;
-  const maxi = Math.max.apply(null, d.types.map(function (t) { return t.jours; }).concat([1]));
-  zone.innerHTML = d.types.map(function (t) {
-    return '<div><span class="n">' + tdbEsc(t.nom) + '</span>'
-         + '<span class="b"><i style="width:' + Math.round((t.jours / maxi) * 100) + '%"></i></span>'
-         + '<span class="j">' + t.jours + ' j</span></div>';
-  }).join('');
+  if (!d.periodes.length) { zone.innerHTML = '<div class="tdb-vide">Aucune absence en cours ou à venir.</div>'; return; }
+  const cadre = zone.querySelector('.tdb-tab-defile');
+  const position = cadre ? cadre.scrollTop : 0;
+  zone.innerHTML = '<div class="tdb-tab-defile" tabindex="0"><table class="tdb-tab abs-tab">'
+    + '<colgroup><col class="c-nom"><col class="c-dates"><col class="c-duree"></colgroup>'
+    + '<thead><tr><th>Salarié</th><th>Dates</th><th>Durée</th></tr></thead><tbody>'
+    + d.periodes.map(function (p) {
+        return '<tr><td title="' + tdbEsc(p.nom + ' : ' + p.motif) + '">' + tdbEsc(p.nom)
+          + '<small>' + tdbEsc(p.motif) + (p.enCours ? ' · <b>en cours</b>' : '') + '</small></td>'
+          + '<td>' + tdbEsc(tdbDatesCourtes(p.du, p.au)) + '</td>'
+          + '<td title="' + tdbHeures(p.heures) + '">' + (p.partiel ? tdbHeures(p.heures) : p.jours + ' j') + '</td></tr>';
+      }).join('')
+    + '</tbody></table></div>';
+  tdbLimiterLignes(zone.firstChild, 4);
+  zone.firstChild.scrollTop = position;
+}
+/* « 21 déc. », « 21 → 24 déc. », « 28 déc. → 2 janv. » */
+function tdbDatesCourtes(du, au) {
+  const j = function (iso) { return String(parseInt(iso.slice(8), 10)); };
+  const m = function (iso) { return ' ' + tdbMoisCourt(parseInt(iso.slice(5, 7), 10) - 1); };
+  if (du === au) return j(du) + m(du);
+  return j(du) + (du.slice(0, 7) === au.slice(0, 7) ? '' : m(du)) + ' → ' + j(au) + m(au);
+}
+/* Heures de contrat d'un salarié un jour donné (0 = jour non travaillé ou férié). */
+function tdbContratJour(sa, iso) {
+  const dt = new Date(iso + 'T00:00:00');
+  if (_cvEstFerie(dt)) return 0;
+  return parseFloat(_cvGrille(sa, dt)[_CV_JOURS[dt.getDay()]]) || 0;
+}
+/* Regroupe les jours d'absence en périodes : même salarié, même motif, et
+   rien que des jours non travaillés (week-end, férié, repos) entre deux. */
+function tdbPeriodesAbsence(jours, auj, fin) {
+  jours.sort(function (a, b) { return a.id.localeCompare(b.id) || a.iso.localeCompare(b.iso); });
+  const out = [];
+  jours.forEach(function (x) {
+    const der = out[out.length - 1];
+    let suite = !!der && der.id === x.id && der.motif === x.motif;
+    if (suite) {
+      const dt = new Date(der.au + 'T00:00:00');
+      for (let n = 0; ; n++) {
+        dt.setDate(dt.getDate() + 1);
+        const iso = tdbIso(dt);
+        if (iso >= x.iso) break;
+        if (n > 14 || tdbContratJour(x.sa, iso) > 0) { suite = false; break; }
+      }
+    }
+    const contrat = tdbContratJour(x.sa, x.iso);
+    if (suite) { der.au = x.iso; der.jours += 1; der.heures += x.h; der.contrat += contrat; }
+    else out.push({ id: x.id, nom: ((x.sa.prenom || '') + ' ' + (x.sa.nom || '')).trim() || 'Salarié',
+                    motif: x.motif, du: x.iso, au: x.iso, jours: 1, heures: x.h, contrat: contrat });
+  });
+  return out.filter(function (p) { return p.au >= auj && p.du <= fin; })
+    .map(function (p) {
+      p.enCours = p.du <= auj;
+      p.partiel = p.heures > 0 && p.heures < p.contrat - 0.01;   // demi-journée, quelques heures : on montre les heures
+      return p;
+    })
+    .sort(function (a, b) { return a.du.localeCompare(b.du) || a.nom.localeCompare(b.nom, 'fr'); });
 }
 
 /* ── 4 · Solde compteur ── */
@@ -1035,8 +1099,9 @@ function tdbParcourirPlanning(cb) {
     const m = k.match(/(\d{4})_(\d{2})_(\d{2})(ch\d+|abs)$/);
     if (!m) return;
     const iso = m[1] + '-' + m[2] + '-' + m[3];
+    const id = k.slice(0, m.index);
     if (connus) {
-      const sa = connus[k.slice(0, m.index)];
+      const sa = connus[id];
       if (!sa) return;                                   // salarié supprimé depuis
       /* Hors période de contrat : le planning ne dessine même pas la case
          (planning.html ligne 1181) et n'en tient donc aucun compte. Sans ce
@@ -1045,6 +1110,8 @@ function tdbParcourirPlanning(cb) {
       if (!_cvDansPeriode(sa, new Date(iso + 'T00:00:00'))) return;
     }
     cb(heures[k], {
+      id:  id,
+      sa:  (connus && connus[id]) || {},
       iso: iso,
       ym:  m[1] + '-' + m[2],
       abs: m[4] === 'abs'
@@ -1067,7 +1134,7 @@ function tdbChargerPlanning() {
   let tnaSem = 0, tnaMois = 0;
   const tnaJour = [0, 0, 0, 0, 0];
   let hnvH = 0, hnvN = 0, hPlanMois = 0;
-  const absM = { j: 0, h: 0 }, absM1 = { j: 0, h: 0 }, motifs = {};
+  const absM = { j: 0, h: 0 }, absM1 = { j: 0, h: 0 }, absJours = [];
 
   tdbParcourirPlanning(function (e, c) {
     const h = parseFloat(e && e.heures) || 0;
@@ -1075,13 +1142,12 @@ function tdbChargerPlanning() {
     if (c.abs) {
       const motif = (e && e.motif) || '';
       if (h <= 0 && !motif) return;
+      absJours.push({ id: c.id, sa: c.sa, iso: c.iso, h: h, motif: motif || 'Motif non précisé' });
       const cible = (c.ym === ym) ? absM : ((c.ym === ymSuiv) ? absM1 : null);
       if (!cible) return;
       /* Un jour d'absence = une journée-salarié, quelle que soit sa durée —
          c'est le décompte du récapitulatif des Éléments Pointage Paie. */
       cible.j += 1; cible.h += h;
-      const nom = motif || 'Autre';
-      motifs[nom] = (motifs[nom] || 0) + 1;
       return;
     }
 
@@ -1107,18 +1173,10 @@ function tdbChargerPlanning() {
   tdbVignetteTna({ semaine: tnaSem, mois: tnaMois, parJour: tnaJour });
   tdbVignetteHnv({ heures: hnvH, creneaux: hnvN, heuresMois: hPlanMois });
 
-  /* Répartition des absences : les trois motifs les plus fréquents, le reste
-     regroupé sous « Autres » pour que la vignette reste lisible. */
-  const tri = Object.keys(motifs).map(function (n) { return { nom: n, jours: motifs[n] }; })
-                    .sort(function (a, b) { return b.jours - a.jours; });
-  const types = tri.slice(0, 3);
-  const reste = tri.slice(3).reduce(function (t, x) { return t + x.jours; }, 0);
-  if (reste) types.push({ nom: 'Autres', jours: reste });
-
   tdbVignetteAbsences({
     moisNom: TDB_MOIS_NOMS[now.getMonth()], moisJours: absM.j, moisHeures: absM.h,
     suivantNom: TDB_MOIS_NOMS[suiv.getMonth()], suivantJours: absM1.j, suivantHeures: absM1.h,
-    types: types
+    periodes: tdbPeriodesAbsence(absJours, tdbIso(now), tdbIso(new Date(suiv.getFullYear(), suiv.getMonth() + 1, 0)))
   });
 }
 
@@ -1916,7 +1974,7 @@ function tdbDonneesExemple() {
   tdbVignetteTna({ semaine:12.5, mois:37.5, parJour:[4,2.5,6,3.5,10] });
   tdbVignetteAbsences({ moisNom:'juillet', moisJours:18, moisHeures:126,
     suivantNom:'août', suivantJours:41, suivantHeures:287,
-    types:[{nom:'Congé',jours:40},{nom:'Récup.',jours:7},{nom:'RTT',jours:7},{nom:'Autres',jours:5}] });
+    periodes:[] });
   tdbVignetteCompteur({ annee:64.5, mois:11, cumul:[12,19,27,31,42,53,64.5] });
   tdbVignetteChantiers100({ liste:[
     { nom:'Client 12', devis:40, real:53.6, pct:134, m1:false }, { nom:'Terrassement nord', devis:120, real:141.6, pct:118, m1:true },
