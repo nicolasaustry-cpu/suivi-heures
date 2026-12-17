@@ -17,21 +17,30 @@
     return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
   }
+  /* PERFORMANCE : le planning demande la fiche de chaque pavé. Les fiches et leur index
+     (nom simplifié → fiche) sont gardés en mémoire et refaits seulement si le stockage a changé. */
+  var _memo = { brut: undefined, o: {}, index: {} };
+  function _base() {
+    var brut = null;
+    try { brut = localStorage.getItem('coordonneesChantiersdata'); } catch (_) {}
+    if (brut === _memo.brut) return _memo;
+    var o = _lire(), index = Object.create(null);
+    Object.keys(o).forEach(function (k) {
+      var n = _norm(k);
+      if (!n) return;
+      // fiche renseignée prioritaire, sinon la première trouvée
+      if (!(n in index) || (_coordVide(index[n]) && !_coordVide(o[k]))) index[n] = o[k];
+    });
+    _memo = { brut: brut, o: o, index: index };
+    return _memo;
+  }
   /* Fiche d'un chantier : clé exacte d'abord (cas le plus courant, inchangé),
      puis comparaison souple sur toutes les fiches existantes. Lecture seule. */
   function get(nom) {
-    var o = _lire();
-    var exact = o[String(nom || '').toUpperCase()];
-    if (exact) return exact;
-    var n = _norm(nom);
-    if (!n) return null;
-    var ks = Object.keys(o), repli = null;
-    for (var i = 0; i < ks.length; i++) {
-      if (_norm(ks[i]) !== n) continue;
-      if (!_coordVide(o[ks[i]])) return o[ks[i]];   // fiche renseignée prioritaire
-      if (!repli) repli = o[ks[i]];
-    }
-    return repli;
+    var b = _base();
+    var exact = b.o[String(nom || '').toUpperCase()];
+    var c = exact || b.index[_norm(nom)];
+    return c ? Object.assign({}, c) : null;   // copie : la mémoire n'est jamais modifiée par une page
   }
   function _coordVide(c) { return !c || (!c.adresse && !c.ville && !c.mobile && !c.fixe && !c.email); }
 
@@ -193,18 +202,22 @@
      les valeurs Henrri — l'utilisateur les valide (ou les corrige) en
      cliquant Enregistrer, ce qui les fait entrer dans le stockage habituel. */
   var _henrriClients = [];
+  var _henrriIndex = null;      // nom simplifié → client (premier trouvé)
+  var _henrriCharge = '';       // jeton pour lequel la liste est chargée ou en cours de chargement
   function _henrriToken() {
     return (typeof SYNC !== 'undefined' && SYNC.getToken && SYNC.getToken()) || localStorage.getItem('syncToken') || '';
   }
   function _chargerClientsHenrri() {
     var token = _henrriToken();
-    if (!token) return;
+    if (!token || _henrriCharge === token) return;   // une seule lecture par page
+    _henrriCharge = token;
     fetch('/api/henrri/clients', { headers: { 'Authorization': 'Bearer ' + token } })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (d && d.ok && d.actif && Array.isArray(d.clients)) { _henrriClients = d.clients; _rattraperDevis(); }
+        if (!(d && d.ok)) { _henrriCharge = ''; return; }   // nouvel essai possible
+        if (d.actif && Array.isArray(d.clients)) { _henrriClients = d.clients; _henrriIndex = null; _rattraperDevis(); }
       })
-      .catch(function () {});
+      .catch(function () { _henrriCharge = ''; });
   }
 
   /* Rattrapage des chantiers DÉJÀ importés depuis un devis Henrri sans fiche
@@ -233,12 +246,21 @@
       var h = JSON.parse(localStorage.getItem('heuresdata') || '{}') || {};
       Object.keys(h).forEach(function (k) { if (h[k]) noter(h[k].chantier); });
     } catch (_) {}
+    // Une seule écriture locale pour tous, puis envoi au serveur l'un après l'autre
+    var aFaire = [];
     Object.keys(noms).forEach(function (k) {
-      var nom = noms[k];
-      if (!_coordVide(get(nom))) return;
-      var hc = _henrriMatch(_sansRef(nom));
-      if (hc) definirDepuisHenrri(nom, hc).catch(function () {});
+      if (!_coordVide(get(noms[k]))) return;
+      var hc = _henrriMatch(_sansRef(noms[k]));
+      var coord = hc ? _henrriVersCoord(hc) : null;
+      if (!_coordVide(coord)) aFaire.push({ nom: noms[k], coord: coord });
     });
+    if (!aFaire.length) return;
+    var o = _lire();
+    aFaire.forEach(function (x) { o[x.nom.toUpperCase()] = x.coord; });
+    _ecrire(o);
+    aFaire.reduce(function (p, x) {
+      return p.then(function () { return _envoyerFiche(x.nom, x.coord); });
+    }, Promise.resolve());
   }
   _chargerClientsHenrri();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _chargerClientsHenrri);
@@ -247,7 +269,11 @@
   function _henrriMatch(nom) {
     var cle = _norm(nom);
     if (!cle || !_henrriClients.length) return null;
-    return _henrriClients.find(function (c) { return _norm(c.nom) === cle; }) || null;
+    if (!_henrriIndex) {
+      _henrriIndex = Object.create(null);
+      _henrriClients.forEach(function (c) { var n = _norm(c.nom); if (n && !(n in _henrriIndex)) _henrriIndex[n] = c; });
+    }
+    return _henrriIndex[cle] || null;
   }
   function _henrriVersCoord(c) {
     var tel = String(c.telephone || '');
@@ -281,14 +307,17 @@
     if (!hc) return Promise.resolve({ statut: 'aucun' });
     var coord = _henrriVersCoord(hc);
     if (!coord.adresse && !coord.ville && !coord.mobile && !coord.fixe && !coord.email) return Promise.resolve({ statut: 'aucun' });
-    var nomU = nom.toUpperCase();
-    var o = _lire(); o[nomU] = coord; _ecrire(o);
+    var o = _lire(); o[nom.toUpperCase()] = coord; _ecrire(o);
+    return _envoyerFiche(nom, coord);
+  }
+  /* Envoi d'une fiche au serveur. Promesse : {statut:'ok'|'erreur-serveur'} (jamais rejetée). */
+  function _envoyerFiche(nom, coord) {
     var token = _henrriToken();
     if (!token) return Promise.resolve({ statut: 'erreur-serveur' });
     return fetch('/api/data/coordonnees-chantier', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({ chantier: nomU, coordonnees: coord })
+      body: JSON.stringify({ chantier: nom.toUpperCase(), coordonnees: coord })
     })
       .then(function (r) { return r.json(); })
       .then(function (d) {

@@ -567,33 +567,99 @@ function _clientsPlanning() {
   });
 }
 
-/* ── 2. Rapprochement planning ↔ Henrri ── */
-function _raisonsDoublon(p, h) {
+/* ── 2. Rapprochement planning ↔ Henrri ──
+   PERFORMANCE : tout ce qui sert à comparer (mots, téléphone, e-mail, adresse) est calculé
+   UNE fois par client (_profil), et un index donne directement les fiches Henrri ayant au moins
+   un point commun. Comparer chaque client à toute la base figeait le navigateur
+   (« Pages ne répondant pas ») dès quelques centaines de clients. */
+function _profil(c) {
+  const mots = _mots(c.nom), colle = _cle(c.nom).replace(/ /g, '');
+  let masque = 0;                                   // lettres présentes (bits), pour écarter vite
+  for (let i = 0; i < colle.length; i++) { const k = colle.charCodeAt(i); masque |= 1 << (k >= 65 ? k - 65 : 26 + (k - 48) % 6); }
+  return { mots, cleMots: mots.join(' '), cleTriee: [...mots].sort().join(' '), colle, masque,
+           tel: _tel(c.telephone), email: String(c.email || '').trim().toLowerCase(), adr: _norm(c.adresse) };
+}
+function _nbBits(n) { let k = 0; while (n) { n &= n - 1; k++; } return k; }
+/* Indices « forts » : mots du nom, téléphone, e-mail, adresse */
+function _raisonsFortes(p, h) {
   const r = [];
   let score = 0;
-  const mp = _mots(p.nom), mh = _mots(h.nom);
-  const kp = mp.join(' '), kh = mh.join(' ');
-  if (kp && kh && kp !== kh && [...mp].sort().join(' ') === [...mh].sort().join(' ')) { r.push('mêmes mots, ordre différent'); score += 3; }
+  const mp = p.mots, mh = h.mots, kp = p.cleMots, kh = h.cleMots;
+  if (kp && kh && kp !== kh && p.cleTriee === h.cleTriee) { r.push('mêmes mots, ordre différent'); score += 3; }
   else if (kp && kh && kp === kh) { r.push('même nom (hors SARL, M., Mme…)'); score += 3; }
   else if (mp.length && mh.length) {
     const [petit, grand] = mp.length <= mh.length ? [mp, mh] : [mh, mp];
     if (petit.some(t => t.length >= 3) && petit.every(t => grand.includes(t))) { r.push('nom inclus dans l’autre'); score += 2; }
   }
-  const tp = _tel(p.telephone), th = _tel(h.telephone);
-  if (tp && th && tp === th) { r.push('même téléphone'); score += 3; }
-  const ep = String(p.email || '').trim().toLowerCase(), eh = String(h.email || '').trim().toLowerCase();
-  if (ep && eh && ep === eh) { r.push('même e-mail'); score += 3; }
-  const ap = _norm(p.adresse), ah = _norm(h.adresse);
-  if (ap.length >= 6 && ap === ah) { r.push('même adresse'); score += 2; }
-  const a = _cle(p.nom).replace(/ /g, ''), b = _cle(h.nom).replace(/ /g, '');
-  if (!r.length && Math.min(a.length, b.length) >= 5) {
-    const sim = 1 - _distance(a, b) / Math.max(a.length, b.length);
-    if (sim >= 0.85) { r.push('orthographe proche'); score += 1; }
-  }
+  if (p.tel && p.tel === h.tel) { r.push('même téléphone'); score += 3; }
+  if (p.email && p.email === h.email) { r.push('même e-mail'); score += 3; }
+  if (p.adr.length >= 6 && p.adr === h.adr) { r.push('même adresse'); score += 2; }
   return { raisons: r, score };
+}
+/* Orthographe proche : seulement en dernier recours (aucun indice fort) */
+function _orthographeProche(p, h) {
+  const a = p.colle, b = h.colle, max = Math.max(a.length, b.length);
+  if (Math.min(a.length, b.length) < 5) return false;
+  const ecart = Math.floor(max * 0.15 + 1e-9);      // nombre de lettres différentes toléré
+  if (Math.abs(a.length - b.length) > ecart || _nbBits(p.masque ^ h.masque) > 2 * ecart) return false;
+  return 1 - _distance(a, b) / max >= 0.85;
+}
+function _indexHenrri(henrri) {
+  const idx = new Map();
+  const poser = (k, n) => { const l = idx.get(k); if (!l) idx.set(k, [n]); else if (l[l.length - 1] !== n) l.push(n); };
+  const profils = henrri.map((h, n) => {
+    const f = _profil(h);
+    f.mots.forEach(m => poser('N' + m, n));
+    if (f.tel) poser('T' + f.tel, n);
+    if (f.email) poser('E' + f.email, n);
+    if (f.adr.length >= 6) poser('A' + f.adr, n);
+    return f;
+  });
+  return { idx, profils };
+}
+/* Meilleur doublon Henrri d'un client du planning (à score égal : le premier de la base) */
+function _meilleurDoublon(p, henrri, index, estDistinct) {
+  const f = _profil(p), candidats = new Set();
+  const prendre = k => (index.idx.get(k) || []).forEach(n => candidats.add(n));
+  f.mots.forEach(m => prendre('N' + m));
+  if (f.tel) prendre('T' + f.tel);
+  if (f.email) prendre('E' + f.email);
+  if (f.adr.length >= 6) prendre('A' + f.adr);
+  let meilleur = null;
+  [...candidats].sort((a, b) => a - b).forEach(n => {
+    const d = _raisonsFortes(f, index.profils[n]);
+    if (!d.raisons.length || (meilleur && d.score <= meilleur.score) || estDistinct(henrri[n])) return;
+    meilleur = { plan: p, henrri: henrri[n], ...d };
+  });
+  if (meilleur) return meilleur;
+  for (let n = 0; n < henrri.length; n++) {
+    if (_orthographeProche(f, index.profils[n]) && !estDistinct(henrri[n]))
+      return { plan: p, henrri: henrri[n], raisons: ['orthographe proche'], score: 1 };
+  }
+  return null;
+}
+
+/* Empreinte des données utilisées : évite de tout recalculer quand rien n'a changé. */
+const CLES_BASE = ['heuresdata', 'previsionnel_data', 'coordonneesChantiersdata', 'entreprisedata'];
+let _baseFaite = null;
+function _entreesBase() {
+  return [...CLES_BASE.map(k => localStorage.getItem(k)), _clientsHenrri, _chantiersMobile];
+}
+/* Rafraîchissement « si nécessaire » (retour sur la fenêtre, fiche modifiée). */
+function rafraichirBase() {
+  const e = _entreesBase();
+  if (_baseFaite && e.every((v, i) => v === _baseFaite[i])) return;
+  construireBase();
+  filtrerClients();
+}
+let _minuteurBase = null;
+function rafraichirBaseBientot() {       // plusieurs demandes rapprochées = un seul calcul
+  clearTimeout(_minuteurBase);
+  _minuteurBase = setTimeout(rafraichirBase, 80);
 }
 
 function construireBase() {
+  _baseFaite = _entreesBase();
   const dec = _decisions();
   const distincts = new Set(dec.distincts);
   const planning = _clientsPlanning();
@@ -616,14 +682,10 @@ function construireBase() {
   // Doublons probables : planning seul ↔ Henrri, hors paires déclarées distinctes
   _doublons = [];
   const _masquesDbl = new Set(dec.masques || []);
+  const index = _indexHenrri(henrri);
   seuls.forEach(p => {
     if (_masquesDbl.has('P:' + p.cle)) return;     // client supprimé (masqué) : plus de doublon signalé
-    let meilleur = null;
-    henrri.forEach(h => {
-      if (distincts.has(p.cle + '|' + h.id)) return;
-      const d = _raisonsDoublon(p, h);
-      if (d.raisons.length && (!meilleur || d.score > meilleur.score)) meilleur = { plan: p, henrri: h, ...d };
-    });
+    const meilleur = _meilleurDoublon(p, henrri, index, h => distincts.has(p.cle + '|' + h.id));
     if (meilleur) _doublons.push(meilleur);
   });
   _doublons.sort((x, y) => y.score - x.score);
@@ -658,9 +720,14 @@ function construireBase() {
     chantiers: p.chantiers, derniere: p.derniere, doublon: enDoublon.has(p.cle)
   }));
   liste.forEach(c => { c.incomplet = !c.adresse && !c.ville && !c.telephone && !c.email; });
-  liste.sort((a, b) => _norm(a.nom).localeCompare(_norm(b.nom), 'fr'));
+  const comparer = new Intl.Collator('fr').compare;
+  liste.forEach(c => { c.tri = _norm(c.nom); });
+  liste.sort((a, b) => comparer(a.tri, b.tri));
   const masques = new Set(dec.masques || []);
-  liste.forEach(c => { c.k = _cleClient(c); c.masque = masques.has(c.k); });
+  liste.forEach((c, i) => {
+    c.i = i; c.k = _cleClient(c); c.masque = masques.has(c.k);
+    c.rech = [c.nom, c.ville, c.email, c.telephone, ...c.chantiers].map(_norm).join('\n');   // texte de recherche
+  });
   _clients = liste;
   // La sélection ne garde que des clients encore présents
   const presents = new Set(liste.map(c => c.k));
@@ -679,9 +746,12 @@ function _modeGarageClients() {
       : !!(_lire('syncOptions', {}) || {}).garage;
   } catch (_) { return false; }
 }
+let _vehMemo = null;              // { brut, jour, res } : recalculé seulement si le planning a changé
 function _infosVehicules() {
-  const h = _lire('heuresdata', {}) || {};
+  const brut = localStorage.getItem('heuresdata');
   const auj = new Date().toISOString().slice(0, 10);
+  if (_vehMemo && _vehMemo.brut === brut && _vehMemo.jour === auj) return _vehMemo.res;
+  const h = _lire('heuresdata', {}) || {};
   const res = {};   // IMMAT -> { client, marque, km, vin, dClient…, derniereDate, derniereOp, prochaineDate, prochaineOp }
   Object.keys(h).forEach(k => {
     const e = h[k];
@@ -698,6 +768,7 @@ function _infosVehicules() {
     if (d <= auj) { if (!r.derniereDate || d > r.derniereDate || (d === r.derniereDate && e.operation)) { r.derniereDate = d; r.derniereOp = e.operation || r.derniereOp || ''; } }
     else if (!r.prochaineDate || d < r.prochaineDate) { r.prochaineDate = d; r.prochaineOp = e.operation || ''; }
   });
+  _vehMemo = { brut, jour: auj, res };
   return res;
 }
 /* Infos véhicule d'une ligne client : premier véhicule (chantier) connu du groupe */
@@ -718,7 +789,40 @@ function _majEnteteClients(garage) {
     : '<th>Nom</th><th>Adresse</th><th>Ville</th><th>Téléphone</th><th>Email</th><th>Dernière intervention</th><th></th>');
 }
 
-/* ── Affichage ── */
+/* ── Affichage ──
+   Les lignes sont affichées par tranches : les suivantes s'ajoutent en descendant dans la
+   page. Recherche, filtres, compteurs et « tout sélectionner » portent sur TOUTE la liste. */
+const TRANCHE = 100;
+let _nbAffiches = TRANCHE;
+let _vueCle = '';                 // recherche + filtre en cours : on repart du début s'ils changent
+let _guetteur = null;
+function afficherSuite() {
+  const debut = _nbAffiches;
+  if (debut >= _visibles.length) return;
+  _nbAffiches = debut + TRANCHE;
+  document.getElementById('tbody-clients').insertAdjacentHTML('beforeend', _lignesClients(_visibles.slice(debut, _nbAffiches), _modeGarageClients()));
+  _majSuite();
+}
+function _majSuite() {
+  let z = document.getElementById('clients-suite');
+  if (!z) {
+    z = document.createElement('div');
+    z.id = 'clients-suite';
+    z.style.cssText = 'text-align:center;padding:14px;color:#64748b;font-size:0.85rem;';
+    const table = document.getElementById('tbody-clients').closest('table');
+    table.parentNode.insertBefore(z, table.nextSibling);
+    // La liste peut défiler dans son propre cadre : on surveille ce cadre (sinon la page)
+    let cadre = table.parentNode;
+    while (cadre && cadre !== document.body && !/(auto|scroll)/.test(getComputedStyle(cadre).overflowY)) cadre = cadre.parentNode;
+    if ('IntersectionObserver' in window)
+      _guetteur = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) afficherSuite(); },
+        { root: cadre && cadre !== document.body ? cadre : null, rootMargin: '600px' });
+  }
+  const reste = _visibles.length - _nbAffiches;
+  z.style.display = reste > 0 ? '' : 'none';
+  z.innerHTML = reste > 0 ? `${_nbAffiches} clients affichés sur ${_visibles.length} <button type="button" class="btn-mini" onclick="afficherSuite()">Afficher la suite</button>` : '';
+  if (_guetteur) { _guetteur.disconnect(); if (reste > 0) _guetteur.observe(z); }   // relancé après chaque tranche
+}
 function rendreClients(liste) {
   const tbody = document.getElementById('tbody-clients');
   const garage = _modeGarageClients();
@@ -730,8 +834,12 @@ function rendreClients(liste) {
       : 'Aucun client pour l’instant. Ils apparaîtront ici dès qu’un chantier sera saisi dans le planning ou le prévisionnel' + (_henrriActif ? ', ou après « Actualiser depuis Henrri ».' : '.')) + '</td></tr>';
     return;
   }
-  tbody.innerHTML = liste.map(c => {
-    const i = _clients.indexOf(c);
+  tbody.innerHTML = _lignesClients(liste.slice(0, _nbAffiches), garage);
+}
+function _lignesClients(liste, garage) {
+  const bonsActifs = _bonsActifs();
+  return liste.map(c => {
+    const i = c.i;
     const badge = c.source === 'mixte' ? '<span class="badge-src b-mixte" title="Présent dans Henrri et dans le planning">Henrri + planning</span>'
                 : c.source === 'henrri' ? '<span class="badge-src b-henrri">Henrri</span>'
                 : c.importe ? '<span class="badge-src b-import" title="Client importé depuis un fichier">Fichier importé</span>'
@@ -746,7 +854,7 @@ function rendreClients(liste) {
     // la fenêtre est pré-remplie avec ses coordonnées Henrri.
     const completer = (window.Coord && Coord.ouvrir && (nb || c.source !== 'planning'))
       ? `<button type="button" class="btn-mini" onclick="completerFiche(${i})" title="${c.source === 'planning' ? "Renseigner l'adresse et les téléphones" : 'Voir / corriger la fiche (pré-remplie depuis Henrri)'}">📍 ${c.incomplet ? 'Compléter' : 'Fiche'}</button>` : '';
-    const nbEq = _bonsActifs() ? _equipementsDe(c).length : -1;
+    const nbEq = bonsActifs ? _equipementsDe(c).length : -1;
     const equip = nbEq < 0 ? '' : `<button type="button" class="btn-mini btn-equip" onclick="ouvrirEquipements(${i})" title="Parc d'équipements du client">🔧 ${nbEq ? nbEq + ' équip.' : 'Équip.'}</button>`;
     const coche = _selection.has(c.k);
     const msq = c.masque ? '<span class="badge-src b-masque">supprimé</span>' : '';
@@ -807,9 +915,11 @@ function rendreClients(liste) {
 }
 
 function filtrerClients() {
-  if (_modeGarageClients()) _infosVeh = _infosVehicules();   // recherche sur client / véhicule
+  const garage = _modeGarageClients();
+  if (garage) _infosVeh = _infosVehicules();   // recherche sur client / véhicule
   const terme = _norm(document.getElementById('recherche-client').value || '');
   const f = (document.getElementById('filtre-source') || {}).value || '';
+  if (_vueCle !== f + '|' + terme) { _vueCle = f + '|' + terme; _nbAffiches = TRANCHE; }
   _visibles = _clients.filter(c => {
     if (f === 'masques') { if (!c.masque) return false; }
     else if (c.masque) return false;                 // clients supprimés : seulement via le filtre dédié
@@ -819,12 +929,12 @@ function filtrerClients() {
     if (f === 'incomplet' && !c.incomplet) return false;
     if (f === 'doublon'   && !c.doublon) return false;
     if (!terme) return true;
-    const v = _modeGarageClients() ? (_vehDe(c, _infosVeh) || {}) : {};
-    return _norm(c.nom).includes(terme) || _norm(c.ville).includes(terme) || _norm(c.email).includes(terme)
-        || c.chantiers.some(ch => _norm(ch).includes(terme))
-        || _norm(v.client).includes(terme) || _norm(v.marque).includes(terme) || _norm(v.vin).includes(terme) || _norm(c.telephone).includes(terme);
+    if (c.rech.includes(terme)) return true;
+    const v = garage ? _vehDe(c, _infosVeh) : null;
+    return !!v && (_norm(v.client).includes(terme) || _norm(v.marque).includes(terme) || _norm(v.vin).includes(terme));
   });
   rendreClients(_visibles);
+  _majSuite();
   _majInfo();
   _majBarreSelection();
 }
@@ -1009,12 +1119,12 @@ function completerFiche(i) {
   try {
     localStorage.setItem = function (cle, val) {
       const r = _setPrec.apply(this, arguments);
-      if (cle === 'coordonneesChantiersdata') setTimeout(() => { construireBase(); filtrerClients(); }, 0);
+      if (cle === 'coordonneesChantiersdata') rafraichirBaseBientot();
       return r;
     };
   } catch (_) {}
 })();
-window.addEventListener('focus', () => { construireBase(); filtrerClients(); });
+window.addEventListener('focus', rafraichirBaseBientot);
 
 /* ── Chantiers ajoutés sur mobile (pointages non prévus, 12 derniers mois) ── */
 async function chargerChantiersMobile() {
@@ -1073,7 +1183,14 @@ function _derniereClient(c) {
   if (_equipements.length) _equipementsDe(c).forEach(e => { if ((e.derniereIntervention || '') > d) d = e.derniereIntervention; });
   return d;
 }
-function _equipementsDe(c) { const k = _cle(c.nom); return _equipements.filter(e => e.clientCle === k); }
+let _eqIndex = null, _eqIndexDe = null;      // équipements rangés par client (refait si la liste change)
+function _equipementsDe(c) {
+  if (_eqIndexDe !== _equipements) {
+    _eqIndexDe = _equipements; _eqIndex = new Map();
+    _equipements.forEach(e => { const l = _eqIndex.get(e.clientCle); if (l) l.push(e); else _eqIndex.set(e.clientCle, [e]); });
+  }
+  return _eqIndex.get(_cle(c.nom)) || [];
+}
 
 async function chargerEquipements() {
   if (!_bonsActifs()) { _equipements = []; return; }
