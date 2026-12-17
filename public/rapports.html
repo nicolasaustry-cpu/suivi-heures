@@ -834,6 +834,7 @@ async function extraireReal() {
    GÉNÉRATION GLOBALE
 ═══════════════════════════ */
 async function genererRapport() {
+  Object.keys(_agregeAnnee).forEach(a => delete _agregeAnnee[a]);   // heures réalisées relues sur le serveur
   lignesPrev = extrairePrev();
   lignesReal = await extraireReal();
 
@@ -892,11 +893,25 @@ function appliquerEtAfficher() {
   setTimeout(ajusterHauteur, 50);
 }
 
-/* Encart "Heures prévues" à droite de la Synthèse réalisée.
+/* Encart "Heures prévues dans le devis" à droite de la Synthèse réalisée.
    N'apparaît QUE si un filtre chantier est appliqué (filtresActifs.chantier ≠ null).
-   Affiche la somme des heures prévues (page Prévisionnel) pour les chantiers cochés,
-   tous mois confondus. */
-function majEncartPrevus() {
+   Même lecture que « Chantiers > 100 % » du tableau de bord :
+     · devis   = heures du Prévisionnel, tous mois confondus, lignes de devis seulement
+                 (ni jaunes = remontées du planning, ni bleues = ajoutées sur mobile) ;
+     · réalisé = CUMUL du chantier, tous salariés, jusqu'à la fin du mois de la période
+                 affichée — et non les seules heures de la période, qui masquaient un
+                 dépassement commencé les mois précédents. */
+const _agregeAnnee = {};   // cache par année, vidé à chaque génération du rapport
+function _chargerAgrege(an) {
+  if (_agregeAnnee[an]) return _agregeAnnee[an];
+  const token = localStorage.getItem('syncToken');
+  return _agregeAnnee[an] = !token ? Promise.resolve(null)
+    : fetch('/api/saisies/agrege/' + an, { headers: { 'Authorization': 'Bearer ' + token } })
+        .then(r => r.json()).then(j => (j && j.ok) ? (j.mois || {}) : null).catch(() => null);
+}
+let _encartSeq = 0;
+async function majEncartPrevus() {
+  const seq = ++_encartSeq;
   const encart = document.getElementById('synth-prevu-encart');
   const btnFiche = document.getElementById('btn-fiche-chantier');
   const f = filtresActifs.chantier;
@@ -912,37 +927,57 @@ function majEncartPrevus() {
   // saisi "Chantier X" à un endroit et "CHANTIER X" à un autre.
   const _clefCh = s => (s || '').toString().trim().replace(/\s+/g, ' ').toUpperCase();
   const fNorm = new Set([...f].map(_clefCh));
-  let totalH = 0;
+  const devis = {}, real = {}, annees = new Set();
+  const fin = (_periodeFin || _isoJour(new Date())).slice(0, 7);
+  annees.add(fin.slice(0, 4)); annees.add(String(+fin.slice(0, 4) - 1));
   try {
     const data = JSON.parse(localStorage.getItem('previsionnel_data') || '{}');
     for (const annee in data) {
       const mois12 = data[annee];
       if (!mois12) continue;
+      if (/^\d{4}$/.test(annee) && annee <= fin.slice(0, 4)) annees.add(annee);
       for (const m in mois12) {
         const liste = mois12[m]?.chantiers;
         if (!Array.isArray(liste)) continue;
         liste.forEach(c => {
-          if (c && c.client && fNorm.has(_clefCh(c.client))) {
-            totalH += parseFloat(c.hPrevues) || 0;
-          }
+          if (!c || !c.client || c._depuisPlanning || c._depuisMobile) return;
+          const k = _clefCh(c.client);
+          if (fNorm.has(k)) devis[k] = (devis[k] || 0) + (parseFloat(c.hPrevues) || 0);
         });
       }
     }
   } catch (_) {}
-  const heures = Math.floor(totalH);
-  const mins   = Math.round((totalH - heures) * 60);
-  document.getElementById('encart-prevu-total').textContent =
-    mins > 0 ? `${heures} h ${String(mins).padStart(2,'0')}` : `${heures} h`;
-  document.getElementById('encart-prevu-sous').textContent =
-    f.size === 1 ? '1 chantier' : f.size + ' chantiers';
 
-  // Couleur du pavé selon le ratio réalisé / prévu
-  //   < 90 %  → vert (fond vert clair, texte vert foncé)
-  //   90–100 % → orange
-  //   > 100 % → rouge
-  const totalReal = realVisible.reduce((s, l) => s + (parseFloat(l.heures) || 0), 0);
+  const lots = await Promise.all([...annees].map(_chargerAgrege));
+  if (seq !== _encartSeq) return;          // filtre changé entre-temps
+  const dispo = lots.every(l => l);
+  lots.forEach(mois => Object.keys(mois || {}).forEach(ym => {
+    if (ym > fin) return;
+    const pc = mois[ym].realParChantier || mois[ym].parChantier || {};
+    Object.keys(pc).forEach(n => {
+      const k = _clefCh(n);
+      if (fNorm.has(k)) real[k] = (real[k] || 0) + (parseFloat(pc[n]) || 0);
+    });
+  }));
+
+  const somme = o => Object.values(o).reduce((a, b) => a + b, 0);
+  const fmt = h => (Math.round(h * 10) / 10).toString().replace('.', ',') + ' h';
+  const totalH = somme(devis), totalReal = somme(real);
+  const detail = (d, r) => fmt(r) + (d > 0 ? ' · ' + Math.round(r / d * 100) + ' % du devis' : ' · sans devis');
+  document.getElementById('encart-prevu-total').textContent = fmt(totalH);
+  const lignes = [f.size === 1 ? '1 chantier' : f.size + ' chantiers',
+                  dispo ? 'Réalisé cumulé : ' + detail(totalH, totalReal) : 'Réalisé cumulé indisponible'];
+  if (dispo && f.size > 1 && f.size <= 4) [...fNorm].forEach(k =>
+    lignes.push(`${k} : ${fmt(real[k] || 0)} / ` + (devis[k] > 0 ? fmt(devis[k]) : 'sans devis')));
+  const sous = document.getElementById('encart-prevu-sous');
+  sous.innerHTML = lignes.map(l => '<div>' + escapeHtmlRapport(l) + '</div>').join('');
+  encart.title = 'Devis total du chantier, comparé à toutes ses heures réalisées (déplacement compris, hors SAV et autres exclusions) jusqu\'à fin '
+    + libelleMoisCourt(fin) + ', quels que soient le salarié et la date de début choisis.';
+
+  // Couleur du pavé selon le ratio réalisé cumulé / devis :
+  //   < 90 % → vert, 90–100 % → orange, > 100 % → rouge
   let bg = '', fg = '';
-  if (totalH > 0) {
+  if (dispo && totalH > 0) {
     const ratio = (totalReal / totalH) * 100;
     if (ratio < 90)        { bg = '#dcfce7'; fg = '#15803d'; }
     else if (ratio <= 100) { bg = '#ffedd5'; fg = '#c2410c'; }
@@ -952,8 +987,7 @@ function majEncartPrevus() {
   const tit = encart.querySelector('.encart-titre');
   if (tit) tit.style.color = fg;
   document.getElementById('encart-prevu-total').style.color = fg;
-  document.getElementById('encart-prevu-sous').style.color  = fg;
-
+  sous.style.color = fg;
   encart.style.display = 'flex';
 }
 
@@ -999,7 +1033,8 @@ function afficherSynthese(type, lignes) {
   const titreEl  = document.getElementById('synth-titre-' + type);
 
   const chActifs = filtresActifs.chantier;
-  titreEl.textContent = (chActifs && chActifs.size === 1) ? [...chActifs][0] : 'Tous les chantiers';
+  titreEl.textContent = !(chActifs && chActifs.size) ? 'Tous les chantiers'
+    : chActifs.size === 1 ? [...chActifs][0] : chActifs.size + ' chantiers sélectionnés';
 
   if (!lignes.length) {
     tbody.innerHTML = '';

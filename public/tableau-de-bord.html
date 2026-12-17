@@ -1750,8 +1750,9 @@ function tdbPrevisionnelMois(annee, mois) {
                  lignes de DEVIS uniquement : les lignes jaunes (remontées du planning) et
                  bleues (ajoutées sur mobile) portent les heures planifiées / pointées d'un
                  seul mois, pas un devis. Un chantier sans devis n'est donc pas comparé ;
-     · réalisé = somme des heures pointées sur le chantier, tous mois
-                 jusqu'à la fin du mois de référence inclus.
+     · réalisé = somme des heures pointées sur le chantier, déplacement compris et
+                 hors créneaux exclus (SAV…), tous mois jusqu'à la fin du mois de
+                 référence inclus.
    C'est la même lecture que la page Rapports (« Heures prévues dans le devis »). */
 async function tdbCumulsChantiers(refDate) {
   let data = {};
@@ -1788,7 +1789,7 @@ async function tdbCumulsChantiers(refDate) {
   lots.forEach(function (mois) {
     Object.keys(mois || {}).forEach(function (ym) {
       if (ym > ymRef) return;                       // rien après le mois de référence
-      const pc = (mois[ym] && mois[ym].parChantier) || {};
+      const pc = (mois[ym] && (mois[ym].realParChantier || mois[ym].parChantier)) || {};
       Object.keys(pc).forEach(function (nom) {
         const n = String(nom).trim().toUpperCase();
         const h = parseFloat(pc[nom]) || 0;

@@ -1743,7 +1743,12 @@ router.get("/notes-chantiers", verifyToken, async (req, res) => {
 /* ── Agrégats d'une année, pour le tableau de bord ──
    GET /api/saisies/agrege/:annee
    → { ok, annee, mois: { "2026-07": { heures, interventions, trajets,
-                                       deplacementMin, parChantier } } }
+                                       deplacementMin, parChantier,
+                                       realParChantier } } }
+   parChantier     : temps sur chantier seul (historique) ;
+   realParChantier : même lecture que la page Rapports, à comparer au devis :
+                     temps sur chantier + déplacement, hors créneaux « exclu du calcul »
+                     du planning (SAV, fournisseur, RDV client…).
 
    Raison d'être : le tableau de bord a besoin des DURÉES de douze mois, pas
    du contenu des saisies. Or « GET /:mois » renvoie les documents complets,
@@ -1764,14 +1769,24 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
 
     const saisies = await Saisie.find(
       { clientId, date: { $regex: `^${annee}-` } },
-      { date: 1, "chantiers.nom": 1, "chantiers.dureeMin": 1, "chantiers.deplacement": 1 }
+      { date: 1, salarieId: 1, "chantiers.nom": 1, "chantiers.dureeMin": 1, "chantiers.deplacement": 1 }
     ).lean();
+
+    // Créneaux exclus du planning : « salarié|date|NOM » (même clé que rapports.html)
+    const Donnees = (await import("../models/donnees.js")).default;
+    const doc = await Donnees.findOne({ clientId }, { heures: 1 }).lean();
+    const exclus = new Set();
+    for (const [k, e] of Object.entries((doc && doc.heures) || {})) {
+      if (!e || !e.exclu || !e.chantier) continue;
+      const mm = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
+      if (mm && mm[2] === annee) exclus.add(`${mm[1]}|${mm[2]}-${mm[3]}-${mm[4]}|${String(e.chantier).trim().toUpperCase()}`);
+    }
 
     const mois = {};
     for (const s of saisies) {
       if (typeof s.date !== "string" || s.date.length < 7) continue;
       const ym = s.date.substring(0, 7);
-      if (!mois[ym]) mois[ym] = { heures: 0, interventions: 0, trajets: 0, deplacementMin: 0, parChantier: {} };
+      if (!mois[ym]) mois[ym] = { heures: 0, interventions: 0, trajets: 0, deplacementMin: 0, parChantier: {}, realParChantier: {} };
       const m = mois[ym];
       for (const c of (s.chantiers || [])) {
         const nom = String(c.nom || "").trim().toUpperCase();
@@ -1783,6 +1798,8 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
         m.deplacementMin += d;
         if (d > 0) m.trajets += 1;
         m.parChantier[nom] = (m.parChantier[nom] || 0) + h;
+        if (!exclus.has(`${s.salarieId}|${s.date}|${nom}`))
+          m.realParChantier[nom] = (m.realParChantier[nom] || 0) + h + d / 60;
       }
     }
     /* Arrondi au centième : évite de transporter des flottants à quinze décimales. */
@@ -1790,6 +1807,7 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
     for (const ym of Object.keys(mois)) {
       mois[ym].heures = r2(mois[ym].heures);
       for (const n of Object.keys(mois[ym].parChantier)) mois[ym].parChantier[n] = r2(mois[ym].parChantier[n]);
+      for (const n of Object.keys(mois[ym].realParChantier)) mois[ym].realParChantier[n] = r2(mois[ym].realParChantier[n]);
     }
     res.json({ ok: true, annee, mois });
   } catch (err) {
