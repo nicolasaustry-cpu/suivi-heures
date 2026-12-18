@@ -24,6 +24,7 @@ import scanPiecesRoutes from "./routes/scanPieces.js";
 import { planifierSauvegardeQuotidienne } from "./jobs/backupQuotidien.js";
 import { planifierRappelsRdv } from "./jobs/rappelsRdv.js";
 import { planifierSynchroReservio } from "./jobs/syncReservio.js";
+import { planifierRappelFinEssai } from "./jobs/rappelFinEssai.js";
 
 dotenv.config();
 
@@ -131,6 +132,9 @@ planifierRappelsRdv();
 
 // Synchronisation Reservio → planning (clients ayant activé la connexion, toutes les 15 min)
 planifierSynchroReservio();
+
+// Rappel de fin d'essai par e-mail, 15 jours avant l'expiration (chaque jour 9 h 37, Europe/Paris)
+planifierRappelFinEssai();
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`🚀 Serveur lancé sur le port ${PORT}`));

@@ -14,7 +14,8 @@ const licenceSchema = new mongoose.Schema({
   notes:           { type: String, default: "" },
   prescripteur:    { type: String, default: "", uppercase: true, trim: true },  // identifiant du prescripteur rattaché
   marquePartenaire:{ type: Boolean, default: false },                            // marque blanche : masque "Volitis", affiche le logo du prescripteur
-  logoPartenaire:  { type: String,  default: "" }                               // logo du prescripteur (image en data URL base64)
+  logoPartenaire:  { type: String,  default: "" },                              // logo du prescripteur (image en data URL base64)
+  rappelFinEssai:  { type: Date,    default: null }                             // date d'envoi du rappel J-15 de fin d'essai (jobs/rappelFinEssai.js)
 });
 
 export default mongoose.model("Licence", licenceSchema);

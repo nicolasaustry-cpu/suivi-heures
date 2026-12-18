@@ -572,3 +572,74 @@ export async function envoyerMailInvitationPrescripteur({ email, nomEntreprise, 
   }
   return true;
 }
+
+// ════════════════ RAPPEL DE FIN D'ESSAI (J-15) ════════════════
+// Envoyé une seule fois par le job quotidien server/jobs/rappelFinEssai.js.
+// Rappelle la démarche pour confirmer l'abonnement : commande depuis l'espace
+// (menu Contrat › Tarifs › Commander), signature du contrat en ligne, virement.
+// La commande doit partir de l'espace connecté pour être rattachée au compte d'essai.
+// « Répondre » écrit à Volitis.
+export async function envoyerMailRappelFinEssai({ email, nomClient, code, dateExpiration, garage = false }) {
+  const appUrl = (process.env.APP_URL || "https://suivi-heures.volitis.net").replace(/\/+$/, "");
+  const fin  = _fmtDate(dateExpiration);
+  const nom  = (nomClient || "").trim();
+  const pageTarifs = garage ? "tarifs-garage.html" : "tarifs.html";
+  const etapes = [
+    ["Connectez-vous à votre espace, de préférence sur ordinateur", `Rendez-vous sur ${appUrl.replace(/^https?:\/\//, "")} avec votre code d'accès <b>${_esc(code)}</b>.`],
+    ["Ouvrez le menu Contrat › Tarifs", "Choisissez votre formule et cliquez sur « Commander »."],
+    ["Saisissez votre SIRET", "Vos coordonnées se remplissent automatiquement : vérifiez-les, ainsi que le récapitulatif."],
+    ["Signez votre contrat en ligne", "Cliquez sur « ✍️ Signer ma commande » : le contrat complet s'affiche, vous le lisez et le signez électroniquement."],
+    ["Réglez par virement", "Les coordonnées bancaires s'affichent aussitôt et vous sont envoyées par e-mail avec la confirmation de signature. Votre abonnement est activé dès réception du règlement."]
+  ];
+
+  const corps = `
+    <p style="font-size:15px;line-height:1.6;color:#334155;margin:0 0 14px;">Bonjour${nom ? " " + _esc(nom) : ""},</p>
+    <p style="font-size:15px;line-height:1.6;color:#334155;margin:0 0 14px;">
+      Nous espérons que vos premières semaines avec Suiv'Heures vous donnent satisfaction !
+      Votre essai gratuit se termine le <b style="color:#0f3a8a;">${_esc(fin)}</b>.
+      Pour continuer sans interruption, avec toutes vos données et vos réglages, il vous suffit de confirmer votre abonnement :
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 18px;">
+      ${etapes.map(([t, d], i) => `<tr>
+        <td style="width:34px;vertical-align:top;padding:8px 0;">
+          <div style="width:26px;height:26px;line-height:26px;border-radius:50%;background:#0f3a8a;color:#fff;text-align:center;font-weight:bold;font-size:13px;">${i + 1}</div>
+        </td>
+        <td style="vertical-align:top;padding:8px 0;font-size:14px;line-height:1.55;color:#334155;">
+          <b style="color:#0f3a8a;">${_esc(t)}</b><br>${d.includes("<b>") ? d : _esc(d)}
+        </td></tr>`).join("")}
+    </table>
+    <p style="font-size:14px;line-height:1.6;color:#334155;margin:0 0 6px;">
+      ⚠️ Passez bien par votre espace connecté : c'est ce qui rattache votre commande à votre compte d'essai.
+    </p>
+    ${_bouton("Ouvrir mon espace Suiv'Heures", appUrl)}
+    <p style="font-size:13px;line-height:1.6;color:#64748b;margin:10px 0 18px;">
+      Pour consulter les tarifs avant de vous connecter : <a href="${_esc(appUrl + "/" + pageTarifs)}" style="color:#0f3a8a;">${_esc(appUrl.replace(/^https?:\/\//, "") + "/" + pageTarifs)}</a>
+    </p>
+    <p style="font-size:15px;line-height:1.6;color:#334155;margin:0 0 14px;">
+      Une question sur les formules, le contrat ou le paramétrage ? Répondez simplement à ce message : nous vous répondons avec plaisir.
+    </p>
+    <p style="font-size:15px;line-height:1.6;color:#334155;margin:0;">
+      Merci de votre confiance, et à très bientôt.<br><br>
+      Bien cordialement,<br>
+      <b>Nicolas Austry</b><br>
+      Volitis – Suiv'Heures
+    </p>`;
+
+  const text =
+    `Bonjour${nom ? " " + nom : ""},\n\n` +
+    `Nous espérons que vos premières semaines avec Suiv'Heures vous donnent satisfaction !\n` +
+    `Votre essai gratuit se termine le ${fin}.\n` +
+    `Pour continuer sans interruption, avec toutes vos données et vos réglages, il vous suffit de confirmer votre abonnement :\n\n` +
+    etapes.map(([t, d], i) => `${i + 1}. ${t}\n   ${d.replace(/<[^>]+>/g, "")}`).join("\n") +
+    `\n\nPassez bien par votre espace connecté : c'est ce qui rattache votre commande à votre compte d'essai.\n` +
+    `Votre espace : ${appUrl}\nLes tarifs : ${appUrl}/${pageTarifs}\n\n` +
+    `Une question sur les formules, le contrat ou le paramétrage ? Répondez simplement à ce message.\n\n` +
+    `Merci de votre confiance, et à très bientôt.\n\nBien cordialement,\nNicolas Austry\nVolitis – Suiv'Heures`;
+
+  return _envoyerResend({
+    to: email,
+    subject: `Votre essai Suiv'Heures se termine le ${fin} : comment confirmer votre abonnement`,
+    html: _gabarit("Votre essai se termine le " + fin, corps),
+    text
+  });
+}
