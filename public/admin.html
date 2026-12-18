@@ -472,6 +472,14 @@
           <input id="p-email" type="email" placeholder="contact@cabinet-x.fr" style="width:210px;">
         </div>
         <div>
+          <label>Logo (marque partenaire)</label>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="file" id="p-logo-file" accept="image/*" onchange="chargerLogoPrescCreation(this)" style="font-size:0.78rem;width:150px;">
+            <img id="p-logo-preview" alt="" style="display:none;height:30px;background:#0f3a8a;border-radius:4px;padding:2px 4px;">
+            <button type="button" id="p-logo-clear" onclick="effacerLogoPrescCreation()" title="Retirer le logo" style="display:none;border:none;background:#fee2e2;color:#b91c1c;border-radius:5px;padding:3px 7px;font-size:0.8rem;cursor:pointer;">✕</button>
+          </div>
+        </div>
+        <div>
           <button class="btn btn-success" onclick="creerPrescripteur()">✔ Créer</button>
         </div>
       </div>
@@ -480,6 +488,7 @@
         <tbody id="tbody-presc"></tbody>
       </table>
       <p id="no-presc" style="color:#9ca3af;font-style:italic;padding:0.5rem 0;display:none;">Aucun prescripteur.</p>
+      <input type="file" id="p-logo-modif-file" accept="image/*" onchange="chargerLogoPrescModif(this)" style="display:none;">
     </div>
 
     <!-- Gestion de l'aide / chatbot (Q/R) -->
@@ -1298,6 +1307,13 @@ function effacerLogo(ctx) {
 
 // Redimensionne le logo (max 240×72 px) et le stocke en data URL PNG (transparence préservée)
 function chargerLogo(input, ctx) {
+  redimLogo(input, dataUrl => {
+    if (ctx === 'creation') _logoCreation = dataUrl; else _logoModif = dataUrl;
+    majApercuLogo(ctx);
+  });
+}
+// Lit le fichier choisi, le redimensionne (max 240×72 px) et rend une data URL PNG
+function redimLogo(input, cb) {
   const file = input.files && input.files[0];
   if (!file) return;
   if (!/^image\//.test(file.type)) { alert('Veuillez choisir un fichier image.'); input.value = ''; return; }
@@ -1312,9 +1328,7 @@ function chargerLogo(input, ctx) {
       const canvas = document.createElement('canvas');
       canvas.width = w; canvas.height = h;
       canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL('image/png');
-      if (ctx === 'creation') _logoCreation = dataUrl; else _logoModif = dataUrl;
-      majApercuLogo(ctx);
+      cb(canvas.toDataURL('image/png'));
     };
     img.onerror = function () { alert('Image illisible.'); input.value = ''; };
     img.src = e.target.result;
@@ -1611,9 +1625,13 @@ function afficherPrescripteurs() {
       <td>${pr.nom || '—'}</td>
       <td style="white-space:nowrap;">${pr.email ? escAdmin(pr.email) : '<span style="color:#9ca3af;font-style:italic;">aucun</span>'}
         <button type="button" style="background:none;border:none;cursor:pointer;font-size:0.9rem;padding:2px;color:#64748b;" title="Saisir / modifier l'e-mail" onclick="modifierEmailPresc('${pr.identifiant}')">✏</button></td>
-      <td>${(() => { const lg = logoConnuPresc(pr.identifiant); return lg
-          ? `<img src="${lg.logo}" alt="" title="Logo repris de la licence ${escAdmin(lg.code)}" style="height:24px;background:#0f3a8a;border-radius:4px;padding:2px 4px;vertical-align:middle;">`
-          : '<span style="color:#9ca3af;font-style:italic;">aucun</span>'; })()}</td>
+      <td style="white-space:nowrap;">${(() => { const lg = logoConnuPresc(pr.identifiant);
+          const img = lg
+            ? `<img src="${lg.logo}" alt="" title="${lg.code ? 'Logo repris de la licence ' + escAdmin(lg.code) + ' (pas encore enregistré sur la fiche)' : 'Logo de la fiche prescripteur'}" style="height:24px;background:#0f3a8a;border-radius:4px;padding:2px 4px;vertical-align:middle;${lg.code ? 'opacity:.55;' : ''}">`
+            : '<span style="color:#9ca3af;font-style:italic;">aucun</span>';
+          const btnMod = `<button type="button" style="background:none;border:none;cursor:pointer;font-size:0.9rem;padding:2px;color:#64748b;" title="${pr.logoPartenaire ? 'Changer le logo' : 'Ajouter un logo'}" onclick="choisirLogoPresc('${pr.identifiant}')">✏</button>`;
+          const btnSup = pr.logoPartenaire ? `<button type="button" style="background:none;border:none;cursor:pointer;font-size:0.85rem;padding:2px;color:#b91c1c;" title="Retirer le logo" onclick="retirerLogoPresc('${pr.identifiant}')">✕</button>` : '';
+          return img + ' ' + btnMod + btnSup; })()}</td>
       <td>${statut}</td>
       <td style="white-space:nowrap;">${
         _prescMdp[pr.identifiant]
@@ -1641,12 +1659,14 @@ function afficherPrescripteurs() {
   });
 }
 
-/* Logo d'un prescripteur : le logo est stocké licence par licence (logoPartenaire),
-   pas sur la fiche prescripteur. On le retrouve donc sur une de ses licences
-   existantes en marque partenaire (la plus récente qui en a un). */
+/* Logo d'un prescripteur : d'abord celui de sa fiche (logoPartenaire du prescripteur) ;
+   à défaut, celui d'une de ses licences en marque partenaire (la plus récente qui en a un).
+   code = null quand le logo vient de la fiche. */
 function logoConnuPresc(id, sauf) {
   const ID = String(id || '').toUpperCase();
   if (!ID) return null;
+  const pr = (_prescripteurs || []).find(p => String(p.identifiant || '').toUpperCase() === ID);
+  if (pr && pr.logoPartenaire) return { logo: pr.logoPartenaire, code: null };
   const l = (_licences || []).find(x =>
     String(x.prescripteur || '').toUpperCase() === ID &&
     x.codeClient !== sauf && x.marquePartenaire && x.logoPartenaire);
@@ -1663,8 +1683,9 @@ function reprendreLogoPresc(ctx) {
     if (modif) _logoModif = lg.logo; else _logoCreation = lg.logo;
     document.getElementById(modif ? 'modif-marque' : 'f-marque').checked = true;
     majApercuLogo(ctx); majZoneLogo(ctx);
-    if (info) { info.innerHTML = '✔ Logo et marque partenaire repris de la licence <b>' + escAdmin(lg.code) + '</b>'; info.style.color = '#15803d'; info.style.display = ''; }
-    else msg('✔ Logo du prescripteur repris de la licence ' + lg.code);
+    const src = lg.code ? 'de la licence <b>' + escAdmin(lg.code) + '</b>' : 'de la fiche prescripteur';
+    if (info) { info.innerHTML = '✔ Logo et marque partenaire repris ' + src; info.style.color = '#15803d'; info.style.display = ''; }
+    else msg('✔ Logo du prescripteur repris ' + (lg.code ? 'de la licence ' + lg.code : 'de sa fiche'));
   } else if (id) {
     if (info) { info.textContent = 'Aucun logo connu pour ce prescripteur : la licence restera sans marque partenaire, sauf si vous chargez un logo.'; info.style.color = '#b45309'; info.style.display = ''; }
   } else if (info) {
@@ -1718,7 +1739,7 @@ async function creerPrescripteur() {
   try {
     const r = await fetch(API + '/api/admin/prescripteurs', {
       method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifiant, motDePasse, nom, email })
+      body: JSON.stringify({ identifiant, motDePasse, nom, email, logoPartenaire: _logoPrescCreation })
     });
     const d = await r.json();
     if (!d.ok) { alert(d.message); return; }
@@ -1729,6 +1750,58 @@ async function creerPrescripteur() {
     const _eye = document.getElementById('p-mdp-eye'); if (_eye) _eye.textContent = '👁';
     document.getElementById('p-nom').value = '';
     document.getElementById('p-email').value = '';
+    effacerLogoPrescCreation();
+    await chargerPrescripteurs();
+  } catch (e) { alert('Erreur : ' + e.message); }
+}
+
+/* ── Logo de la fiche prescripteur (création / modification) ── */
+let _logoPrescCreation = '';
+let _logoPrescCible    = '';   // identifiant dont on modifie le logo
+
+function majApercuLogoPresc() {
+  const pre = document.getElementById('p-logo-preview');
+  const clr = document.getElementById('p-logo-clear');
+  if (pre) {
+    if (_logoPrescCreation) { pre.src = _logoPrescCreation; pre.style.display = ''; }
+    else { pre.removeAttribute('src'); pre.style.display = 'none'; }
+  }
+  if (clr) clr.style.display = _logoPrescCreation ? '' : 'none';
+}
+function chargerLogoPrescCreation(input) {
+  redimLogo(input, dataUrl => { _logoPrescCreation = dataUrl; majApercuLogoPresc(); });
+}
+function effacerLogoPrescCreation() {
+  _logoPrescCreation = '';
+  const f = document.getElementById('p-logo-file'); if (f) f.value = '';
+  majApercuLogoPresc();
+}
+
+function choisirLogoPresc(id) {
+  _logoPrescCible = id;
+  const f = document.getElementById('p-logo-modif-file');
+  if (!f) return;
+  f.value = '';
+  f.click();
+}
+function chargerLogoPrescModif(input) {
+  const id = _logoPrescCible;
+  if (!id) return;
+  redimLogo(input, dataUrl => enregistrerLogoPresc(id, dataUrl));
+}
+async function retirerLogoPresc(id) {
+  if (!confirm('Retirer le logo de la fiche du prescripteur ' + id + ' ?\n\nLes licences déjà créées gardent le leur.')) return;
+  await enregistrerLogoPresc(id, '');
+}
+async function enregistrerLogoPresc(id, logo) {
+  try {
+    const r = await fetch(API + '/api/admin/prescripteurs/' + encodeURIComponent(id), {
+      method: 'PUT', headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ logoPartenaire: logo })
+    });
+    const d = await r.json();
+    if (!d.ok) { alert(d.message); return; }
+    msg(logo ? '✔ Logo du prescripteur enregistré' : '✔ Logo du prescripteur retiré');
     await chargerPrescripteurs();
   } catch (e) { alert('Erreur : ' + e.message); }
 }

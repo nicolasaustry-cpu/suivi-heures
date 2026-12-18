@@ -377,6 +377,16 @@ router.get("/communication/historique", verifyToken, verifyAdmin, async (req, re
 
 // ════════════════ GESTION DES PRESCRIPTEURS ════════════════
 
+// Logo d'un prescripteur : "" (aucun) ou data URL d'image, taille bornée.
+// Renvoie la valeur nettoyée, ou null si invalide.
+function _logoPrescValide(v) {
+  const s = String(v || "");
+  if (!s) return "";
+  if (!/^data:image\/(png|jpeg|jpg|gif|webp|svg\+xml);base64,/i.test(s)) return null;
+  if (s.length > 400000) return null;   // ≈ 300 Ko — le logo est redimensionné à 240×72 côté admin
+  return s;
+}
+
 // ── Lister les prescripteurs (sans le mot de passe) ──
 router.get("/prescripteurs", verifyToken, verifyAdmin, async (req, res) => {
   try {
@@ -390,10 +400,12 @@ router.get("/prescripteurs", verifyToken, verifyAdmin, async (req, res) => {
 // ── Créer un prescripteur ──
 router.post("/prescripteurs", verifyToken, verifyAdmin, async (req, res) => {
   try {
-    const { identifiant, motDePasse, nom, email } = req.body;
+    const { identifiant, motDePasse, nom, email, logoPartenaire } = req.body;
     if (!identifiant || !motDePasse)
       return res.status(400).json({ ok: false, message: "Identifiant et mot de passe requis" });
-    const presc = new Prescripteur({ identifiant: identifiant.toUpperCase().trim(), motDePasse, nom: nom || "", email: String(email || "").trim() });
+    const logo = _logoPrescValide(logoPartenaire);
+    if (logo === null) return res.status(400).json({ ok: false, message: "Logo invalide ou trop lourd" });
+    const presc = new Prescripteur({ identifiant: identifiant.toUpperCase().trim(), motDePasse, nom: nom || "", email: String(email || "").trim(), logoPartenaire: logo });
     await presc.save();
     res.status(201).json({ ok: true, prescripteur: { identifiant: presc.identifiant, nom: presc.nom, actif: presc.actif } });
   } catch (err) {
@@ -403,14 +415,19 @@ router.post("/prescripteurs", verifyToken, verifyAdmin, async (req, res) => {
   }
 });
 
-// ── Modifier un prescripteur (nom et/ou mot de passe) ──
+// ── Modifier un prescripteur (nom, e-mail, logo et/ou mot de passe) ──
 router.put("/prescripteurs/:id", verifyToken, verifyAdmin, async (req, res) => {
   try {
     const presc = await Prescripteur.findOne({ identifiant: req.params.id.toUpperCase() });
     if (!presc) return res.status(404).json({ ok: false, message: "Prescripteur introuvable" });
-    const { nom, motDePasse, email } = req.body;
+    const { nom, motDePasse, email, logoPartenaire } = req.body;
     if (nom !== undefined) presc.nom = nom;
     if (email !== undefined) presc.email = String(email || "").trim();
+    if (logoPartenaire !== undefined) {
+      const logo = _logoPrescValide(logoPartenaire);
+      if (logo === null) return res.status(400).json({ ok: false, message: "Logo invalide ou trop lourd" });
+      presc.logoPartenaire = logo;
+    }
     if (motDePasse)        presc.motDePasse = motDePasse;   // re-haché par le hook pre-save
     await presc.save();
     res.json({ ok: true });
