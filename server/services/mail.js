@@ -303,7 +303,7 @@ function _referenceVirement(c = {}) {
 }
 
 // Envoi unitaire via l'API Resend. Lève une erreur si l'envoi échoue.
-async function _envoyerResend({ to, subject, html, text, replyTo }) {
+async function _envoyerResend({ to, subject, html, text, replyTo, bcc }) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.warn("RESEND_API_KEY non configurée : e-mail « " + subject + " » non envoyé.");
@@ -317,6 +317,7 @@ async function _envoyerResend({ to, subject, html, text, replyTo }) {
       from: `Suiv'Heures <${from}>`,
       to: [to],
       reply_to: replyTo || from,
+      ...(bcc ? { bcc: [bcc] } : {}),
       subject, html, text
     })
   });
@@ -573,6 +574,10 @@ export async function envoyerMailInvitationPrescripteur({ email, nomEntreprise, 
   return true;
 }
 
+// Copie cachée des rappels automatiques (fin d'essai, renouvellement) à Volitis.
+// Modifiable par la variable MAIL_COPIE_RAPPELS ; vide → aucune copie.
+const COPIE_RAPPELS = (process.env.MAIL_COPIE_RAPPELS ?? "contact@volitis.net").trim() || undefined;
+
 // ════════════════ RAPPEL DE FIN D'ESSAI (J-15) ════════════════
 // Envoyé une seule fois par le job quotidien server/jobs/rappelFinEssai.js.
 // Rappelle la démarche pour confirmer l'abonnement : commande depuis l'espace
@@ -640,6 +645,84 @@ export async function envoyerMailRappelFinEssai({ email, nomClient, code, dateEx
     to: email,
     subject: `Votre essai Suiv'Heures se termine le ${fin} : comment confirmer votre abonnement`,
     html: _gabarit("Votre essai se termine le " + fin, corps),
-    text
+    text,
+    bcc: COPIE_RAPPELS
+  });
+}
+
+// ════════════════ RAPPEL DE RENOUVELLEMENT (J-45) ════════════════
+// Envoyé une fois par période par le job server/jobs/rappelRenouvellement.js
+// aux licences « client » actives. Le contrat est reconduit tacitement par
+// périodes de 6 mois, sauf dénonciation écrite 30 jours avant l'échéance :
+// le mail rappelle la reconduction, le règlement par virement à réception de
+// la facture, et la date limite pour changer de formule ou ne pas reconduire.
+export async function envoyerMailRappelRenouvellement({ email, nomClient, code, dateExpiration, type }) {
+  const appUrl = (process.env.APP_URL || "https://suivi-heures.volitis.net").replace(/\/+$/, "");
+  const echeance = new Date(dateExpiration);
+  const fin   = _fmtDate(echeance);
+  const limiteD = new Date(echeance.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const limite  = _fmtDate(limiteD);
+  const limiteOk = limiteD.getTime() > Date.now();
+  const nom   = (nomClient || "").trim();
+  const formule = type === "plus" ? "Plus" : "Standard";
+
+  const p = (html) => `<p style="font-size:15px;line-height:1.6;color:#334155;margin:0 0 14px;">${html}</p>`;
+  const rib = [
+    ["Titulaire", RIB_VOLITIS.titulaire],
+    ["IBAN", RIB_VOLITIS.iban],
+    ["BIC", RIB_VOLITIS.bic],
+    ["Banque", RIB_VOLITIS.banque],
+    ["Référence", "Suiv'Heures — " + (nom || code)]
+  ];
+  const changement = limiteOk
+    ? `Vous souhaitez changer de formule, modifier votre effectif ou ne pas reconduire votre abonnement ? Il suffit de nous l'écrire <b style="color:#0f3a8a;">avant le ${_esc(limite)}</b> (30 jours avant l'échéance), en répondant simplement à ce message.`
+    : `Vous souhaitez changer de formule ou modifier votre effectif ? Répondez simplement à ce message, nous en parlerons ensemble.`;
+
+  const corps =
+    p(`Bonjour${nom ? " " + _esc(nom) : ""},`) +
+    p(`Merci pour votre confiance ! La période en cours de votre abonnement Suiv'Heures (formule <b>${formule}</b>) arrive à son terme le <b style="color:#0f3a8a;">${_esc(fin)}</b>.`) +
+    p(`Conformément à votre contrat, il est <b>reconduit automatiquement pour six mois</b> : vous n'avez aucune démarche à faire dans l'outil, vos accès, vos données et vos réglages restent inchangés.`) +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 18px;">
+      ${[["Vous recevez la facture du semestre", "Elle vous parvient par e-mail avant l'échéance."],
+         ["Vous la réglez par virement", "Le règlement se fait d'avance, à réception de la facture, sur le compte ci-dessous."],
+         ["Votre abonnement continue sans interruption", "Votre licence est prolongée dès réception du règlement."]]
+        .map(([t, d], i) => `<tr>
+        <td style="width:34px;vertical-align:top;padding:8px 0;">
+          <div style="width:26px;height:26px;line-height:26px;border-radius:50%;background:#0f3a8a;color:#fff;text-align:center;font-weight:bold;font-size:13px;">${i + 1}</div>
+        </td>
+        <td style="vertical-align:top;padding:8px 0;font-size:14px;line-height:1.55;color:#334155;">
+          <b style="color:#0f3a8a;">${_esc(t)}</b><br>${_esc(d)}
+        </td></tr>`).join("")}
+    </table>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;background:#f1f5fb;border-radius:10px;width:100%;">
+      ${rib.map(([k, v]) => `<tr><td style="padding:6px 14px;font-size:13px;color:#64748b;width:110px;">${_esc(k)}</td><td style="padding:6px 14px;font-size:14px;color:#0f172a;font-weight:bold;">${_esc(v)}</td></tr>`).join("")}
+    </table>` +
+    p(changement) +
+    _bouton("Ouvrir mon espace Suiv'Heures", appUrl) +
+    `<p style="font-size:15px;line-height:1.6;color:#334155;margin:18px 0 0;">
+      Nous restons à votre disposition pour toute question.<br><br>
+      Bien cordialement,<br>
+      <b>Nicolas Austry</b><br>
+      Volitis – Suiv'Heures
+    </p>`;
+
+  const text =
+    `Bonjour${nom ? " " + nom : ""},\n\n` +
+    `Merci pour votre confiance ! La période en cours de votre abonnement Suiv'Heures (formule ${formule}) arrive à son terme le ${fin}.\n` +
+    `Conformément à votre contrat, il est reconduit automatiquement pour six mois : aucune démarche à faire dans l'outil, vos accès, vos données et vos réglages restent inchangés.\n\n` +
+    `1. Vous recevez la facture du semestre, par e-mail, avant l'échéance.\n` +
+    `2. Vous la réglez par virement, d'avance, à réception de la facture.\n` +
+    `3. Votre abonnement continue sans interruption : votre licence est prolongée dès réception du règlement.\n\n` +
+    rib.map(([k, v]) => `${k} : ${v}`).join("\n") + `\n\n` +
+    changement.replace(/<[^>]+>/g, "") + `\n\n` +
+    `Votre espace : ${appUrl}\n\n` +
+    `Nous restons à votre disposition pour toute question.\n\nBien cordialement,\nNicolas Austry\nVolitis – Suiv'Heures`;
+
+  return _envoyerResend({
+    to: email,
+    subject: `Votre abonnement Suiv'Heures se renouvelle le ${fin}`,
+    html: _gabarit("Renouvellement de votre abonnement", corps),
+    text,
+    bcc: COPIE_RAPPELS
   });
 }
