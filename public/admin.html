@@ -284,7 +284,9 @@
         .cat-tab:hover{background:#f8fafc;}
         .cat-tab.actif{background:#0f3a8a;border-color:#0f3a8a;color:#fff;font-weight:600;}
         .cat-sep{width:1px;align-self:stretch;background:#cbd5e1;margin:0 2px;}
-        .table-licences-wrap{overflow-x:auto;}
+        /* Liste déroulante : 5 lignes visibles (hauteur calculée en JS par ajusterHauteurLicences), en-tête figé */
+        .table-licences-wrap{overflow:auto;max-height:330px;border:1px solid #e2e8f0;border-radius:8px;}
+        .table-licences thead th{position:sticky;top:0;z-index:2;background:#f1f5f9;box-shadow:inset 0 -2px 0 #e2e8f0;}
         .table-licences th,.table-licences td{padding:5px 5px;}
         .table-licences .act-grid{display:grid;grid-template-columns:repeat(2,auto);gap:3px;justify-content:center;}
         .table-licences .act-grid .btn{padding:3px 6px;font-size:0.85rem;margin:0;}
@@ -920,7 +922,25 @@ function afficherLicences(liste) {
       </div></td>
     </tr>`;
   });
+  ajusterHauteurLicences();
 }
+
+/* Limite la hauteur du tableau des licences à l'en-tête + 5 lignes ; le reste défile. */
+const NB_LIGNES_LICENCES = 5;
+function ajusterHauteurLicences() {
+  requestAnimationFrame(() => {
+    const wrap = document.querySelector('.table-licences-wrap');
+    if (!wrap) return;
+    const thead = wrap.querySelector('thead');
+    const lignes = wrap.querySelectorAll('#tbody-licences tr');
+    if (lignes.length <= NB_LIGNES_LICENCES) { wrap.style.maxHeight = 'none'; return; }
+    let h = thead ? thead.offsetHeight : 0;
+    for (let i = 0; i < NB_LIGNES_LICENCES; i++) h += lignes[i].offsetHeight;
+    if (h > 0) wrap.style.maxHeight = (h + 2) + 'px';   // +2 = bordures du cadre
+    else wrap.style.maxHeight = '';                     // page masquée : repli CSS (330px)
+  });
+}
+window.addEventListener('resize', ajusterHauteurLicences);
 
 async function creerLicence() {
   const code       = document.getElementById('f-code').value.trim().toUpperCase();
