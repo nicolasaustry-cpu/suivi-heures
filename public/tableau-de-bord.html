@@ -1613,9 +1613,36 @@ async function tdbChargerAnnee() {
    Vendues : réalisé de l'agrégat serveur, moins les heures exclues du mois
    (approximation raisonnable : le prévu et le réalisé d'un créneau exclu
    divergent rarement assez pour changer la lecture du graphique). */
+/* Regroupement des motifs sans tenir compte des majuscules, des accents ni des
+   espaces en trop : « atelier », « Atelier » et « ATELIER » = un seul motif.
+   « Visite client », ancien nom de « RDV client », y est rattaché.
+   Libellé affiché : celui de la liste des motifs ; sinon l'écriture « Atelier »
+   si elle existe, puis « atelier » (avec majuscule ajoutée), puis « ATELIER ». */
+function tdbCleMotif(m) {
+  const c = String(m || 'SAV').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toUpperCase() || 'SAV';
+  return c === 'VISITE CLIENT' ? 'RDV CLIENT' : c;
+}
+function tdbLibellesMotifs(heures) {
+  const choix = {};   // clé -> { rang, texte }
+  Object.keys(heures).forEach(function (k) {
+    const e = heures[k];
+    if (!e || !e.exclu || !e.motifExclu) return;
+    const t = String(e.motifExclu).trim().replace(/\s+/g, ' ');
+    if (!t) return;
+    const maj = t.charAt(0).toUpperCase() + t.slice(1);
+    const rang = t === t.toUpperCase() ? 2 : (t === maj ? 0 : 1);
+    const cle = tdbCleMotif(t), av = choix[cle];
+    if (!av || rang < av.rang || (rang === av.rang && maj.localeCompare(av.texte, 'fr') > 0)) choix[cle] = { rang: rang, texte: maj };
+  });
+  const lib = {};
+  Object.keys(choix).forEach(function (c) { lib[c] = choix[c].texte; });
+  ['SAV', 'Fournisseur', 'RDV client', 'Temps non affecté'].forEach(function (m) { lib[tdbCleMotif(m)] = m; });
+  return lib;
+}
 function tdbExclusionsAnnee(an) {
   let heures = {};
   try { heures = JSON.parse(localStorage.getItem('heuresdata') || '{}'); } catch (e) {}
+  const libelles = tdbLibellesMotifs(heures);
   const parMois = {}; // 'aaaa-mm' -> { totalExclu, totalTNA, parMotif:{} }
   Object.keys(heures).forEach(function (k) {
     const e = heures[k];
@@ -1627,7 +1654,7 @@ function tdbExclusionsAnnee(an) {
     if (!m || m[2] !== String(an)) return;
     const ym = m[2] + '-' + m[3];
     const h = parseFloat(e.heures) || 0;
-    const motif = estTNA ? 'Temps non affecté' : (e.motifExclu || 'SAV');
+    const motif = estTNA ? 'Temps non affecté' : libelles[tdbCleMotif(e.motifExclu)];
     if (!parMois[ym]) parMois[ym] = { totalExclu: 0, totalTNA: 0, parMotif: {} };
     if (estTNA) parMois[ym].totalTNA += h; else parMois[ym].totalExclu += h;
     parMois[ym].parMotif[motif] = (parMois[ym].parMotif[motif] || 0) + h;
