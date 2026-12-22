@@ -189,6 +189,26 @@
                      border-radius:4px; padding:1px 5px; vertical-align:1px; }
   .tdb-vide { font-size:15px; color:#5f6b7a; margin-top:14px; }
 
+  /* Compteurs d'heures : tableau salariés × mois */
+  [data-id="compteurs"] .tdb-cote-graph { align-self:stretch; }
+  .cpts-cote { flex:0 0 290px; padding-left:24px; border-left:1px solid #eef0f3; }
+  .cpts-defile { max-height:300px; overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; }
+  .cpts-tab { width:100%; margin:0; border-collapse:collapse; font-size:15px; color:#374151; font-variant-numeric:tabular-nums; }
+  .cpts-tab th, .cpts-tab td { border:none; border-bottom:1px solid #f1f3f6; background:#fff; padding:7px 8px; text-align:right; white-space:nowrap; }
+  .cpts-tab th { font-size:13px; font-weight:600; color:#6b7684; position:sticky; top:0; z-index:1; box-shadow:inset 0 -1px 0 #dfe4ec; }
+  .cpts-tab th:first-child, .cpts-tab td:first-child { text-align:left; white-space:normal; }
+  .cpts-tab .neg { color:#d1495b; }
+  .cpts-tab .nul { color:#6b7684; }
+  .cpts-tab tr[data-sal] { cursor:pointer; }
+  .cpts-tab tbody tr:hover td { background:#f6f8fb; }
+  .cpts-tab tbody tr.choisi td { background:#eaf0fb; font-weight:600; }
+  .cpts-tab tbody tr.choisi td:first-child { box-shadow:inset 3px 0 0 #0f3a8a; }
+  .cpts-tab tfoot td { font-weight:600; position:sticky; bottom:0; border-bottom:none; box-shadow:inset 0 1px 0 #dfe4ec; }
+  .cpts-nom { border:none; background:none; box-shadow:none; margin:0; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; }
+  .cpts-aide { font-size:13px; color:#6b7684; margin-top:10px; line-height:1.45; }
+  @media (max-width:820px) { .cpts-cote { flex:none; align-self:stretch; padding:14px 0 0; border-left:none; border-top:1px solid #eef0f3; } }
+  @media print { .cpts-defile { max-height:none; overflow:visible; } }
+
   .tdb-barre { height:3px; background:#f1f3f6; margin:14px 0 10px; }
   .tdb-barre i { display:block; height:100%; }
 
@@ -251,7 +271,7 @@
 </div>
 
 <div class="tdb-bandeau">
-  <span>Glissez les neuf vignettes dans l'ordre que vous souhaitez en utilisant la poignée.</span>
+  <span>Glissez les vignettes dans l'ordre que vous souhaitez en utilisant la poignée.</span>
   <span class="tdb-actions">
     <span class="tdb-etat" id="tdb-etat">Présentation enregistrée</span>
     <button type="button" class="tdb-btn" onclick="tdbReinitialiser()">Ordre par défaut</button>
@@ -320,6 +340,37 @@
         </div>
       </div>
       <div class="vq-camembert" id="vq-camembert" hidden></div>
+    </div>
+  </section>
+
+  <!-- ────── Compteurs d'heures : évolution mensuelle, cumul et récapitulatif par salarié ────── -->
+  <section class="tdb-vignette large3" data-id="compteurs">
+    <div class="tdb-tete">
+      <span class="tdb-poignee" title="Glisser pour déplacer">⠿</span>
+      <span class="tdb-titre">Compteurs d'heures · <span id="cpts-qui">tous les salariés</span></span>
+      <select id="cpts-annee" class="tdb-mois-mini" title="Année" aria-label="Année" onchange="tdbCptsAnnee(this.value)"></select>
+      <a class="tdb-lien" href="bev.html">Éléments Pointage Paie →</a>
+    </div>
+    <div class="tdb-sous">Mouvement de chaque mois et cumul depuis le 1er janvier</div>
+    <div class="tdb-cote">
+      <div class="tdb-cote-chiffres">
+        <div><div class="tdb-val" id="cpts-solde">–</div><div class="tdb-lbl" id="cpts-solde-lbl">solde cumulé</div></div>
+        <div><div class="tdb-val" id="cpts-cred">–</div><div class="tdb-lbl">créditées au compteur</div></div>
+        <div><div class="tdb-val" id="cpts-recup">–</div><div class="tdb-lbl">récupérées</div></div>
+      </div>
+      <div class="tdb-cote-graph">
+        <div id="cpts-graph"><div class="tdb-vide">Chargement…</div></div>
+        <div class="tdb-legende">
+          <span><i class="tdb-pastille" style="background:#0f3a8a"></i>Mouvement du mois, en hausse</span>
+          <span><i class="tdb-pastille" style="background:#d1495b"></i>En baisse</span>
+          <span><i class="tdb-trait" style="border-top-style:solid"></i>Cumul</span>
+          <span id="cpts-leg-cour"><i class="tdb-pastille" style="background:#e6f4f1;outline:2px solid #0d9488;outline-offset:-2px"></i>Mois en cours</span>
+        </div>
+      </div>
+      <div class="cpts-cote">
+        <div class="cpts-defile" id="cpts-tableau"></div>
+        <div class="cpts-aide">Cliquez sur un salarié pour voir son graphique, sur Total pour revenir à l'ensemble.</div>
+      </div>
     </div>
   </section>
 
@@ -470,7 +521,7 @@
 /* ─────────────────────── A. Présentation ─────────────────────── */
 
 const TDB_CLE = 'tdb_presentation';
-const TDB_ORDRE_DEFAUT = ['annee','ventequalite','charge','semaine','absences','compteur','chantiers100','notes','deplacements','hnv'];
+const TDB_ORDRE_DEFAUT = ['annee','ventequalite','compteurs','charge','semaine','absences','compteur','chantiers100','notes','deplacements','hnv'];
 
 let _tdbSale = false;
 
@@ -485,6 +536,13 @@ function tdbOrdreCourant() {
 function tdbAppliquerOrdre(ordre) {
   if (!Array.isArray(ordre) || !ordre.length) return;
   const g = tdbGrille();
+  /* Présentation enregistrée avant l'arrivée des compteurs d'heures : la vignette
+     se range après « Vendables, vendues, exclues » (pleine largeur, donc sans trou
+     dans la grille) plutôt que tout en bas de la page. */
+  if (ordre.indexOf('compteurs') === -1) {
+    const apres = ordre.indexOf('ventequalite');
+    if (apres !== -1) { ordre = ordre.slice(); ordre.splice(apres + 1, 0, 'compteurs'); }
+  }
   ordre.forEach(function (id) {
     const el = g.querySelector('[data-id="' + id + '"]');
     if (el) g.appendChild(el);
@@ -975,91 +1033,236 @@ function tdbVignetteDeplacements(d) {
   tdbSpark('depl-spark', d.historique, '#0f3a8a', '#c7d2e6', d.labels, 'min');
 }
 
-/* ── Raccordement de la vignette Solde compteur ───────────────────────
-   Le solde d'un mois vaut, comme dans les Éléments Pointage Paie : heures REPORTÉES moins
-   heures RTT et RÉCUPÉRATION prises.
-     · les heures reportées sont saisies à la main dans les Éléments Pointage Paie et vivent
-       côté serveur → GET /api/bev/annee/<annee>, un seul appel pour tous
-       les salariés et tous les mois ;
-     · les heures RTT et récupération viennent du MOTIF D'ABSENCE saisi au
-       planning, déjà présent en local dans heuresdata — exactement la même
-       source que la page Éléments Pointage Paie, qui les lit là aussi.
-   ⚠ Cette formule DOIT rester alignée sur celle des Éléments Pointage Paie (bev.html,
-   « Solde compteur heure » = reporte − RTT/Récupération). Si les Éléments Pointage Paie changent,
-   changer ici aussi. */
-const TDB_MOTIFS_SOLDE = ['RTT', 'Récupération'];
-
-async function tdbChargerCompteur() {
+/* ── Compteurs d'heures : calcul commun ───────────────────────────────
+   Alimente la vignette « Solde compteur » et la vignette « Compteurs
+   d'heures » (graphique + tableau par salarié).
+   Mouvement d'un mois = heures créditées − heures récupérées, où :
+     · créditées  = heures REPORTÉES au compteur dans les Éléments Pointage Paie
+       (serveur, GET /api/bev/annee/<annee> : un seul appel pour tous les
+       salariés), majorées si l'entreprise applique la majoration ;
+     · récupérées = absences « Récupération » du planning (heuresdata).
+   Avant la date d'effet de la règle (septembre 2026 par défaut) : report brut,
+   sans majoration ni déduction des récupérations.
+   ⚠ Ces règles DOIVENT rester alignées sur bev.html (creditCompteur,
+   regleRecupActive, lignesDuMois, chargerAnnee). Si elles changent là-bas,
+   les changer ici aussi. */
+function tdbR2(x) { return Math.round(x * 100) / 100; }
+function tdbSigne(v, d) { v = tdbR2(v); return (v > 0 ? '+' : (v < 0 ? '−' : '')) + tdbNb(Math.abs(v), d == null ? 2 : d); }
+function tdbLireJson(cle, defaut) {
+  try { return JSON.parse(localStorage.getItem(cle) || 'null') || defaut; } catch (e) { return defaut; }
+}
+async function tdbReportsAnnee(an) {
   const token = (typeof SYNC !== 'undefined' && SYNC.getToken && SYNC.getToken())
              || localStorage.getItem('syncToken');
-  if (!token) return;
-  const maintenant = new Date();
-  const an = maintenant.getFullYear();
-
-  let reports;
+  if (!token) return null;
   try {
     const r = await fetch('/api/bev/annee/' + an, { headers: { 'Authorization': 'Bearer ' + token } });
     const j = await r.json();
-    if (!j || !j.ok) return;
-    reports = j.reports || {};
-  } catch (e) { return; }
+    return (j && j.ok) ? (j.reports || {}) : null;
+  } catch (e) { return null; }
+}
+/* Renvoie { an, nbMois, salaries:[{ id, nom, mois:[{credit,recup,mvt,cumul}] }], total:{ mois:[…] } }.
+   nbMois = mois commencés de l'année ; les suivants n'ont pas encore de mouvement.
+   Seuls les salariés affichés dans les Éléments Pointage Paie sont comptés : ni les
+   salariés supprimés depuis (reports orphelins en base), ni les administratifs. */
+function tdbCalculCompteurs(an, reports) {
+  const ent = tdbLireJson('entreprisedata', {});
+  const tx = parseFloat(ent.tauxMajorationHS);
+  const taux = ent.majorationCompteur === false ? 0 : ((isFinite(tx) && tx >= 0 && tx <= 100) ? tx : 25);
+  const debut = /^\d{4}-\d{2}$/.test(ent.recupCompteurDebut || '') ? ent.recupCompteurDebut : '2026-09';
+  const solidarite = !!(ent.feries && ent.feries.solidarite === 'pentecote');
+  const pentecote = _cvPaques(an); pentecote.setDate(pentecote.getDate() + 50);
+  const isoPentecote = tdbIso(pentecote);
 
-  /* Heures RTT et récupération prises, par mois, tous salariés confondus.
-     Les clés d'absence du planning ont la forme <salarieId>aaaa_mm_jjabs. */
-  let heures = {};
-  try { heures = JSON.parse(localStorage.getItem('heuresdata') || '{}'); } catch (e) {}
-  const prises = {};
+  const auj = tdbIso(new Date());
+  let nbMois = 0;
+  for (let m = 1; m <= 12; m++) if (an + '-' + String(m).padStart(2, '0') + '-01' < auj) nbMois = m;
+
+  const sals = tdbLireJson('salariesdata', []).filter(function (s) { return s && !s.administratif; });
+  const parId = {};
+  sals.forEach(function (s) { parId[String(s.id)] = s; });
+
+  /* Récupérations par salarié et par mois. */
+  const recups = {};
+  const heures = tdbLireJson('heuresdata', {});
   Object.keys(heures).forEach(function (k) {
-    const m = k.match(/(\d{4})_(\d{2})_\d{2}abs$/);
-    if (!m || m[1] !== String(an)) return;
-    const e = heures[k];
-    if (!e || TDB_MOTIFS_SOLDE.indexOf(e.motif) === -1) return;
-    const ym = m[1] + '-' + m[2];
-    prises[ym] = (prises[ym] || 0) + (parseFloat(e.heures) || 0);
+    const m = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})abs$/);
+    if (!m || m[2] !== String(an)) return;
+    const e = heures[k], sa = parId[m[1]];
+    if (!sa || !e || e.motif !== 'Récupération') return;
+    const h = parseFloat(e.heures) || 0;
+    if (h <= 0) return;
+    const ym = m[2] + '-' + m[3], iso = ym + '-' + m[4];
+    if (ym < debut) return;                                                   // règle pas encore en vigueur
+    if (sa.apprenti && Array.isArray(sa.joursEcole) && sa.joursEcole.indexOf(iso) !== -1) return;   // jour d'école
+    if (ym >= '2026-11' && _cvEstFerie(new Date(iso + 'T00:00:00')) && !(solidarite && iso === isoPentecote)) return;   // férié : prime sur l'absence
+    const cle = m[1] + '|' + ym;
+    recups[cle] = (recups[cle] || 0) + h;
   });
 
-  /* La base conserve des enregistrements Éléments Pointage Paie rattachés à des salariés
-     SUPPRIMÉS DEPUIS (essais, départs). Les Éléments Pointage Paie ne les montrent jamais : ils
-     n'apparaissent pas dans son menu déroulant, qui liste les salariés
-     existants. Le tableau de bord doit faire pareil, sinon il additionne des
-     reports fantômes et affiche un solde d'entreprise sans rapport avec la
-     somme des Éléments Pointage Paie consultables.
-     Si la liste des salariés n'est pas encore chargée, on ne filtre pas :
-     mieux vaut un total complet qu'un total vide. */
-  let connus = null;
-  try {
-    const sals = JSON.parse(localStorage.getItem('salariesdata') || '[]');
-    if (Array.isArray(sals) && sals.length) {
-      connus = {};
-      sals.forEach(function (s) { connus[String(s.id)] = true; });
+  const total = { mois: [] };
+  for (let i = 0; i < nbMois; i++) total.mois.push({ credit: 0, recup: 0, mvt: 0, cumul: 0 });
+  const liste = [];
+  sals.forEach(function (s) {
+    const id = String(s.id), mois = [];
+    let cumul = 0, touche = false;
+    for (let i = 0; i < nbMois; i++) {
+      const ym = an + '-' + String(i + 1).padStart(2, '0');
+      const rep = Number((reports[id] || {})[ym]) || 0;
+      const credit = tdbR2((ym >= debut && rep > 0) ? rep * (1 + taux / 100) : rep);
+      const recup = tdbR2(recups[id + '|' + ym] || 0);
+      const mvt = tdbR2(credit - recup);
+      cumul = tdbR2(cumul + mvt);
+      if (credit || recup) touche = true;
+      mois.push({ credit: credit, recup: recup, mvt: mvt, cumul: cumul });
+      const t = total.mois[i];
+      t.credit = tdbR2(t.credit + credit); t.recup = tdbR2(t.recup + recup);
+      t.mvt = tdbR2(t.mvt + mvt); t.cumul = tdbR2(t.cumul + cumul);
     }
-  } catch (e) {}
-
-  /* Solde de chaque mois = Σ des reports des salariés connus − RTT/Récup. */
-  const parMois = {};
-  Object.keys(reports).forEach(function (sid) {
-    if (connus && !connus[String(sid)]) return;   // enregistrement orphelin : ignoré
-    Object.keys(reports[sid] || {}).forEach(function (ym) {
-      parMois[ym] = (parMois[ym] || 0) + (Number(reports[sid][ym]) || 0);
-    });
+    /* Hors effectif toute l'année et compteur jamais mouvementé : rien à montrer. */
+    const present = !(s.dateSortie && s.dateSortie < an + '-01-01') && !(s.dateEntree && s.dateEntree > an + '-12-31');
+    if (present || touche) liste.push({ id: id, nom: ((s.prenom || '') + ' ' + (s.nom || '')).trim(), mois: mois });
   });
-  Object.keys(prises).forEach(function (ym) { parMois[ym] = (parMois[ym] || 0) - prises[ym]; });
+  return { an: an, nbMois: nbMois, salaries: liste, total: total };
+}
 
-  const dernierMois = maintenant.getMonth() + 1;
-  const cumul = [];
-  const cumulLbl = [];
-  let total = 0;
-  for (let m = 1; m <= dernierMois; m++) {
-    const ym = an + '-' + String(m).padStart(2, '0');
-    total += parMois[ym] || 0;
-    cumul.push(Math.round(total * 100) / 100);
-    cumulLbl.push(tdbMoisCourt(m - 1));
+let _tdbCpts = null, _tdbCptsAn = null, _tdbCptsSal = '', _tdbCptsAppel = 0;
+
+async function tdbChargerCompteur() {
+  const an = new Date().getFullYear();
+  if (_tdbCptsAn === null) {
+    _tdbCptsAn = an;
+    tdbHtml('cpts-annee', [an, an - 1, an - 2].map(function (a) { return '<option value="' + a + '">' + a + '</option>'; }).join(''));
   }
-  const ymCourant = an + '-' + String(dernierMois).padStart(2, '0');
+  const appel = ++_tdbCptsAppel;
+  const reports = await tdbReportsAnnee(an);
+  if (reports) {
+    const c = tdbCalculCompteurs(an, reports);
+    const der = c.total.mois[c.nbMois - 1];
+    const ceMois = c.total.mois[new Date().getMonth()];   // absent le 1er du mois
+    tdbVignetteCompteur({
+      annee: der ? der.cumul : 0,
+      mois: ceMois ? ceMois.mvt : 0,
+      cumul: c.nbMois ? c.total.mois.map(function (m) { return m.cumul; }) : [0],
+      labels: c.nbMois ? c.total.mois.map(function (m, i) { return tdbMoisCourt(i); }) : [tdbMoisCourt(0)]
+    });
+    const lbl = document.querySelector('[data-id="compteur"] .tdb-lbl');
+    if (lbl) lbl.textContent = 'depuis le 1er janvier ' + an;
+  }
+  if (appel !== _tdbCptsAppel) return;                     // un appel plus récent est en route
+  if (_tdbCptsAn === an) tdbCptsRecevoir(an, reports);
+  else tdbCptsAnnee(_tdbCptsAn);
+}
 
-  tdbVignetteCompteur({ annee: total, mois: parMois[ymCourant] || 0, cumul: cumul, labels: cumulLbl });
-  const lbl = document.querySelector('[data-id="compteur"] .tdb-lbl');
-  if (lbl) lbl.textContent = 'depuis le 1er janvier ' + an;
+/* ── Vignette Compteurs d'heures ── */
+async function tdbCptsAnnee(a) {
+  _tdbCptsAn = parseInt(a, 10);
+  const appel = ++_tdbCptsAppel;
+  const reports = await tdbReportsAnnee(_tdbCptsAn);
+  if (appel === _tdbCptsAppel) tdbCptsRecevoir(_tdbCptsAn, reports);
+}
+function tdbCptsRecevoir(an, reports) {
+  if (!reports) {
+    /* Échec réseau : on garde l'affichage s'il correspond déjà à cette année. */
+    if (_tdbCpts && _tdbCpts.an === an) return;
+    _tdbCpts = null;
+    ['cpts-solde', 'cpts-cred', 'cpts-recup'].forEach(function (id) { tdbTexte(id, '–'); });
+    tdbHtml('cpts-graph', '<div class="tdb-vide">Compteurs indisponibles pour le moment. Rechargez la page pour réessayer.</div>');
+    tdbHtml('cpts-tableau', '');
+    return;
+  }
+  _tdbCpts = tdbCalculCompteurs(an, reports);
+  tdbCptsRendre();
+}
+function tdbCptsChoisir(id) { _tdbCptsSal = (id === _tdbCptsSal) ? '' : id; tdbCptsRendre(); }
+
+function tdbCptsSerie() {
+  const s = _tdbCpts.salaries.filter(function (x) { return x.id === _tdbCptsSal; })[0];
+  return s || _tdbCpts.total;
+}
+function tdbCptsRendre() {
+  const c = _tdbCpts;
+  if (!c) return;
+  const serie = tdbCptsSerie();
+  if (serie === c.total) _tdbCptsSal = '';
+  const som = function (o, ch) { return tdbR2(o.mois.reduce(function (t, m) { return t + m[ch]; }, 0)); };
+  const an = new Date().getFullYear();
+  const iCour = c.an === an ? new Date().getMonth() : -1;
+
+  tdbTexte('cpts-qui', serie.nom || 'tous les salariés');
+  tdbTexte('cpts-solde-lbl', c.an === an ? 'solde cumulé à ce jour' : 'solde au 31 décembre ' + c.an);
+  const solde = som(serie, 'mvt');
+  tdbHtml('cpts-solde', tdbSigne(solde) + '<u>h</u>');
+  document.getElementById('cpts-solde').classList.toggle('alerte', solde < 0);
+  tdbHtml('cpts-cred', tdbSigne(som(serie, 'credit')) + '<u>h</u>');
+  tdbHtml('cpts-recup', tdbSigne(-som(serie, 'recup')) + '<u>h</u>');
+  document.getElementById('cpts-leg-cour').style.display = iCour === -1 ? 'none' : '';
+  tdbCptsGraph(serie, iCour);
+
+  /* ── Tableau : le solde de chaque salarié ── */
+  if (!c.salaries.length) { tdbHtml('cpts-tableau', '<div class="tdb-vide">Aucun salarié pour cette année.</div>'); return; }
+  const ligne = function (id, nom, o) {
+    const v = som(o, 'mvt');
+    return '<tr data-sal="' + tdbEsc(id) + '"' + (id && id === _tdbCptsSal ? ' class="choisi"' : '') + '>'
+      + '<td><button type="button" class="cpts-nom">' + tdbEsc(nom) + '</button></td>'
+      + '<td class="' + (v < 0 ? 'neg' : (v === 0 ? 'nul' : '')) + '">' + tdbSigne(v) + ' h</td></tr>';
+  };
+  tdbHtml('cpts-tableau', '<table class="cpts-tab"><thead><tr><th>Salarié</th><th>Solde</th></tr></thead><tbody>'
+    + c.salaries.map(function (s) { return ligne(s.id, s.nom, s); }).join('')
+    + '</tbody><tfoot>' + ligne('', 'Total', c.total) + '</tfoot></table>');
+}
+document.addEventListener('click', function (e) {
+  const tr = e.target.closest ? e.target.closest('#cpts-tableau tr[data-sal]') : null;
+  if (tr) tdbCptsChoisir(tr.getAttribute('data-sal'));
+});
+
+/* Barres = mouvement du mois (vers le haut ou vers le bas), ligne = cumul.
+   Même unité, donc même échelle pour les deux. */
+function tdbCptsGraph(serie, iCour) {
+  const M = serie.mois;
+  const L = 940, H = 310, mg = { g: 62, d: 14, h: 18, b: 30 };
+  const lp = L - mg.g - mg.d, hp = H - mg.h - mg.b;
+  let max = 0, min = 0;
+  M.forEach(function (m) { max = Math.max(max, m.mvt, m.cumul); min = Math.min(min, m.mvt, m.cumul); });
+  if (max === 0 && min === 0) max = 10;
+  const brut = (max - min) / 4, p10 = Math.pow(10, Math.floor(Math.log10(brut)));
+  const pas = Math.max(1, [1, 2, 5, 10].filter(function (k) { return k * p10 >= brut; })[0] * p10);
+  max = Math.ceil(max / pas) * pas; min = Math.floor(min / pas) * pas;
+  const y = function (v) { return mg.h + (max - v) / (max - min) * hp; };
+  const pasX = lp / 12, larg = Math.min(40, pasX * 0.52);
+  const cx = function (i) { return mg.g + pasX * i + pasX / 2; };
+  let g = '';
+
+  if (iCour !== -1) g += '<rect x="' + (mg.g + pasX * iCour) + '" y="' + mg.h + '" width="' + pasX + '" height="' + hp + '" fill="' + TDB_FOND_COURANT + '"/>';
+  for (let v = min; v <= max + pas / 2; v += pas) {
+    g += '<line x1="' + mg.g + '" x2="' + (L - mg.d) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="' + (v === 0 ? '#9aa4b2' : '#e8ebf0') + '"/>'
+       + '<text x="' + (mg.g - 9) + '" y="' + (y(v) + 5) + '" text-anchor="end" font-size="16" fill="#6b7684">' + (v < 0 ? '−' : '') + Math.abs(v) + ' h</text>';
+  }
+  for (let i = 0; i < 12; i++) {
+    const m = M[i];
+    if (m && m.mvt) {
+      g += '<rect x="' + (cx(i) - larg / 2) + '" y="' + Math.min(y(0), y(m.mvt)) + '" width="' + larg + '" height="' + Math.abs(y(m.mvt) - y(0))
+         + '" fill="' + (m.mvt < 0 ? '#d1495b' : '#0f3a8a') + '"/>';
+    }
+    g += '<text x="' + cx(i) + '" y="' + (H - 9) + '" text-anchor="middle" font-size="16" '
+       + (i === iCour ? 'font-weight="700" fill="' + TDB_COUL_COURANT + '"' : 'fill="#6b7684"') + '>' + tdbMoisCourt(i) + '</text>';
+  }
+  g += '<polyline points="' + M.map(function (m, i) { return cx(i) + ',' + y(m.cumul); }).join(' ') + '" fill="none" stroke="#111827" stroke-width="2"/>';
+  M.forEach(function (m, i) { g += '<circle cx="' + cx(i) + '" cy="' + y(m.cumul) + '" r="4" fill="#111827" stroke="#fff" stroke-width="2"/>'; });
+  M.forEach(function (m, i) {
+    g += '<rect x="' + (mg.g + pasX * i) + '" y="' + mg.h + '" width="' + pasX + '" height="' + hp + '" fill="transparent" '
+       + 'onmouseenter="tdbCptsSurvol(event,' + i + ')" onmousemove="tdbCptsSurvol(event,' + i + ')" onmouseleave="tdbTooltipCacher()"/>';
+  });
+  tdbHtml('cpts-graph', '<svg viewBox="0 0 ' + L + ' ' + H + '" style="width:100%;height:auto;display:block" role="img" '
+    + 'aria-label="Compteur d\'heures : mouvement mois par mois et cumul depuis janvier">' + g + '</svg>');
+}
+function tdbCptsSurvol(evt, i) {
+  if (!_tdbCpts) return;
+  const m = tdbCptsSerie().mois[i];
+  if (!m) return;
+  const l = function (t, v) { return '<div><span>' + t + '</span><b>' + tdbSigne(v) + ' h</b></div>'; };
+  tdbTooltipMontrer(evt, '<b class="tdb-tooltip-titre">' + tdbMoisCourt(i) + ' ' + _tdbCpts.an + '</b>'
+    + l('Créditées', m.credit) + l('Récupérées', -m.recup) + l('Mouvement du mois', m.mvt) + l('Cumul', m.cumul));
 }
 
 /* ── Raccordement des vignettes issues du PLANNING ────────────────────
