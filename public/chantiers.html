@@ -570,7 +570,7 @@
       <div id="modale-source-info" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:8px 12px;font-size:0.88rem;margin-bottom:1rem;"></div>
 
       <!-- Tableau mois + heures -->
-      <div class="modale-section-title">Déplacer ce chantier vers un autre mois (3 mois précédents inclus) :</div>
+      <div class="modale-section-title">Déplacer ce chantier vers un autre mois (M-1, M-2 et M-3 inclus) :</div>
       <table style="width:100%;border-collapse:collapse;font-size:0.85rem;margin-top:0.4rem;">
         <thead>
           <tr style="background:#e8edf3;">
@@ -2196,38 +2196,25 @@ function ouvrirModaleCopie(annee, mi, ci) {
   document.getElementById('modale-copie').classList.add('open');
 }
 
-/* Mois proposés au déplacement :
-   - les 3 mois qui PRÉCÈDENT le mois en cours (rattacher un devis à un mois déjà
-     commencé au planning, ex. chantier démarré fin de mois précédent) ;
-   - puis les 12 mois qui suivent le mois source, sans jamais remonter avant le
-     mois en cours (un chantier d'un mois passé se déplace à partir du mois en cours).
-   Le mois source n'est jamais proposé, et aucun mois n'apparaît deux fois.
+/* Mois proposés au déplacement, en liste continue et chronologique :
+   - début : 3 mois avant le mois du chantier (M-1, M-2, M-3), ou 3 mois avant le
+     mois en cours si c'est plus tôt (rattacher un devis à un mois déjà commencé) ;
+   - fin : 12 mois après le mois du chantier (pour un chantier d'un mois passé :
+     12 mois à partir du mois en cours).
+   Le mois du chantier n'est jamais proposé.
    L'année est affichée quand elle diffère de l'année consultée. */
 const NB_MOIS_PASSES_DEPLACEMENT = 3;
 function _moisDestinations(annee, mi) {
   const auj = new Date();
+  const src = annee * 12 + mi;                               // mois du chantier, en n° de mois absolu
+  const cur = auj.getFullYear() * 12 + auj.getMonth();       // mois en cours
+  const debut = Math.min(src, cur) - NB_MOIS_PASSES_DEPLACEMENT;
+  const fin   = Math.max(src, cur - 1) + 12;
   const liste = [];
-  const vus = new Set([annee + '_' + mi]);            // le mois source est exclu
-  const ajouter = (a, m) => {
-    const k = a + '_' + m;
-    if (vus.has(k)) return;
-    vus.add(k);
-    liste.push({ annee: a, mois: m, isHors: a !== anneeActive });
-  };
-  // 3 mois précédant le mois en cours
-  for (let i = NB_MOIS_PASSES_DEPLACEMENT; i >= 1; i--) {
-    const d = new Date(auj.getFullYear(), auj.getMonth() - i, 1);
-    ajouter(d.getFullYear(), d.getMonth());
-  }
-  // 12 mois suivant le mois source (à partir du mois en cours au plus tôt)
-  let a = annee, m = mi + 1;
-  if (m > 11) { m = 0; a++; }
-  if (a < auj.getFullYear() || (a === auj.getFullYear() && m < auj.getMonth())) {
-    a = auj.getFullYear(); m = auj.getMonth();
-  }
-  for (let i = 0; i < 12; i++) {
-    ajouter(a, m);
-    if (++m > 11) { m = 0; a++; }
+  for (let n = debut; n <= fin; n++) {
+    if (n === src) continue;
+    const a = Math.floor(n / 12);
+    liste.push({ annee: a, mois: n % 12, isHors: a !== anneeActive });
   }
   return liste;
 }
