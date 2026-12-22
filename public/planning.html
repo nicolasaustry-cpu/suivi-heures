@@ -1993,6 +1993,62 @@ function motifExcluAffiche(m) {
   const v = String(m || '').trim();
   return v.toLowerCase() === 'visite client' ? 'RDV client' : v;
 }
+/* ── Motif saisi une seule fois : le nom du chantier sert de motif ──
+   Un temps à exclure porte souvent son motif dans son nom (« LIVRAISON », « DÉPÔT »…).
+   La liste des motifs propose donc le nom du chantier ; il est présélectionné, sauf
+   si ce nom est celui d'un vrai chantier (là, SAV reste le motif par défaut). */
+const MOTIF_NOM = '__NOM__';
+/* Motif de la liste correspondant au nom, ou à son début (« SAV », « SAV DUPONT »), sinon '' */
+function _motifStandard(nom, exact) {
+  const n = _chSuggNorm(motifExcluAffiche(nom)).trim();
+  return MOTIFS_EXCLU.find(m => { const u = _chSuggNorm(m); return n === u || (!exact && n.startsWith(u + ' ')); }) || '';
+}
+/* Vrai chantier : présent au prévisionnel (hors lignes remontées du planning), avec une fiche
+   de coordonnées, ou déjà planifié sans être exclu (hors pavé k en cours). */
+function _estVraiChantier(nom, k) {
+  const n = String(nom || '').trim().toUpperCase();
+  if (!n) return false;
+  const lire = c => { try { return JSON.parse(localStorage.getItem(c) || '{}') || {}; } catch (_) { return {}; } };
+  if (lire('coordonneesChantiersdata')[n]) return true;
+  const prev = lire('previsionnel_data');
+  for (const a in prev) for (const m in (prev[a] || {})) {
+    const l = prev[a][m] && prev[a][m].chantiers;
+    if (Array.isArray(l) && l.some(c => c && !c._depuisPlanning && !c._depuisMobile && String(c.client || '').trim().toUpperCase() === n)) return true;
+  }
+  return Object.keys(heures).some(c => c !== k && heures[c] && !heures[c].exclu && String(heures[c].chantier || '').trim().toUpperCase() === n);
+}
+/* Le nom, dans l'orthographe déjà utilisée comme motif (« Livraison » et « LIVRAISON » ne
+   doivent pas former deux motifs différents dans les rapports). */
+function _motifDepuisNom(nom) {
+  const std = _motifStandard(nom, true);
+  if (std) return std;
+  const n = String(nom || '').trim();
+  const c = Object.keys(heures).find(x => heures[x] && heures[x].exclu && _chSuggNorm(heures[x].motifExclu).trim() === _chSuggNorm(n));
+  return c ? String(heures[c].motifExclu).trim() : n;
+}
+/* Nom qui est à lui seul un motif : motif de la liste, ou nom déjà exclu avec ce même motif
+   (vaut même si ce nom a aussi été planifié un jour sans être exclu, par oubli) */
+function _nomEstMotif(nom, k) {
+  const n = _chSuggNorm(nom).trim();
+  if (!n) return false;
+  if (_motifStandard(nom, true)) return true;
+  return Object.keys(heures).some(c => c !== k && heures[c] && heures[c].exclu
+    && _chSuggNorm(heures[c].chantier).trim() === n && _chSuggNorm(heures[c].motifExclu).trim() === n);
+}
+/* Options de la liste des motifs pour ce nom de chantier */
+function _optionsMotifs(nom) {
+  const n = String(nom || '').trim();
+  return (n && !_motifStandard(n, true) ? `<option value="${MOTIF_NOM}">${escapeHtml(n)} (nom du chantier)</option>` : '')
+    + MOTIFS_EXCLU.map(m => `<option value="${m}">${m}</option>`).join('')
+    + '<option value="Autres">Autres…</option>';
+}
+/* Motif présélectionné pour ce nom de chantier */
+function _motifParDefaut(nom, k) {
+  const std = _motifStandard(nom);
+  if (std) return std;
+  return (String(nom || '').trim() && (_nomEstMotif(nom, k) || !_estVraiChantier(nom, k))) ? MOTIF_NOM : 'SAV';
+}
+
 let _exclPopK = null;
 function ouvrirExclu(k) {
   const btn = document.getElementById(k + 'exclu-btn');
@@ -2007,10 +2063,7 @@ function ouvrirExclu(k) {
     pop.className = 'no-print';
     pop.innerHTML =
       '<div class="excl-pop-titre">Exclure ce temps du calcul</div>' +
-      '<select id="excl-pop-motif" onchange="majExclPopAutre()" onkeydown="if(event.key===\'Escape\')fermerExclPop();">' +
-        MOTIFS_EXCLU.map(m => `<option value="${m}">${m}</option>`).join('') +
-        '<option value="Autres">Autres…</option>' +
-      '</select>' +
+      '<select id="excl-pop-motif" onchange="majExclPopAutre()" onkeydown="if(event.key===\'Escape\')fermerExclPop();"></select>' +
       '<input type="text" id="excl-pop-autre" placeholder="Préciser le motif" style="display:none;" onkeydown="if(event.key===\'Enter\')validerExclPop();if(event.key===\'Escape\')fermerExclPop();">' +
       '<div class="excl-pop-actions">' +
         '<button type="button" class="excl-pop-ok" onclick="validerExclPop()">Valider</button>' +
@@ -2024,8 +2077,10 @@ function ouvrirExclu(k) {
   const autre = document.getElementById('excl-pop-autre');
   const actif = !!heures[k].exclu;
   const motifActuel = actif ? (motifExcluAffiche(heures[k].motifExclu) || 'SAV') : '';
-  if (!motifActuel || MOTIFS_EXCLU.includes(motifActuel)) {
-    sel.value = motifActuel || 'SAV';
+  sel.innerHTML = _optionsMotifs(nom);
+  const estNom = motifActuel && !_motifStandard(nom, true) && _chSuggNorm(motifActuel).trim() === _chSuggNorm(nom);
+  if (!motifActuel || estNom || MOTIFS_EXCLU.includes(motifActuel)) {
+    sel.value = estNom ? MOTIF_NOM : (motifActuel || _motifParDefaut(nom, k));
     autre.style.display = 'none';
     autre.value = '';
   } else {
@@ -2066,6 +2121,7 @@ function validerExclPop() {
     motif = (autre && autre.value || '').trim();
     if (!motif) { if (autre) autre.focus(); return; }   // motif libre obligatoire
   }
+  if (motif === MOTIF_NOM) motif = _motifDepuisNom(heures[_exclPopK] && heures[_exclPopK].chantier);
   appliquerExclu(_exclPopK, true, motif);
   fermerExclPop();
 }
@@ -2868,7 +2924,8 @@ function ouvrirNoteChantier(k, modeCreation) {
     const chkExclu = document.getElementById('note-modal-exclu');
     if (chkExclu) chkExclu.checked = false;
     const selMotif = document.getElementById('note-modal-exclu-motif');
-    if (selMotif) selMotif.innerHTML = MOTIFS_EXCLU.map(m => `<option value="${m}">${m}</option>`).join('') + '<option value="Autres">Autres…</option>';
+    if (selMotif) { selMotif.innerHTML = _optionsMotifs(''); selMotif.dataset.manuel = ''; }
+    if (chkExclu) chkExclu.dataset.manuel = '';
     const autre = document.getElementById('note-modal-exclu-autre');
     if (autre) { autre.style.display = 'none'; autre.value = ''; }
     const blocMotif = document.getElementById('note-modal-exclu-bloc');
@@ -2895,6 +2952,7 @@ function ouvrirNoteChantier(k, modeCreation) {
     majAlerteReport();
   }
   _remplirVehiculeModal(k);
+  if (_noteModalCreation) majMotifsCreation();
   const chk = document.getElementById('note-modal-jour');
   // Pré-coche « pour cette journée » si une note du jour existe déjà sur ce pavé (notamment
   // celle saisie via la fenêtre de création) : sans ça, la vue par défaut (note générale,
@@ -3059,10 +3117,51 @@ function fermerNoteChantier() {
   _noteModalCreation = false;
 }
 
-function toggleNoteModalExclu() {
+/* Nom du chantier en cours de création : champ de la fenêtre s'il est affiché, sinon le pavé */
+function _nomCreation() {
+  const bloc = document.getElementById('note-modal-immat-bloc');
+  const imm = document.getElementById('note-modal-immat');
+  if (bloc && bloc.style.display !== 'none' && imm) return (imm.value || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  return _noteCleCourante ? _nomChantierCell(_noteCleCourante) : '';
+}
+/* Le nom vient d'être connu ou modifié : la liste des motifs suit, et la case se coche seule
+   si ce nom est à lui seul un motif. Un choix fait à la main n'est jamais modifié. */
+function majMotifsCreation() {
+  const chk = document.getElementById('note-modal-exclu');
+  const sel = document.getElementById('note-modal-exclu-motif');
+  if (!chk || !sel || _modeGarage()) return;
+  const nom = _nomCreation(), av = sel.value;
+  sel.innerHTML = _optionsMotifs(nom);
+  const garde = sel.dataset.manuel === '1' && [...sel.options].some(o => o.value === av);
+  sel.value = garde ? av : _motifParDefaut(nom, _noteCleCourante);
+  if (chk.dataset.manuel !== '1') chk.checked = _nomEstMotif(nom, _noteCleCourante);
+  majNoteModalMotifAutre();
+  _afficherBlocExclu();
+}
+function _afficherBlocExclu() {
   const chk = document.getElementById('note-modal-exclu');
   const bloc = document.getElementById('note-modal-exclu-bloc');
   if (bloc) bloc.style.display = (chk && chk.checked) ? 'block' : 'none';
+  // Nom laissé vide : le motif choisi servira de nom, on l'annonce dans le champ
+  const imm = document.getElementById('note-modal-immat');
+  if (imm && !_modeGarage() && _noteModalCreation) {
+    if (imm.dataset.ph == null) imm.dataset.ph = imm.placeholder;
+    const m = _motifCreation();
+    imm.placeholder = (chk && chk.checked && m) ? m.toUpperCase() + ' (repris du motif)' : imm.dataset.ph;
+  }
+}
+/* Motif choisi dans la fenêtre de création ('' si « Autres » non précisé) */
+function _motifCreation() {
+  const sel = document.getElementById('note-modal-exclu-motif');
+  const autre = document.getElementById('note-modal-exclu-autre');
+  const v = sel ? sel.value : 'SAV';
+  if (v === MOTIF_NOM) return _motifDepuisNom(_nomCreation());
+  return v === 'Autres' ? (autre && autre.value || '').trim() : v;
+}
+function toggleNoteModalExclu() {
+  const chk = document.getElementById('note-modal-exclu');
+  if (chk) chk.dataset.manuel = '1';
+  _afficherBlocExclu();
 }
 function majNoteModalMotifAutre() {
   const sel = document.getElementById('note-modal-exclu-motif');
@@ -3321,6 +3420,7 @@ function majNomCreation() {
   imm.value = (imm.value || '').trim().toUpperCase();
   const sub = document.getElementById('note-modal-sub');
   if (sub && imm.value) sub.textContent = 'Chantier : ' + imm.value;
+  majMotifsCreation();   // le nom sert de motif d'exclusion : une seule saisie
   // Chantier choisi dans la fenêtre (« ➕ chantier ») : heures du devis proposées par défaut.
   // On ne remplace jamais une durée tapée à la main (seulement le temps libre du jour proposé
   // à l'ouverture, ou une précédente proposition de devis).
@@ -3704,11 +3804,8 @@ function _appliquerChampsCreation(k, nom) {
   }
   const chkExclu = document.getElementById('note-modal-exclu');
   if (chkExclu && chkExclu.checked) {
-    const selMotif = document.getElementById('note-modal-exclu-motif');
-    const autre = document.getElementById('note-modal-exclu-autre');
-    let motif = selMotif ? selMotif.value : 'SAV';
-    if (motif === 'Autres') motif = (autre && autre.value || '').trim() || 'SAV';
-    appliquerExclu(k, true, motif);
+    // « Autres » laissé vide : le nom du chantier fait office de motif
+    appliquerExclu(k, true, _motifCreation() || _motifDepuisNom(heures[k] && heures[k].chantier));
   }
 }
 
@@ -3719,7 +3816,12 @@ async function enregistrerNoteChantier() {
   if (_noteModalCreation && immBloc && immBloc.style.display !== 'none') {
     // Nom saisi dans la fenêtre (garagiste : immatriculation = nom du chantier au planning)
     const imm = document.getElementById('note-modal-immat');
-    const v = imm ? (imm.value || '').trim().toUpperCase().replace(/\s+/g, ' ') : '';
+    let v = imm ? (imm.value || '').trim().toUpperCase().replace(/\s+/g, ' ') : '';
+    const _chkEx = document.getElementById('note-modal-exclu');
+    if (!v && !_modeGarage() && _chkEx && _chkEx.checked) {   // nom vide + temps exclu : le motif sert de nom
+      v = _motifCreation().toUpperCase().replace(/\s+/g, ' ');
+      if (v && imm) imm.value = v;
+    }
     if (!v) { alert(_modeGarage() ? 'Indiquez l’immatriculation du véhicule.' : 'Indiquez le nom du chantier.'); if (imm) imm.focus(); return; }
     if (v === TNA) { alert('Ce nom est réservé au temps non affecté.'); return; }
     if (!_modeGarage() && !_hpConfirmes.has(v)) {
@@ -4606,8 +4708,8 @@ document.addEventListener('DOMContentLoaded', () => {
         <input type="checkbox" id="note-modal-exclu" onchange="toggleNoteModalExclu()" style="width:16px;height:16px;"> Exclure ce temps du calcul
       </label>
       <div id="note-modal-exclu-bloc" style="display:none;">
-        <select id="note-modal-exclu-motif" onchange="majNoteModalMotifAutre()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:8px;"></select>
-        <input type="text" id="note-modal-exclu-autre" placeholder="Préciser le motif" style="display:none;width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;">
+        <select id="note-modal-exclu-motif" onchange="this.dataset.manuel='1';majNoteModalMotifAutre();_afficherBlocExclu()" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;margin-bottom:8px;"></select>
+        <input type="text" id="note-modal-exclu-autre" oninput="_afficherBlocExclu()" placeholder="Préciser le motif" style="display:none;width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;">
       </div>
     </div>
     <div id="note-modal-or" style="display:none;gap:8px;margin-bottom:12px;">
