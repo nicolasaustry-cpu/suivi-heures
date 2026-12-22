@@ -111,6 +111,8 @@
     .b-mixte   { background:#dcfce7; color:#166534; }
     .b-incomplet{ background:#fee2e2; color:#991b1b; }
     .b-doublon { background:#fde68a; color:#78350f; cursor:pointer; }
+    .cl-autre { font-size:.76rem; color:#64748b; margin-top:2px; }
+    .dbl-garde { grid-column:1 / -1; font-size:.78rem; color:#166534; background:#f0fdf4; border-radius:6px; padding:5px 8px; }
     .cl-sous { font-size:.74rem; color:#64748b; margin-top:2px; }
     .btn-mini { background:#eef2f7; color:#334155; border:none; border-radius:6px; padding:5px 9px; font-size:.78rem; font-weight:700; cursor:pointer; white-space:nowrap; margin-left:4px; }
     .btn-mini:hover { background:#e2e8f0; }
@@ -412,7 +414,7 @@
 <div id="dbl-overlay" onclick="if(event.target===this)fermerDoublons()">
   <div class="pm">
     <div class="pm-h"><b>🔎 Doublons probables entre planning et Henrri</b>
-      <div class="pm-sub">Un même client saisi différemment dans le planning et dans Henrri. « Fusionner » réunit les deux en une seule fiche (les coordonnées Henrri priment). Rien n'est renommé dans le planning.</div></div>
+      <div class="pm-sub">Un même client saisi différemment dans le planning et dans Henrri. « Fusionner » réunit les deux en une seule fiche (coordonnées Henrri affichées en premier ; ce qui manque dans Henrri ou diffère dans le planning est conservé en complément). Rien n'est renommé dans le planning.</div></div>
     <div id="dbl-liste"></div>
     <div class="pm-f"><button type="button" onclick="fermerDoublons()">Fermer</button></div>
   </div>
@@ -557,7 +559,7 @@ function _clientsPlanning() {
     return {
       cle: g.cle, nom: g.nom, chantiers: [...g.chantiers], derniere: g.derniere,
       adresse: co.adresse || '', ville: co.ville || '',
-      telephone: co.mobile || co.fixe || '', email: co.email || '',
+      telephone: co.mobile || co.fixe || '', tels: [co.mobile, co.fixe], email: co.email || '',
       importe: co.origine === 'import' && !g.horsFiche,  // client venu d'un fichier, sans chantier encore
       ficheSeule: !g.horsFiche,                          // n'existe que par sa fiche coordonnées
       // Ajouté sur mobile : pointé (ou fiche créée) sur le téléphone, jamais vu au planning ni au prévisionnel
@@ -658,6 +660,48 @@ function rafraichirBaseBientot() {       // plusieurs demandes rapprochées = un
   _minuteurBase = setTimeout(rafraichirBase, 80);
 }
 
+/* ── Complément d'une fiche Henrri par ses fiches planning (fusion) ──
+   Henrri reste en tête, mais RIEN n'est perdu : un champ vide est rempli depuis le
+   planning ; une valeur différente (autre téléphone, autre e-mail, autre adresse, nom
+   plus complet) est gardée dans « autres » et affichée sous la valeur principale. */
+function _cleLieu(adresse, ville) {       // insensible aux accents, à la ponctuation et au « 72320 72320 »
+  return [...new Set((_norm(adresse) + ' ' + _norm(ville)).split(' ').filter(Boolean))].sort().join(' ');
+}
+function _completerFusion(f, h, ps) {
+  const premier = ch => { const p = ps.find(x => x[ch]); return p ? p[ch] : ''; };
+  if (!f.adresse && !f.ville) {           // adresse et ville prises sur la même fiche
+    const p = ps.find(x => x.adresse) || ps.find(x => x.ville);
+    if (p) { f.adresse = p.adresse; f.ville = p.ville; }
+  } else {
+    if (!f.adresse) f.adresse = premier('adresse');
+    if (!f.ville) f.ville = premier('ville');
+  }
+  if (!f.telephone) f.telephone = premier('telephone');
+  if (!f.email) f.email = premier('email');
+  const autres = { noms: [], tels: [], emails: [], adresses: [] };
+  const garder = (liste, vus, cle, val) => { if (cle && !vus.has(cle)) { vus.add(cle); liste.push(val); } };
+  const cleTel = t => _tel(t) || String(t || '').replace(/\D/g, '');
+  const cleMail = m => String(m || '').trim().toLowerCase();
+  const vNom = new Set([_cle(f.nom)]), vTel = new Set([cleTel(f.telephone)]), vMail = new Set([cleMail(f.email)]);
+  const vLieu = new Set([_cleLieu(f.adresse, f.ville)]);
+  const adresseSeule = _norm(f.adresse);
+  [h.mobile, h.fixe].forEach(t => garder(autres.tels, vTel, cleTel(t), t));
+  ps.forEach(p => {
+    garder(autres.noms, vNom, p.cle, p.nom);
+    (p.tels || [p.telephone]).forEach(t => garder(autres.tels, vTel, cleTel(t), t));
+    garder(autres.emails, vMail, cleMail(p.email), p.email);
+    // Ville seule, ou même rue sans la ville : pas une autre adresse
+    if (p.adresse && !(_norm(p.adresse) === adresseSeule && !p.ville))
+      garder(autres.adresses, vLieu, _cleLieu(p.adresse, p.ville), [p.adresse, p.ville].filter(Boolean).join(', '));
+  });
+  f.autres = autres;
+  return f;
+}
+/* Lignes grises sous la valeur principale (tableau des clients) */
+function _autresHTML(c, champ, prefixe) {
+  return ((c.autres || {})[champ] || []).map(v => `<div class="cl-autre" title="Repris du planning (absent ou différent dans Henrri)">${prefixe || ''}${_clEsc(v).replace(/\n/g, '<br>')}</div>`).join('');
+}
+
 function construireBase() {
   _baseFaite = _entreesBase();
   const dec = _decisions();
@@ -700,16 +744,17 @@ function construireBase() {
     const psReels = ps.filter(p => !p.ficheSeule);
     const chantiers = psReels.flatMap(p => p.chantiers);
     const derniere = ps.reduce((m, p) => (p.derniere > m ? p.derniere : m), '');
-    const pc = ps.find(p => p.adresse || p.ville || p.telephone) || {};
     // Fiche enregistrée sous le nom exact du client Henrri (corrigée dans Suiv'Heures) :
     // prioritaire, champ par champ, sur les données Henrri ; Henrri prime sur le reste.
     const fl = _coordsTous[String(h.nom || '').trim().toUpperCase()] || {};
     const flTel = fl.mobile || fl.fixe || '';
+    const f = _completerFusion({
+      nom: h.nom, adresse: fl.adresse || h.adresse || '', ville: fl.ville || h.ville || '',
+      telephone: flTel || h.telephone || '', email: fl.email || h.email || ''
+    }, h, ps);
     liste.push({
-      source: psReels.length ? 'mixte' : 'henrri', id: h.id, nom: h.nom,
-      adresse: fl.adresse || h.adresse || pc.adresse || '', ville: fl.ville || h.ville || pc.ville || '',
-      codePostal: _cpDe(fl.ville) || h.codePostal || _cpDe(h.ville || pc.ville), telephone: flTel || h.telephone || pc.telephone || '',
-      email: fl.email || h.email || pc.email || '', chantiers, derniere,
+      ...f, source: psReels.length ? 'mixte' : 'henrri', id: h.id,
+      codePostal: _cpDe(fl.ville) || h.codePostal || _cpDe(f.ville), chantiers, derniere,
       ficheLocale: !!(fl.adresse || fl.ville || flTel || fl.email),
       liensManuels: ps.filter(p => p.mode === 'manuel').map(p => p.cle)
     });
@@ -726,7 +771,7 @@ function construireBase() {
   const masques = new Set(dec.masques || []);
   liste.forEach((c, i) => {
     c.i = i; c.k = _cleClient(c); c.masque = masques.has(c.k);
-    c.rech = [c.nom, c.ville, c.email, c.telephone, ...c.chantiers].map(_norm).join('\n');   // texte de recherche
+    c.rech = [c.nom, c.ville, c.email, c.telephone, ...Object.values(c.autres || {}).flat(), ...c.chantiers].map(_norm).join('\n');   // texte de recherche
   });
   _clients = liste;
   // La sélection ne garde que des clients encore présents
@@ -893,9 +938,9 @@ function _lignesClients(liste, garage) {
       <td><b class="cl-immat">${_clEsc(c.nom)}</b>${msq}${dbl}${inc}</td>
       <td>${v.client ? '<b>' + _clEsc(v.client) + '</b>' : '<span style="color:#94a3b8;">—</span>'}</td>
       <td style="font-size:0.85rem;">${veh.length ? veh.map((x, j) => j ? '<span style="color:#64748b;">' + _clEsc(x) + '</span>' : _clEsc(x)).join('<br>') : '<span style="color:#94a3b8;">—</span>'}</td>
-      <td>${_clEsc(c.adresse).replace(/\n/g, '<br>')}${c.ville ? (c.adresse ? '<br>' : '') + _clEsc(c.ville) : ''}</td>
-      <td>${_clEsc(c.telephone)}</td>
-      <td>${_clEsc(c.email)}</td>
+      <td>${_clEsc(c.adresse).replace(/\n/g, '<br>')}${c.ville ? (c.adresse ? '<br>' : '') + _clEsc(c.ville) : ''}${_autresHTML(c, 'adresses')}</td>
+      <td>${_clEsc(c.telephone)}${_autresHTML(c, 'tels')}</td>
+      <td>${_clEsc(c.email)}${_autresHTML(c, 'emails')}</td>
       <td style="font-size:0.85rem;">${colOp}</td>
       <td style="font-size:0.85rem;white-space:nowrap;">${colEtat}</td>
       ${actions}
@@ -903,11 +948,11 @@ function _lignesClients(liste, garage) {
     }
     return `<tr class="${coche ? 'cl-selection' : ''}${c.masque ? ' cl-masque' : ''}">
       <td class="col-sel"><input type="checkbox" ${coche ? 'checked' : ''} onclick="basculerSelection(${_jsArg(c.k)}, this.checked)"></td>
-      <td><b>${_clEsc(c.nom)}</b>${badge}${msq}${dbl}${inc}${sous}</td>
-      <td>${_clEsc(c.adresse).replace(/\n/g, '<br>')}</td>
+      <td><b>${_clEsc(c.nom)}</b>${badge}${msq}${dbl}${inc}${_autresHTML(c, 'noms', 'Au planning : ')}${sous}</td>
+      <td>${_clEsc(c.adresse).replace(/\n/g, '<br>')}${_autresHTML(c, 'adresses')}</td>
       <td>${_clEsc(c.ville)}</td>
-      <td>${_clEsc(c.telephone)}</td>
-      <td>${_clEsc(c.email)}</td>
+      <td>${_clEsc(c.telephone)}${_autresHTML(c, 'tels')}</td>
+      <td>${_clEsc(c.email)}${_autresHTML(c, 'emails')}</td>
       <td>${_isoFr(_derniereClient(c))}</td>
       ${actions}
     </tr>`;
@@ -1062,16 +1107,34 @@ function _ficheHTML(titre, c, extra) {
   return `<div class="dbl-fiche"><div style="font-size:.7rem;color:#64748b;font-weight:700;">${titre}</div>
     <b>${_clEsc(c.nom)}</b><br>${_clEsc(c.adresse || '—')}<br>${_clEsc(c.ville || '')}${c.telephone ? '<br>☎ ' + _clEsc(c.telephone) : ''}${c.email ? '<br>✉ ' + _clEsc(c.email) : ''}${extra || ''}</div>`;
 }
+/* Ce que la fusion garde du planning : champs vides dans Henrri + valeurs différentes */
+function _gardeFusion(d) {
+  const h = d.henrri;
+  const f = _completerFusion({ nom: h.nom, adresse: h.adresse || '', ville: h.ville || '', telephone: h.telephone || '', email: h.email || '' }, h, [d.plan]);
+  const r = [];
+  f.autres.noms.forEach(v => r.push('nom « ' + v + ' »'));
+  if (!h.adresse && f.adresse) r.push('adresse ' + [f.adresse, h.ville ? '' : f.ville].filter(Boolean).join(', '));
+  else if (!h.ville && f.ville) r.push('ville ' + f.ville);
+  f.autres.adresses.forEach(v => r.push('adresse ' + v));
+  if (!h.telephone && f.telephone) r.push('téléphone ' + f.telephone);
+  const telH = new Set([h.mobile, h.fixe].filter(Boolean));
+  f.autres.tels.filter(v => !telH.has(v)).forEach(v => r.push('téléphone ' + v));
+  if (!h.email && f.email) r.push('e-mail ' + f.email);
+  f.autres.emails.forEach(v => r.push('e-mail ' + v));
+  return r;
+}
 function ouvrirDoublons(cleCible) {
   const liste = document.getElementById('dbl-liste');
   const paires = cleCible ? _doublons.filter(d => d.plan.cle === cleCible) : _doublons;
   if (!paires.length) { liste.innerHTML = '<div class="clients-vide">Aucun doublon probable restant.</div>'; }
   else liste.innerHTML = paires.map(d => {
     const nb = d.plan.chantiers.length;
+    const garde = _gardeFusion(d);
     return `<div class="dbl-paire">
       ${_ficheHTML('PLANNING', d.plan, `<div class="cl-sous">${nb} chantier${nb > 1 ? 's' : ''} : ${_clEsc(d.plan.chantiers.slice(0, 4).join(', '))}${nb > 4 ? '…' : ''}</div>`)}
       ${_ficheHTML('HENRRI', d.henrri)}
       <div class="dbl-raisons">Indices : ${d.raisons.join(' · ')}</div>
+      ${garde.length ? `<div class="dbl-garde">Conservé du planning après fusion : ${garde.map(_clEsc).join(' · ')}</div>` : ''}
       <div class="dbl-actions">
         <button type="button" class="dbl-non" onclick="declarerDistincts(${_jsArg(d.plan.cle)},${_jsArg(d.henrri.id)})">Clients différents</button>
         <button type="button" class="dbl-ok" onclick="fusionnerClients(${_jsArg(d.plan.cle)},${_jsArg(d.henrri.id)})">✔ Même client : fusionner</button>
