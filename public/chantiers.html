@@ -1643,6 +1643,19 @@ function rendreChantiersConstat() {
   if (!_dejaCentre) centrerMoisCourant();
 }
 
+/* Même chantier en double sur un mois : une ligne de devis (saisie, déplacée, importée d'Henrri) arrivée
+   APRÈS la ligne jaune (planning) ou bleue (mobile) du même nom. Ces heures sont déjà suivies par la ligne
+   de devis (remplissage vert) : la ligne automatique est retirée, sinon elles compteraient deux fois. */
+function retirerDoublonsAutomatiques(annee, mi) {
+  const dm = getDataMois(annee, mi);
+  if (!Array.isArray(dm.chantiers)) return;
+  const nomU = c => String((c && c.client) || '').trim().toUpperCase();
+  const auto = c => !!(c && (c._depuisPlanning || c._depuisMobile));
+  const devis = new Set(dm.chantiers.filter(c => !auto(c)).map(nomU).filter(Boolean));
+  const garde = dm.chantiers.filter(c => !(auto(c) && devis.has(nomU(c))));
+  if (garde.length !== dm.chantiers.length) { dm.chantiers = garde; _mobileModifie = true; }
+}
+
 function rendreChantiers() {
   if (_estConstat()) return rendreChantiersConstat();
   const cont = document.getElementById('section-chantiers');
@@ -1652,6 +1665,7 @@ function rendreChantiers() {
 
   // Faire remonter dans le devis les chantiers planifiés absents (surlignés en jaune)
   _mobileModifie = false;
+  liste.forEach(({ annee, mois: mi }) => retirerDoublonsAutomatiques(annee, mi));
   liste.forEach(({ annee, mois: mi }) => injecterPlanifiesManquants(annee, mi));
   // Puis les chantiers ajoutés sur mobile, ni au devis ni au planning (surlignés en bleu)
   liste.forEach(({ annee, mois: mi }) => injecterMobileManquants(annee, mi));
