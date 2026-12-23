@@ -24,7 +24,15 @@
   var STANDARDS = ['SAV', 'Fournisseur', 'RDV client'];
   var TNA = 'TEMPS NON AFFECTE';
 
+  var connues = new Map();                                 // noms déjà convertis : les mêmes reviennent des milliers de fois
   function cle(s) {
+    var brut = String(s == null ? '' : s), c = connues.get(brut);
+    if (c !== undefined) return c;
+    if (connues.size > 20000) connues.clear();
+    connues.set(brut, c = convertir(brut));
+    return c;
+  }
+  function convertir(s) {
     var c = String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toUpperCase();
     return c === 'VISITE CLIENT' ? 'RDV CLIENT' : c;       // ancien nom de « RDV client »
   }

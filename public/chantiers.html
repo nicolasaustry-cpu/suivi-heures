@@ -252,13 +252,16 @@
   .tr-chantier.depuis-mobile:hover td { background: #bfdbfe; }
   .coche-mobile { display:inline-block; margin-right:4px; font-size:0.85rem; line-height:1; cursor:help; vertical-align:middle; }
   /* Chantier dont les heures planifiées (tous mois) dépassent les heures du devis :
-     fond qui pulse doucement du rose au rouge clair. Placé AVANT .chantier-surligne
+     fond rouge fixe. PAS d'animation ici : des centaines de cellules animées en continu occupaient
+     tout le processeur et ralentissaient la page entière. Placé AVANT .chantier-surligne
      pour que la recherche garde la priorité. */
-  @keyframes pulseDepasse { 0%,100% { background:#fee2e2; } 50% { background:#fca5a5; } }
   .tr-chantier.depasse td,
-  .tr-chantier.depasse:hover td { background:#fee2e2; animation:pulseDepasse 2.4s ease-in-out infinite; }
-  @media (prefers-reduced-motion: reduce) { .tr-chantier.depasse td { animation:none; background:#fecaca; } }
-  @media print { .tr-chantier.depasse td { animation:none; background:#fecaca !important; } }
+  .tr-chantier.depasse:hover td { background:#fecaca; }
+  .tr-chantier.depasse td.cel-client { box-shadow: inset 4px 0 0 #dc2626; }
+  @media print { .tr-chantier.depasse td { background:#fecaca !important; } }
+  /* Mois hors de l'écran : dessinés seulement quand on y arrive */
+  [data-mois-bloc] { content-visibility:auto; contain-intrinsic-size:auto 352px auto 300px; }
+  @media print { [data-mois-bloc] { content-visibility:visible; } }
   .depasse-info { display:none; flex-shrink:0; margin-left:3px; padding:0 5px; border-radius:999px;
     background:#dc2626; color:#fff; font-size:0.68rem; font-weight:700; line-height:1.5; white-space:nowrap; }
   .tr-chantier.depasse .depasse-info { display:inline-block; }
@@ -732,9 +735,16 @@ function _ecrireMemoNonVend() {
 }
 /* Nom de chantier comparable : majuscules, espaces en trop, espaces insécables ou invisibles et tirets
    spéciaux (copier-coller) ramenés à la même écriture. Deux noms identiques à l'œil sont le même chantier. */
+const _nomsConnus = new Map();
 function _cleNom(t) {
-  return String(t == null ? '' : t).normalize('NFC').replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
-    .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().toUpperCase();
+  const brut = String(t == null ? '' : t);
+  let c = _nomsConnus.get(brut);
+  if (c === undefined) {
+    c = brut.normalize('NFC').replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+      .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().toUpperCase();
+    _nomsConnus.set(brut, c);
+  }
+  return c;
 }
 function chargerChantiersPlannifies() {
   // Clés « nomChantier|YYYY_MM » : un chantier est considéré planifié POUR CE MOIS
@@ -1032,7 +1042,7 @@ function nettoyerLignesPerimees(annee, mi) {
    prévisionnel, lignes jaunes comprises — même base que la colonne « Total »
    de l'infobulle, pour que le badge et l'infobulle se recoupent.
    Planifié = toutes les heures posées au planning, passées et à venir (planningTotal).
-   Toutes les lignes « devis » du chantier pulsent en rouge si planifié > prévu total. */
+   Toutes les lignes « devis » du chantier passent en rouge si planifié > prévu total. */
 function _devisTotaux() {
   const tot = {};
   Object.keys(data || {}).forEach(an => Object.keys(data[an] || {}).forEach(mi => {
@@ -1653,8 +1663,15 @@ function rendreChantiersConstat() {
     html += `</tbody></table></div></div>`;
   });
   cont.innerHTML = html;
+  _blocsAffiches = null;
   rechercherChantierPrev();
   if (!_dejaCentre) centrerMoisCourant();
+}
+
+let _blocsAffiches = null;      // HTML affiché de chaque mois (null = à reconstruire)
+function _moisModifie(annee, mi) {   // case modifiée directement à l'écran : ce mois sera reconstruit au prochain rendu
+  const i = getMoisAffichage().findIndex(m => m.annee === annee && m.mois === mi);
+  if (_blocsAffiches && i >= 0) _blocsAffiches[i] = null;
 }
 
 /* Même chantier en double sur un mois : une ligne de devis (saisie, déplacée, importée d'Henrri) arrivée
@@ -1675,6 +1692,7 @@ function rendreChantiers() {
   const cont = document.getElementById('section-chantiers');
   const liste = getMoisAffichage();
   let html = '';
+  const blocs = [];
   majBoutonTriAlpha();
 
   // Faire remonter dans le devis les chantiers planifiés absents (surlignés en jaune)
@@ -1700,6 +1718,7 @@ function rendreChantiers() {
   let _idxBloc = 0;
   const _garage = !!(window.OpsGarage && OpsGarage.actif());
   liste.forEach(({ annee, mois: mi, isHors }) => {
+    const _debutBloc = html.length;
     const _bgBloc = (_idxBloc++ % 2 === 0) ? '#ffffff' : '#f0f7ff';
     const dm       = getDataMois(annee, mi);
     const chantiers = dm.chantiers || [];
@@ -1818,11 +1837,17 @@ function rendreChantiers() {
       ${nbPerimes ? `<button class="btn-nettoyer" onclick="nettoyerLignesPerimees(${annee},${mi})" title="Retirer les lignes remontées du planning dont le chantier n'y figure plus ce mois-ci">🧹 Nettoyer les lignes périmées (${nbPerimes})</button>` : ''}
       <button class="btn-add-row" onclick="ajouterChantier(${annee},${mi})" style="width:100%;font-size:0.88rem;padding:4px 0;">+ Chantier</button>
     </div></div></div>`;
+    blocs.push(html.slice(_debutBloc));
   });
 
-  cont.innerHTML = html;
+  // Seuls les mois dont le contenu a changé sont reconstruits
+  const avant = _blocsAffiches;
+  if (avant && avant.length === blocs.length && cont.children.length === blocs.length) {
+    blocs.forEach((h, i) => { if (h !== avant[i]) cont.children[i].outerHTML = h; });
+  } else cont.innerHTML = html;
+  _blocsAffiches = blocs;
   getMoisAffichage().forEach(m => majLigne(m.annee + '_' + m.mois));   // barre d'indicateurs : lignes jaunes / bleues à jour
-  majDepassementsDevis();     // lignes dont le devis est dépassé au planning (fond rouge pulsé)
+  majDepassementsDevis();     // lignes dont le devis est dépassé au planning (fond rouge)
   rechercherChantierPrev();   // ré-applique la surbrillance de recherche après reconstruction du DOM
   // Centrage tant que l'utilisateur n'a pas encore agi sur la page : ensuite, on le
   // laisse sur le mois où il saisit (pas de recentrage après chaque saisie).
@@ -2027,6 +2052,7 @@ function majChantierInput(input) {
 
 /* Wrapper : ajouterDepuisVierge depuis onblur (lit data-attributes) */
 function ajouterVierge(input) {
+  _moisModifie(parseInt(input.dataset.annee), parseInt(input.dataset.mi));
   const val   = input.value.trim();
   if (!val) return;
   // Garde-fou anti-doublon : navEnTree déclenche un blur "simulé" puis le focus
@@ -2264,6 +2290,7 @@ function majChantier(annee, mi, ci, champ, val, differer) {
     delete dm.chantiers[ci]._depuisMobile;
     delete dm.chantiers[ci]._mobileInfo;
   }
+  _moisModifie(annee, mi);
   const e = _editionEnAttente;
   if (e && (e.annee !== annee || e.mi !== mi)) _validerEdition();   // autre mois : le précédent d'abord
   _editionEnAttente = { annee, mi };
