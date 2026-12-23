@@ -23,6 +23,9 @@ const saisieChantierSchema = new mongoose.Schema({
   noteFaite:    { type: Boolean, default: false }, // note marquée « réalisée »
   repas:        { type: Boolean, default: false }, // « Indemnité repas » cochée sous la pause du chantier (option client repasPause)
   isPrevisionnel: { type: Boolean, default: false },
+  // « Heures non vendues » cochée sur le mobile : motif d'exclusion, « * » = le nom du chantier, vide = vendu
+  // (règle commune : public/assets/exclusions.js)
+  motifExclu:   { type: String, default: "" },
   // ── Scan'Pièces (option payante) ──
   // Pièces prises en stock sur ce chantier (photo d'étiquette, scan de code-barres ou saisie).
   // Les pièces commandées chez le fournisseur restent dans l'OR du logiciel du garage.

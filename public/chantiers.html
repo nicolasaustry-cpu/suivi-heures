@@ -304,6 +304,10 @@
     padding: 0 2px;
     line-height: 1;
   }
+  /* Ligne bleue : 5 icônes à loger (📱 ✏️ ⧉ ⛔ ✕) dans la même largeur */
+  tr.depuis-mobile td:last-child { font-size: 0; }
+  tr.depuis-mobile .btn-copy-row, tr.depuis-mobile .btn-del-row { padding: 0 2px; margin: 0; font-size: 0.74rem; }
+  tr.depuis-mobile .coche-mobile { margin-right: 2px; font-size: 0.74rem; }
   .btn-copy-row:hover { color: #1d4ed8; }
 
   /* ══ MODALE COPIE ══ */
@@ -799,6 +803,26 @@ function _tokenMobile() {
 /* Règle commune des temps exclus (assets/exclusions.js) */
 function _exclusMobile() { return Exclusions.local(); }
 
+/* Ligne bleue qui n'est pas un chantier (Déchetterie, Atelier…) : son nom rejoint la liste
+   « Motifs hors calcul » de la page Entreprise ; tous ses temps sont alors exclus. */
+async function declarerHorsCalcul(annee, mi, ci) {
+  const ch = getDataMois(annee, mi).chantiers[ci];
+  const nom = String((ch && ch.client) || '').trim();
+  if (!nom) return;
+  if (!confirm('« ' + nom + ' » n\'est pas un chantier ?\n\nCe nom sera ajouté aux motifs hors calcul (page Entreprise). '
+    + 'Toutes les heures à ce nom, passées et à venir, seront comptées en heures exclues et non plus vendues.')) return;
+  let ent = {};
+  try { ent = JSON.parse(localStorage.getItem('entreprisedata') || '{}') || {}; } catch (e) {}
+  const liste = Exclusions.local().motifs();
+  if (!liste.some(m => Exclusions.cle(m) === Exclusions.cle(nom))) liste.push(nom.charAt(0).toUpperCase() + nom.slice(1).toLowerCase());
+  ent.motifsExclus = liste;
+  localStorage.setItem('entreprisedata', JSON.stringify(ent));
+  chargerChantiersPlannifies();
+  await chargerChantiersMobile(true);
+  rendreChantiers();
+  if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
+}
+
 async function chargerChantiersMobile(forcer) {
   if (_mobileEnCours) return _mobileEnCours;
   if (!forcer && _mobileAnnee === anneeActive && Date.now() - _mobileCharge < 120000) return;
@@ -824,7 +848,7 @@ async function chargerChantiersMobile(forcer) {
           if (c.isPrevisionnel !== false) return;                 // seuls les chantiers ajoutés sur le mobile
           const nom = String(c.nom || '').trim().toUpperCase();
           if (!nom || nom === 'TEMPS NON AFFECTE' || nom === 'ABSENCE') return;
-          if (exclus.realise(sx.salarieId, sx.date, nom)) return;
+          if (exclus.realise(sx.salarieId, sx.date, nom, c)) return;
           const e = parCh[nom] || (parCh[nom] = { min: 0, sal: [], jours: [] });
           e.min += parseFloat(c.dureeMin) || 0;
           const sn = String(sx.salarieNom || '').trim();
@@ -1619,6 +1643,7 @@ function rendreChantiers() {
         <td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;text-align:center;white-space:nowrap;${(depuisPlan && !depuisMob && !perimee) ? 'cursor:help;' : ''}"${(depuisPlan && !depuisMob && !perimee) ? ' data-alerte-plan="1"' : ''}>
           ${alertePlan}<button class="btn-copy-row" title="Renommer partout" style="color:#1d4ed8;" onclick="var tr=this.closest('tr');var inp=tr&&tr.querySelector('input[data-champ=client]');var nom=inp?inp.value.trim():'';if(nom)RenommerChantier.ouvrir(nom);else alert('Nommez le chantier avant de le renommer.');">✏️</button>
           <button class="btn-copy-row" onclick="ouvrirModaleCopie(${annee},${mi},${ci})" title="Déplacer vers un autre mois">⧉</button>
+          ${depuisMob ? `<button class="btn-copy-row" onclick="declarerHorsCalcul(${annee},${mi},${ci})" title="Ce n'est pas un chantier : ajouter ce nom aux motifs hors calcul (heures non vendues)">⛔</button>` : ''}
           ${(depuisPlan && !depuisMob && !perimee) ? '' : `<button class="btn-del-row"  onclick="supprimerChantier(${annee},${mi},${ci})" title="Supprimer">✕</button>`}
         </td>
       </tr>`;

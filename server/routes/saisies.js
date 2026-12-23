@@ -691,6 +691,8 @@ router.post("/envoyer", async (req, res) => {
       // même journée : sans ce champ, elles fusionnaient en une seule entrée et la
       // seconde écrasait les heures de la première.
       chantier.occurrence = parseInt(chantier.occurrence, 10) || 1;
+      // « Heures non vendues » (mobile) : absent = on garde l'existant
+      chantier.motifExclu = chantier.motifExclu == null ? null : String(chantier.motifExclu).trim().replace(/\s+/g, " ").slice(0, 60);
       // Scan'Pièces : acceptés seulement si l'option est active (sinon ignorés, l'existant reste)
       const scanEnvoye = chantier.pieces != null || chantier.motifs != null || chantier.tarifMO != null;
       optsEnvoi = optionsLicence(await Licence.findOne({ codeClient: _U(doc.clientId) }));
@@ -704,7 +706,7 @@ router.post("/envoyer", async (req, res) => {
     let saisie = await Saisie.findOne({ clientId: doc.clientId, salarieId, date });
 
     // Champs Scan'Pièces non envoyés : on ne les écrit pas (valeurs par défaut du modèle)
-    const sansNull = c => { ["pieces", "motifs", "tarifMO"].forEach(k => { if (c && c[k] == null) delete c[k]; }); return c; };
+    const sansNull = c => { ["pieces", "motifs", "tarifMO", "motifExclu"].forEach(k => { if (c && c[k] == null) delete c[k]; }); return c; };
 
     let motifsAvant = [];   // travaux déjà enregistrés pour ce passage (seuls les nouveaux sont comptés)
     const recuLe = new Date();
@@ -748,6 +750,7 @@ router.post("/envoyer", async (req, res) => {
           pieces:         chantier.pieces         != null ? chantier.pieces         : (existant.pieces         || []),
           motifs:         chantier.motifs         != null ? chantier.motifs         : (existant.motifs         || []),
           tarifMO:        chantier.tarifMO        != null ? chantier.tarifMO        : (existant.tarifMO        || ""),
+          motifExclu:     chantier.motifExclu     != null ? chantier.motifExclu     : (existant.motifExclu     || ""),
           occurrence:     chantier.occurrence,
           saisiArriveeLe: _horodater(chantier.saisiArriveeLe, chantier.heureArrivee || existant.heureArrivee,
                                      existant.heureArrivee, existant.saisiArriveeLe, date),
@@ -1045,7 +1048,14 @@ router.post("/clients-noms", async (req, res) => {
       out.push({ nom: k, ville, src: "henrri", id: String(c.id || "") });
     }
     out.sort((x, y) => x.nom.localeCompare(y.nom, "fr"));
-    res.json({ ok: true, clients: out.slice(0, 20000) });
+    // Motifs hors calcul (page Entreprise) : boutons « non vendu » de la fenêtre d'ajout
+    let motifs = [];
+    try {
+      motifs = globalThis.Exclusions.creer({
+        heures: a.doc.heures, previsionnel: a.doc.previsionnel, coordonnees: a.doc.coordonneesChantiers,
+        motifs: a.doc.entreprise && a.doc.entreprise.motifsExclus }).motifs();
+    } catch (e) { console.error("[motifs hors calcul]", e.message); }
+    res.json({ ok: true, clients: out.slice(0, 20000), motifs });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }
@@ -1771,14 +1781,15 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
 
     const saisies = await Saisie.find(
       { clientId, date: { $regex: `^${annee}-` } },
-      { date: 1, salarieId: 1, "chantiers.nom": 1, "chantiers.dureeMin": 1, "chantiers.deplacement": 1 }
+      { date: 1, salarieId: 1, "chantiers.nom": 1, "chantiers.dureeMin": 1, "chantiers.deplacement": 1, "chantiers.motifExclu": 1 }
     ).lean();
 
     // Temps exclus : même règle que les pages (assets/exclusions.js)
     const Donnees = (await import("../models/donnees.js")).default;
-    const doc = await Donnees.findOne({ clientId }, { heures: 1, previsionnel: 1, coordonneesChantiers: 1 }).lean();
+    const doc = await Donnees.findOne({ clientId }, { heures: 1, previsionnel: 1, coordonneesChantiers: 1, "entreprise.motifsExclus": 1 }).lean();
     const regle = globalThis.Exclusions.creer({
-      heures: doc && doc.heures, previsionnel: doc && doc.previsionnel, coordonnees: doc && doc.coordonneesChantiers });
+      heures: doc && doc.heures, previsionnel: doc && doc.previsionnel, coordonnees: doc && doc.coordonneesChantiers,
+      motifs: doc && doc.entreprise && doc.entreprise.motifsExclus });
 
     const mois = {};
     for (const s of saisies) {
@@ -1796,7 +1807,7 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
         m.deplacementMin += d;
         if (d > 0) m.trajets += 1;
         m.parChantier[nom] = (m.parChantier[nom] || 0) + h;
-        const motif = regle.realise(s.salarieId, s.date, nom);
+        const motif = regle.realise(s.salarieId, s.date, nom, c);
         if (motif) m.exclusParMotif[motif] = (m.exclusParMotif[motif] || 0) + h + d / 60;
         else m.realParChantier[nom] = (m.realParChantier[nom] || 0) + h + d / 60;
       }

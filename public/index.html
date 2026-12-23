@@ -457,6 +457,29 @@ try {
   <span id="henrri-msg" style="font-size:0.85rem;margin-left:8px;"></span>
 </section>
 
+<!-- Motifs hors calcul : noms qui ne sont pas des chantiers. Stockage : entreprisedata.motifsExclus
+     (règle commune : assets/exclusions.js). -->
+<section class="ent-tuile masque-garage" style="background:#fef2f2;border-left-color:#dc2626;">
+  <h2 style="color:#b91c1c;">Motifs hors calcul</h2>
+  <p style="font-size:0.85rem;color:#475569;margin:0 0 0.8rem;">
+    Noms qui ne sont <strong>pas des chantiers</strong> (Atelier, Bureau, Déchetterie…). Les heures saisies à ces noms sont
+    <strong>exclues des heures vendues</strong> et détaillées par motif au tableau de bord.
+  </p>
+  <details class="volet" data-volet="motifsexclus"><summary>⛔ Liste des motifs <span class="volet-resume" id="resume-motifs-exclus"></span></summary><div class="volet-corps">
+    <div id="motifs-exclus-liste" style="display:flex;flex-direction:column;gap:6px;margin-bottom:0.7rem;"></div>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+      <button type="button" class="btn" onclick="ajouterMotifExclu()">➕ Ajouter un motif</button>
+      <button type="button" id="btn-valider-motifs-exclus" class="btn btn-success" onclick="validerMotifsExclus()">💾 Enregistrer</button>
+      <span id="motifs-exclus-msg" style="font-size:0.85rem;color:#16a34a;"></span>
+    </div>
+    <p style="font-size:0.78rem;color:#64748b;margin:0.6rem 0 0;">
+      Majuscules et accents sont sans importance. La liste vaut aussi pour les heures passées. Sur le mobile, ces motifs sont
+      proposés en boutons dans « Ajouter un chantier ». Retirer un motif remet en heures vendues les temps à ce nom,
+      sauf ceux exclus à la main ou cochés « Heures non vendues » par le salarié.
+    </p>
+  </div></details>
+</section>
+
 <!-- Suivi des entretiens : activation de la page de suivi des contrats d'entretien annuel -->
 <section class="ent-tuile masque-garage" style="background:#f8fafc;border-left-color:#64748b;">
   <h2 style="color:#475569;">Suivi des entretiens</h2>
@@ -1178,6 +1201,51 @@ async function validerCIBTP() {
 window.addEventListener('DOMContentLoaded', chargerCIBTP);
 window.addEventListener('donnees-chargees', chargerCIBTP);
 
+/* Motifs hors calcul — entreprisedata.motifsExclus = ['SAV', 'Atelier', …].
+   Absent = liste déduite des motifs déjà utilisés, à valider. */
+function _ligneMotifExcluHTML(v) {
+  return `<div class="mx-ligne" style="display:flex;gap:6px;align-items:center;">
+    <input type="text" class="mx-nom" maxlength="40" value="${_escAttrOp(v)}" placeholder="Ex. Déchetterie"
+      style="flex:1 1 auto;min-width:0;padding:6px 9px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;">
+    <button type="button" class="btn" title="Retirer ce motif" onclick="this.closest('.mx-ligne').remove()" style="flex:0 0 auto;padding:4px 10px;">✕</button>
+  </div>`;
+}
+function chargerMotifsExclus() {
+  const zone = document.getElementById('motifs-exclus-liste');
+  if (!zone || typeof Exclusions === 'undefined' || zone.contains(document.activeElement)) return;
+  const regle = Exclusions.local(), liste = regle.motifs();
+  zone.innerHTML = liste.map(_ligneMotifExcluHTML).join('');
+  const res = document.getElementById('resume-motifs-exclus');
+  if (res) res.textContent = regle.enregistree ? '— ' + liste.length + ' motif' + (liste.length > 1 ? 's' : '') : '— liste proposée, à vérifier puis enregistrer';
+}
+function ajouterMotifExclu() {
+  const zone = document.getElementById('motifs-exclus-liste');
+  if (!zone) return;
+  zone.insertAdjacentHTML('beforeend', _ligneMotifExcluHTML(''));
+  const inp = zone.querySelector('.mx-ligne:last-child .mx-nom');
+  if (inp) inp.focus();
+}
+async function validerMotifsExclus() {
+  const vus = new Set(), liste = [];
+  document.querySelectorAll('#motifs-exclus-liste .mx-nom').forEach(i => {
+    const v = (i.value || '').trim().replace(/\s+/g, ' '), c = Exclusions.cle(v);
+    if (!v || vus.has(c)) return;   // vides et doublons ignorés
+    vus.add(c); liste.push(v);
+  });
+  const ent = _entLire();
+  ent.motifsExclus = liste;
+  localStorage.setItem('entreprisedata', JSON.stringify(ent));
+  const btn = document.getElementById('btn-valider-motifs-exclus');
+  const msg = document.getElementById('motifs-exclus-msg');
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  if (window.SYNC && typeof SYNC.sauvegarderTout === 'function') { try { await SYNC.sauvegarderTout(); } catch (_) {} }
+  if (btn) { btn.disabled = false; btn.textContent = '💾 Enregistrer'; }
+  chargerMotifsExclus();
+  if (msg) { msg.textContent = '✔ Enregistré'; setTimeout(() => { msg.textContent = ''; }, 2500); }
+}
+window.addEventListener('DOMContentLoaded', chargerMotifsExclus);
+window.addEventListener('donnees-chargees', chargerMotifsExclus);
+
 /* Gestion du compteur d'heures — entreprisedata.majorationCompteur (booléen).
    Absent = Oui : les clients existants gardent la majoration de 25 % sans rien faire. */
 function chargerMajCompteur() {
@@ -1490,6 +1558,7 @@ window.addEventListener('donnees-chargees', chargerSeuilsJauge);
 <script src="assets/script.js"></script>
 <script src="assets/sync.js"></script>
 <script src="assets/aide.js"></script>
+<script src="assets/exclusions.js"></script>
 <script>
   window.addEventListener("DOMContentLoaded", () => {
     initEntreprise();

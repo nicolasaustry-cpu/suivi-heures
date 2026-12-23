@@ -1073,6 +1073,17 @@
     border-radius: 9px; font-size: 0.85rem; font-weight: 600; cursor: pointer; margin-bottom: 6px;
   }
 
+  /* ── Heures non vendues (fenêtre d'ajout + pastille de la carte) ── */
+  .aj-nv { margin: 0 0 0.9rem; }
+  .aj-nv-titre { font-size: 0.72rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 6px 2px; }
+  .aj-nv-motifs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; max-height: 24vh; overflow-y: auto; }
+  .aj-nv-motifs button { border: 1px solid #fecaca; background: #fff; color: #991b1b; border-radius: 999px; padding: 9px 13px; font: inherit; font-size: 0.85rem; font-weight: 600; }
+  .aj-nv-motifs button.on { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+  .aj-nv-case { display: flex; align-items: center; gap: 9px; min-height: 40px; font-size: 0.92rem; font-weight: 600; color: #334155; }
+  .aj-nv-case input { width: 21px; height: 21px; flex: 0 0 auto; accent-color: #b91c1c; }
+  .aj-nv-lab { display: block; font-size: 0.78rem; font-weight: 600; color: #64748b; margin: 2px 0 4px; }
+  #aj-nv-motif { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 1rem; background: #fff; }
+  .chip-nonvendu { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
   /* ── Modale « Ajouter un chantier » ── */
   .modal-box {
     border-radius: 16px 16px 0 0 !important;
@@ -1686,6 +1697,16 @@
     <div class="modal-title">Ajouter un chantier</div>
     <div class="suggestions-list" id="suggestions-list"></div>
     <input type="text" class="input-libre" id="input-libre" placeholder="Nom du chantier..." autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <!-- Heures non vendues : motifs hors calcul de la page Entreprise + case à cocher -->
+    <div class="aj-nv" id="aj-nv">
+      <div class="aj-nv-titre">Ou un temps hors chantier</div>
+      <div class="aj-nv-motifs" id="aj-nv-motifs"></div>
+      <label class="aj-nv-case"><input type="checkbox" id="aj-nv-chk" onchange="_ajNvManuel = true; _ajNvMaj();"> Heures non vendues</label>
+      <div id="aj-nv-bloc" style="display:none;">
+        <label for="aj-nv-motif" class="aj-nv-lab">Motif</label>
+        <select id="aj-nv-motif" onchange="this.dataset.manuel = '1';"></select>
+      </div>
+    </div>
     <div class="aj-scan" id="aj-scan" style="display:none;">
       <button type="button" class="pc-btn pc-photo" onclick="photoPlaque()">📷 Photo de la plaque d'immatriculation</button>
       <input type="file" id="aj-plaque-input" accept="image/*" capture="environment" style="display:none;" onchange="plaqueChoisie(this)">
@@ -2580,7 +2601,7 @@ async function chargerChantiersPrev() {
                   arrivee: c.heureArrivee || '', depart: c.heureDepart || '',
                   depl: c.deplacement || 0, pause: c.pause || 0, pauseValidee: (c.pause || 0) > 0, repas: !!c.repas,
                   note: c.note || '', photos: Array.isArray(c.photos) ? c.photos : [],
-                  pieces: Array.isArray(c.pieces) ? c.pieces : [], motifs: Array.isArray(c.motifs) ? c.motifs : [], tarifMO: c.tarifMO || '',
+                  pieces: Array.isArray(c.pieces) ? c.pieces : [], motifs: Array.isArray(c.motifs) ? c.motifs : [], tarifMO: c.tarifMO || '', motifExclu: c.motifExclu || '',
                   synchronise: true, dejaEnvoye: !!(c.heureDepart) };
               }
             } else {
@@ -2597,6 +2618,7 @@ async function chargerChantiersPrev() {
                 pieces:  Array.isArray(c.pieces) ? c.pieces : [],
                 motifs:  Array.isArray(c.motifs) ? c.motifs : [],
                 tarifMO: c.tarifMO || '',
+                motifExclu: c.motifExclu || '',
                 synchronise: true,
                 dejaEnvoye: !!(c.heureDepart)
               });
@@ -3614,6 +3636,12 @@ function rendreAjout() {
         nomEl.appendChild(el);
       }
     }
+    if (ch.motifExclu) {
+      const nv = document.createElement('span'), l = _libelleNonVendu(ch);
+      nv.className = 'chip-etat chip-nonvendu';
+      nv.textContent = '⛔ Non vendu' + ((l && l !== 'Non vendu' && l !== ch.nom) ? ' · ' + l : '');
+      nomEl.appendChild(nv);
+    }
     header.appendChild(nomEl);
     if (dejaSauve) {
       const badge = document.createElement('span');
@@ -4198,8 +4226,89 @@ function ouvrirModalAjout() {
 
   document.getElementById('modal-ajout').classList.add('open');
   setTimeout(() => document.getElementById('input-libre')?.focus(), 50);
+  _ajNvPreparer();
   _chargerClientsBase();               // base clients rafraîchie en fond (cache local en attendant)
   if (typeof _ajScanPreparer === 'function') _ajScanPreparer();   // Scan'Pièces : plaque + petits travaux
+}
+
+/* ── Heures non vendues ──
+   Motifs hors calcul (page Entreprise) en boutons, et case « Heures non vendues » pour tout
+   autre nom. La saisie part avec motifExclu : « * » = le nom saisi est le motif, sinon le
+   motif choisi (ex. SAV chez un client). Règle appliquée ensuite : assets/exclusions.js.
+   Masqué chez les garagistes (type d'opération à la place). */
+let _ajNvManuel = false;      // case touchée à la main : plus modifiée automatiquement
+function _motifsHorsCalcul() {
+  try {
+    const m = JSON.parse(localStorage.getItem('motifsHorsCalcul') || 'null');
+    if (m && m.code === (localStorage.getItem('saisie_codeEmploye') || '').toUpperCase() && Array.isArray(m.motifs)) return m.motifs;
+  } catch (_) {}
+  return ['SAV', 'Fournisseur', 'RDV client'];
+}
+function _cleMotif(t) { const c = _normCli(t); return c === 'VISITE CLIENT' ? 'RDV CLIENT' : c; }
+function _motifDuNom(nom) { const c = _cleMotif(nom); return c ? (_motifsHorsCalcul().find(m => _cleMotif(m) === c) || '') : ''; }
+function _ajNvPreparer() {
+  const zone = document.getElementById('aj-nv');
+  if (!zone) return;
+  zone.style.display = modeGarageMobile() ? 'none' : '';
+  _ajNvManuel = false;
+  document.getElementById('aj-nv-chk').checked = false;
+  document.getElementById('aj-nv-motif').dataset.manuel = '';
+  _ajNvRendreMotifs();
+}
+function _ajNvRendreMotifs() {
+  const cont = document.getElementById('aj-nv-motifs');
+  if (!cont) return;
+  cont.innerHTML = '';
+  _motifsHorsCalcul().forEach(m => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = m;
+    b.onclick = function () {
+      const inp = document.getElementById('input-libre');
+      const deja = _cleMotif(inp.value) === _cleMotif(m);          // 2e appui : on annule
+      inp.value = deja ? '' : m.toUpperCase();
+      _cliChoisi = null; _ajNvManuel = false;
+      const s = document.getElementById('suggestions-list'); if (s) s.innerHTML = '';
+      _ajNvMaj();
+      inp.blur();
+    };
+    cont.appendChild(b);
+  });
+  _ajNvMaj();
+}
+/* Met la case, le motif et les boutons en accord avec le nom saisi */
+function _ajNvMaj() {
+  const chk = document.getElementById('aj-nv-chk'), bloc = document.getElementById('aj-nv-bloc'), sel = document.getElementById('aj-nv-motif');
+  if (!chk || !bloc || !sel) return;
+  const nom = document.getElementById('input-libre').value.trim().toUpperCase(), motif = _motifDuNom(nom);
+  // Nom de la liste du gérant : toujours non vendu, la case est cochée et figée
+  if (motif) chk.checked = true; else if (!_ajNvManuel) chk.checked = false;
+  chk.disabled = !!motif;
+  document.querySelectorAll('#aj-nv-motifs button').forEach(b => b.classList.toggle('on', !!motif && b.textContent === motif));
+  bloc.style.display = (chk.checked && !motif) ? '' : 'none';
+  if (!chk.checked || motif) return;
+  const av = sel.value;
+  sel.innerHTML = '';
+  const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+  if (nom) opt('*', nom + ' (nom saisi)');
+  _motifsHorsCalcul().forEach(m => opt(m, m));
+  if (!sel.options.length) opt('SAV', 'SAV');
+  // Client connu : son nom n'est pas un motif, on propose le 1er motif de la liste (SAV)
+  const client = !!nom && (_clientsBase || []).some(c => c._n === _normCli(nom));
+  const garde = sel.dataset.manuel === '1' && [...sel.options].some(o => o.value === av);
+  sel.value = garde ? av : ((nom && !client) ? '*' : [...sel.options].filter(o => o.value !== '*').map(o => o.value)[0] || '*');
+}
+/* Valeur à enregistrer avec le chantier ajouté ('' = heures vendues) */
+function _ajNvValeur(nom) {
+  if (modeGarageMobile()) return '';
+  _ajNvMaj();
+  const chk = document.getElementById('aj-nv-chk');
+  if (!chk || !chk.checked) return '';
+  return _motifDuNom(nom) ? '*' : (document.getElementById('aj-nv-motif').value || '*');
+}
+/* Libellé affiché sur la carte ('' si vendu) */
+function _libelleNonVendu(ch) {
+  if (!ch || !ch.motifExclu) return '';
+  return ch.motifExclu === '*' ? (_motifDuNom(ch.nom) ? '' : ch.nom) || 'Non vendu' : ch.motifExclu;
 }
 
 /* ── Suggestions de la base clients au fil de la frappe ──
@@ -4249,8 +4358,9 @@ async function _chargerClientsBase() {
     const d = await r.json();
     if (!d || !d.ok || !Array.isArray(d.clients)) return;
     try { localStorage.setItem('clientsBaseMobile', JSON.stringify({ code, le: Date.now(), clients: d.clients })); } catch (_) {}
+    if (Array.isArray(d.motifs)) { try { localStorage.setItem('motifsHorsCalcul', JSON.stringify({ code, motifs: d.motifs })); } catch (_) {} }
     _clientsBase = _clientsBaseLocale();
-    if (document.getElementById('modal-ajout').classList.contains('open')) _suggererClients();
+    if (document.getElementById('modal-ajout').classList.contains('open')) { _ajNvRendreMotifs(); if (!_motifDuNom(document.getElementById('input-libre').value)) _suggererClients(); }
   } catch (_) { /* hors connexion ou serveur lent : on garde la liste locale */ }
 }
 async function _reprendreFicheHenrri(cli) {
@@ -4320,7 +4430,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const inp = document.getElementById('input-libre');
   const cont = document.getElementById('suggestions-list');
   if (inp) {
-    inp.addEventListener('input', function () { _selModal = null; _cliChoisi = null; _suggererClients(); });
+    inp.addEventListener('input', function () { _selModal = null; _cliChoisi = null; _suggererClients(); _ajNvMaj(); });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); validerAjout(); } });
   }
   if (cont) cont.addEventListener('click', function (e) {
@@ -4329,6 +4439,7 @@ document.addEventListener('DOMContentLoaded', function () {
     inp.value = it.getAttribute('data-nom');   // nom complet repris dans le champ, à valider par « Ajouter »
     _cliChoisi = { nom: it.getAttribute('data-nom'), src: it.getAttribute('data-src'), id: it.getAttribute('data-id') || '' };
     cont.innerHTML = '';
+    _ajNvMaj();
     inp.focus();
   });
 });
@@ -4357,7 +4468,7 @@ function validerAjout() {
   // que le serveur distingue bien ce nouveau passage d'un précédent homonyme.
   const occExistantes = _chantiersP.filter(c => c.nom === nom).length
                       + _chantiersA.filter(c => c.nom === nom).length;
-  _chantiersA.push(Object.assign({ nom, occ: occExistantes + 1, arrivee: '', arriveePropose: hhA + ':' + mmA, depart: '', depl: 0 },
+  _chantiersA.push(Object.assign({ nom, occ: occExistantes + 1, arrivee: '', arriveePropose: hhA + ':' + mmA, depart: '', depl: 0, motifExclu: _ajNvValeur(nom) },
                                   (typeof _ajScanValeurs === 'function') ? _ajScanValeurs() : {}));   // Scan'Pièces : motifs + taux
   rendreAjout();
   majTotal();
@@ -5245,7 +5356,16 @@ function _horoLocal(chantier) {
   if (chantier.saisiDepartLe  === undefined && s.saisiDepartLe && chantier.heureDepart) chantier.saisiDepartLe = s.saisiDepartLe;
 }
 
+/* « Heures non vendues » du chantier ajouté, pour tout envoi (heures, note, pause…) */
+function _nonVenduLocal(chantier) {
+  if (!chantier || chantier.isPrevisionnel || chantier.motifExclu !== undefined) return;
+  const nom = (chantier.nom || '').trim(), occ = parseInt(chantier.occurrence, 10) || 1;
+  const a = _chantiersA.find(x => x.nom === nom && (x.occ || 1) === occ);
+  if (a && a.motifExclu) chantier.motifExclu = a.motifExclu;
+}
+
 async function _envoyerChantier(chantier, date) {
+  _nonVenduLocal(chantier);
   if (chantier) _horoLocal(chantier);
   if (optionRepasPause() && chantier && chantier.repas === undefined) chantier.repas = _repasLocal(chantier);
   if (typeof optionScanPieces === 'function' && optionScanPieces() && chantier && chantier.pieces === undefined) Object.assign(chantier, _scanLocal(chantier));
@@ -5331,6 +5451,7 @@ async function envoyerChantier() {
 
   if (!aEnvoyer.length) { alert('Saisissez au moins un chantier avec des horaires'); return; }
   aEnvoyer.forEach(_horoLocal);
+  aEnvoyer.forEach(_nonVenduLocal);
 
   const btn = document.getElementById('btn-envoyer');
   btn.disabled = true;

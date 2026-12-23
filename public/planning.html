@@ -2000,6 +2000,12 @@ function motifExcluAffiche(m) {
    La liste des motifs propose donc le nom du chantier ; il est présélectionné, sauf
    si ce nom est celui d'un vrai chantier (là, SAV reste le motif par défaut). */
 const MOTIF_NOM = '__NOM__';
+/* Motifs proposés : SAV, Fournisseur, RDV client + « Motifs hors calcul » de la page Entreprise */
+function _motifsListe() {
+  const l = MOTIFS_EXCLU.slice();
+  if (!_modeGarage()) _regleExclu().motifs().forEach(m => { if (!l.some(x => Exclusions.cle(x) === Exclusions.cle(m))) l.push(m); });
+  return l;
+}
 /* Règle commune des temps exclus (assets/exclusions.js), recalculée au plus toutes les 3 s
    et après chaque exclusion ou réintégration */
 let _regleExcluMemo = null;
@@ -2015,7 +2021,7 @@ function _motifCreneau(e) {
 /* Motif de la liste correspondant au nom, ou à son début (« SAV », « SAV DUPONT »), sinon '' */
 function _motifStandard(nom, exact) {
   const n = _chSuggNorm(motifExcluAffiche(nom)).trim();
-  return MOTIFS_EXCLU.find(m => { const u = _chSuggNorm(m); return n === u || (!exact && n.startsWith(u + ' ')); }) || '';
+  return _motifsListe().find(m => { const u = _chSuggNorm(m); return n === u || (!exact && n.startsWith(u + ' ')); }) || '';
 }
 /* Vrai chantier : présent au prévisionnel (hors lignes remontées du planning), avec une fiche
    de coordonnées, ou déjà planifié sans être exclu (hors pavé k en cours). */
@@ -2035,18 +2041,20 @@ function _estVraiChantier(nom, k) {
 function _motifDepuisNom(nom) { return _regleExclu().libelle(nom); }
 /* Nom qui est à lui seul un motif (exclu d'office) */
 function _nomEstMotif(nom) { return !!_regleExclu().auto(nom); }
+/* Nom à proposer comme motif : dans la liste, ou déjà utilisé comme motif */
+function _nomSuggere(nom) { return !!_regleExclu().suggere(nom); }
 /* Options de la liste des motifs pour ce nom de chantier */
 function _optionsMotifs(nom) {
   const n = String(nom || '').trim();
   return (n && !_motifStandard(n, true) ? `<option value="${MOTIF_NOM}">${escapeHtml(n)} (nom du chantier)</option>` : '')
-    + MOTIFS_EXCLU.map(m => `<option value="${m}">${m}</option>`).join('')
+    + _motifsListe().map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')
     + '<option value="Autres">Autres…</option>';
 }
 /* Motif présélectionné pour ce nom de chantier */
 function _motifParDefaut(nom, k) {
   const std = _motifStandard(nom);
   if (std) return std;
-  return (String(nom || '').trim() && (_nomEstMotif(nom, k) || !_estVraiChantier(nom, k))) ? MOTIF_NOM : 'SAV';
+  return (String(nom || '').trim() && (_nomSuggere(nom) || !_estVraiChantier(nom, k))) ? MOTIF_NOM : 'SAV';
 }
 
 let _exclPopK = null;
@@ -2079,7 +2087,7 @@ function ouvrirExclu(k) {
   const actif = !!motifActuel;
   sel.innerHTML = _optionsMotifs(nom);
   const estNom = motifActuel && !_motifStandard(nom, true) && _chSuggNorm(motifActuel).trim() === _chSuggNorm(nom);
-  if (!motifActuel || estNom || MOTIFS_EXCLU.includes(motifActuel)) {
+  if (!motifActuel || estNom || _motifsListe().includes(motifActuel)) {
     sel.value = estNom ? MOTIF_NOM : (motifActuel || _motifParDefaut(nom, k));
     autre.style.display = 'none';
     autre.value = '';
@@ -3143,7 +3151,7 @@ function majMotifsCreation() {
   sel.innerHTML = _optionsMotifs(nom);
   const garde = sel.dataset.manuel === '1' && [...sel.options].some(o => o.value === av);
   sel.value = garde ? av : _motifParDefaut(nom, _noteCleCourante);
-  if (chk.dataset.manuel !== '1') chk.checked = _nomEstMotif(nom, _noteCleCourante);
+  if (chk.dataset.manuel !== '1') chk.checked = _nomSuggere(nom);
   majNoteModalMotifAutre();
   _afficherBlocExclu();
 }

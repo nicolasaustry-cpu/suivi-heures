@@ -259,8 +259,8 @@
   /* Créneaux du planning marqués « exclu du calcul » (SAV, etc.) — repris de realise.html
      pour que le réalisé du graphique ne compte pas non plus ces temps, comme la jauge. */
   function calculerExclusMotifs() { return Exclusions.local(); }   // règle commune (assets/exclusions.js)
-  function estExclu(motifsExclus, salarieId, date, nom) {
-    return !!motifsExclus.realise(salarieId, date, nom);
+  function estExclu(motifsExclus, salarieId, date, nom, c) {
+    return !!motifsExclus.realise(salarieId, date, nom, c);
   }
 
   /* ── État ── */
@@ -376,7 +376,7 @@
             presence[sid][s.date] = true;   // salarié présent ce jour-là (a une saisie), qu'elle soit exclue ou non
             var min = 0;
             (s.chantiers || []).forEach(function (c) {
-              if (estExclu(motifsExclus, s.salarieId, s.date, c.nom)) return;   // temps « hors calcul » : ni réalisé ni jauge
+              if (estExclu(motifsExclus, s.salarieId, s.date, c.nom, c)) return;   // temps « hors calcul » : ni réalisé ni jauge
               min += (parseFloat(c.dureeMin) || 0) + (parseFloat(c.deplacement) || 0);
             });
             if (!parSal[sid]) parSal[sid] = {};

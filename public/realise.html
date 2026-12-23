@@ -279,8 +279,8 @@ let _moisSelection = new Set();   // Set de 'YYYY-MM'
    et noms de chantier qui sont eux-mêmes un motif (SAV, Fournisseur, Atelier…). */
 function calculerExclusMotifs() { return Exclusions.local(); }
 // Renvoie le motif d'exclusion du créneau, ou null s'il n'est pas exclu.
-function motifExclu(motifsExclus, salarieId, date, nom) {
-  return motifsExclus.realise(salarieId, date, nom);
+function motifExclu(motifsExclus, salarieId, date, nom, c) {
+  return motifsExclus.realise(salarieId, date, nom, c);
 }
 
 /* ══ SÉLECTION MULTI-MOIS ══ */
@@ -414,7 +414,7 @@ async function chargerRealise(garderEtat) {
   const motifsExclusInit = calculerExclusMotifs();
   const motifsTrouves = new Set();
   _saisies.forEach(s => (s.chantiers||[]).forEach(c => {
-    const m = motifExclu(motifsExclusInit, s.salarieId, s.date, c.nom);
+    const m = motifExclu(motifsExclusInit, s.salarieId, s.date, c.nom, c);
     if (m) motifsTrouves.add(m);
   }));
   _tousMotifs = [...motifsTrouves].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
@@ -587,7 +587,7 @@ function afficherRealise() {
 
     parDate[date].forEach(s => {
       const chantiersFiltres = (s.chantiers || []).filter(c =>
-        chantierVisible(c.nom) && motifVisible(motifExclu(motifsExclus, s.salarieId, s.date, c.nom)));
+        chantierVisible(c.nom) && motifVisible(motifExclu(motifsExclus, s.salarieId, s.date, c.nom, c)));
       // On garde le salarié s'il a des chantiers visibles OU une pause déjeuner à afficher.
       if (!chantiersFiltres.length && !(s.pauseJournee > 0)) return;
 
@@ -598,7 +598,7 @@ function afficherRealise() {
       let salTotalMin = 0, salDeplMin = 0;
 
       chantiersFiltres.forEach(c => {
-        const motif = motifExclu(motifsExclus, s.salarieId, s.date, c.nom);
+        const motif = motifExclu(motifsExclus, s.salarieId, s.date, c.nom, c);
         const excl = motif != null;
         const hh = Math.floor(c.dureeMin / 60), mm = c.dureeMin % 60;
         const totMin = c.dureeMin + (c.deplacement || 0);
@@ -863,17 +863,26 @@ function _viderChampsModale() {
   document.getElementById('me-pause').value = 0;
   document.getElementById('me-exclu-chk').checked = false;
   document.getElementById('me-exclu-bloc').style.display = 'none';
+  _majListeMotifs();
   document.getElementById('me-exclu-motif').value = 'SAV';
   document.getElementById('me-exclu-autre').value = '';
   document.getElementById('me-exclu-autre').style.display = 'none';
 }
 
-const MOTIFS_EXCLU_RE = ['SAV', 'Fournisseur', 'RDV client'];
+/* Motifs proposés : SAV, Fournisseur, RDV client + « Motifs hors calcul » de la page Entreprise */
+let MOTIFS_EXCLU_RE = ['SAV', 'Fournisseur', 'RDV client'];
+function _majListeMotifs() {
+  const l = ['SAV', 'Fournisseur', 'RDV client'];
+  Exclusions.local().motifs().forEach(m => { if (!l.some(x => Exclusions.cle(x) === Exclusions.cle(m))) l.push(m); });
+  MOTIFS_EXCLU_RE = l;
+  document.getElementById('me-exclu-motif').innerHTML = l.map(m => `<option value="${escapeHtmlRe(m)}">${escapeHtmlRe(m)}</option>`).join('') + '<option value="Autres">Autres…</option>';
+}
 
 /* Renseigne les champs « Exclure ce temps du calcul » d'après le motif déjà présent (ou non) pour ce créneau. */
-function _remplirExclusionModale(salarieId, date, nom) {
+function _remplirExclusionModale(salarieId, date, nom, c) {
+  _majListeMotifs();
   const motifsExclus = calculerExclusMotifs();
-  const motif = motifExclu(motifsExclus, salarieId, date, nom);
+  const motif = motifExclu(motifsExclus, salarieId, date, nom, c);
   document.getElementById('me-exclu-chk').checked = !!motif;
   document.getElementById('me-exclu-bloc').style.display = motif ? '' : 'none';
   if (motif && !MOTIFS_EXCLU_RE.includes(motif)) {
@@ -891,7 +900,7 @@ function _remplirExclusionModale(salarieId, date, nom) {
    motifExclu() côté affichage. Recherche d'abord un créneau planning existant pour ce salarié+date+nom
    (on met juste à jour son exclu/motifExclu) ; sinon crée un créneau synthétique (heures:0) pour porter
    le marquage — sync.js pousse automatiquement la modification (localStorage.setItem est intercepté). */
-function _appliquerExclusionPlanning(salarieId, date, nom, exclu, motif) {
+function _appliquerExclusionPlanning(salarieId, date, nom, exclu, motif, c) {
   let heures = {};
   try { heures = JSON.parse(localStorage.getItem('heuresdata') || '{}'); } catch (_) {}
   const cible  = (nom || '').trim().toUpperCase();
@@ -899,7 +908,8 @@ function _appliquerExclusionPlanning(salarieId, date, nom, exclu, motif) {
   let cle = Object.keys(heures).find(k =>
     k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length)) &&
     heures[k] && (heures[k].chantier || '').trim().toUpperCase() === cible);
-  const auto = Exclusions.local(heures).auto(nom);   // nom exclu d'office (SAV, Atelier…) ?
+  const regle = Exclusions.local(heures);
+  const auto = regle.saisie(c, nom) || regle.auto(nom);   // déjà exclu par le mobile ou par son nom (SAV, Atelier…) ?
   if (!cle) {
     if (exclu ? auto === motif : !auto) return;      // rien à mémoriser : la règle commune suffit
     let i = 0;
@@ -935,7 +945,7 @@ function ouvrirEditChantier(btn) {
   document.getElementById('me-dep').value  = c.heureDepart || '';
   document.getElementById('me-depl').value  = c.deplacement || 0;
   document.getElementById('me-pause').value = c.pause || 0;
-  _remplirExclusionModale(saisie.salarieId, saisie.date, c.nom);
+  _remplirExclusionModale(saisie.salarieId, saisie.date, c.nom, c);
   document.getElementById('modale-edit').style.display = 'flex';
 }
 
@@ -992,6 +1002,11 @@ async function enregistrerEditChantier() {
     motifExclu = (selMotif === 'Autres') ? (document.getElementById('me-exclu-autre').value.trim() || 'Autres') : selMotif;
   }
 
+  // Temps marqué « non vendu » sur le mobile avec son propre nom comme motif : le motif suit le nom corrigé
+  const sEdit = _edition.mode === 'edit' ? _saisies.find(s => String(s._id) === String(_edition.sid)) : null;
+  const cEdit = sEdit && sEdit.chantiers ? sEdit.chantiers[_edition.idx] : null;
+  if (exclu && cEdit && cEdit.motifExclu === '*' && motifExclu === Exclusions.local().libelle(cEdit.nom)) motifExclu = Exclusions.local().libelle(nom);
+
   const token = localStorage.getItem('syncToken');
   let salarieIdPourExclu = _edition.salarieId, datePourExclu = _edition.date;
   try {
@@ -1024,7 +1039,7 @@ async function enregistrerEditChantier() {
     d = await r.json();
     if (!d.ok) { alert('Erreur : ' + (d.message || 'opération refusée')); return; }
 
-    _appliquerExclusionPlanning(salarieIdPourExclu, datePourExclu, nom, exclu, motifExclu);
+    _appliquerExclusionPlanning(salarieIdPourExclu, datePourExclu, nom, exclu, motifExclu, cEdit);
 
     fermerEditChantier();
     const y = window.scrollY;

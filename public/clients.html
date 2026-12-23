@@ -423,6 +423,7 @@
 <script src="assets/script.js"></script>
 <script src="assets/sync.js"></script>
 <script src="assets/aide.js"></script>
+<script src="assets/exclusions.js"></script>
 <script src="assets/coordonnees.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════
@@ -1201,6 +1202,7 @@ async function chargerChantiersMobile() {
     const depuis = d0.getFullYear() + '-' + String(d0.getMonth() + 1).padStart(2, '0');
     const mois = (dl.mois || []).filter(m => m >= depuis);
     const res = {};
+    const regleExclu = Exclusions.local();
     await Promise.all(mois.map(async m => {
       try {
         const r = await fetch('/api/saisies/' + m + '?sansPhotos=1', { headers: { Authorization: 'Bearer ' + token } });
@@ -1209,7 +1211,7 @@ async function chargerChantiersMobile() {
         d.saisies.forEach(sx => (sx.chantiers || []).forEach(c => {
           if (c.isPrevisionnel !== false) return;          // seuls les chantiers ajoutés sur le mobile
           const nom = String(c.nom || '').trim().toUpperCase();
-          if (!nom) return;
+          if (!nom || c.motifExclu === '*' || regleExclu.auto(nom)) return;   // temps hors calcul (Atelier, Déchetterie…) : pas un client
           const e = res[nom] || (res[nom] = { derniere: '', sal: [] });
           if (sx.date && sx.date > e.derniere) e.derniere = sx.date;
           const sn = String(sx.salarieNom || '').trim();
