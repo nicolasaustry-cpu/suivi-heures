@@ -730,6 +730,12 @@ function _ecrireMemoNonVend() {
   if (!id || !_estPlusPrev()) return;
   try { localStorage.setItem('prevNonVendables', JSON.stringify({ client: id, mois: Object.assign({}, _lireMemoNonVend(), nonVendReel) })); } catch (e) {}
 }
+/* Nom de chantier comparable : majuscules, espaces en trop, espaces insécables ou invisibles et tirets
+   spéciaux (copier-coller) ramenés à la même écriture. Deux noms identiques à l'œil sont le même chantier. */
+function _cleNom(t) {
+  return String(t == null ? '' : t).normalize('NFC').replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().toUpperCase();
+}
 function chargerChantiersPlannifies() {
   // Clés « nomChantier|YYYY_MM » : un chantier est considéré planifié POUR CE MOIS
   // uniquement s'il apparaît dans le planning à une date de ce mois.
@@ -755,7 +761,7 @@ function chargerChantiersPlannifies() {
       const entry = heures[k];
       if (!entry || !entry.chantier || !entry.chantier.trim()) return;
       const motifEx = regleExclu.creneau(entry);
-      if (entry.chantier.trim().toUpperCase() === 'TEMPS NON AFFECTE') {
+      if (_cleNom(entry.chantier) === 'TEMPS NON AFFECTE') {
         const mt = k.match(/^\d+(\d{4})_(\d{2})_\d{2}ch\d+$/);
         if (mt) tnaPlanning[mt[1] + '_' + mt[2]] = (tnaPlanning[mt[1] + '_' + mt[2]] || 0) + (parseFloat(entry.heures) || 0);
       }
@@ -773,14 +779,14 @@ function chargerChantiersPlannifies() {
       if (!m) return;
       const nom = entry.chantier.trim();
       const ym  = m[1] + '_' + m[2];
-      chantiersPlannifies.add(nom.toLowerCase() + '|' + ym);
+      chantiersPlannifies.add(_cleNom(nom) + '|' + ym);
       // Créneau à 0 h : il garde la coche ✓ d'un chantier du devis, mais ne fait jamais
       // remonter de ligne jaune « planifié, absent du prévisionnel ». Il s'agit souvent
       // d'un reste invisible au Planning (pavé retiré dont la donnée est restée) : la
       // ligne jaune qu'il avait créée devient alors « périmée » et peut être nettoyée.
       if (!((parseFloat(entry.heures) || 0) > 0)) return;
       // Cumul des heures planifiées pour ce chantier sur ce mois
-      const nomU = nom.toUpperCase();
+      const nomU = _cleNom(nom);
       if (!planningParMois[ym]) planningParMois[ym] = {};
       planningParMois[ym][nomU] = (planningParMois[ym][nomU] || 0) + (parseFloat(entry.heures) || 0);
       planningTotal[nomU] = (planningTotal[nomU] || 0) + (parseFloat(entry.heures) || 0);
@@ -817,14 +823,22 @@ function injecterPlanifiesManquants(annee, mi) {
   // Une ligne « ajout mobile » (bleue) dont le chantier est désormais planifié ce mois-ci
   // devient une ligne « depuis le planning » (jaune), avec les heures planifiées.
   dm.chantiers.forEach(c => {
-    const n = (c.client || '').trim().toUpperCase();
+    const n = _cleNom(c.client);
     if (c._depuisMobile && planning[n] != null) {
       delete c._depuisMobile; delete c._mobileInfo;
       c._depuisPlanning = true; c.hPrevues = planning[n] || '';
       _mobileModifie = true;
     }
   });
-  const existantes = new Set(dm.chantiers.map(c => (c.client || '').trim().toUpperCase()));
+  // Lignes jaunes déjà présentes : heures remises à celles du planning, qui a pu changer depuis
+  dm.chantiers.forEach(c => {
+    if (!c._depuisPlanning || c._depuisMobile) return;
+    const h = planning[_cleNom(c.client)];
+    if (h == null || Math.abs((parseFloat(c.hPrevues) || 0) - h) < 0.005) return;
+    c.hPrevues = Math.round(h * 100) / 100;
+    _mobileModifie = true;
+  });
+  const existantes = new Set(dm.chantiers.map(c => _cleNom(c.client)));
   Object.keys(planning).forEach(nomU => {
     if (!nomU || nomU === 'TEMPS NON AFFECTE' || existantes.has(nomU)) return;   // TNA exclu ; ou déjà dans le devis
     dm.chantiers.push({ client: nomU, hPrevues: planning[nomU] || '', _depuisPlanning: true });
@@ -894,7 +908,7 @@ function _calculerMoisReel(cle) {
     }
     if (c.isPrevisionnel !== false) return;                 // lignes bleues : seuls les chantiers ajoutés sur le mobile
     if (nom === 'TEMPS NON AFFECTE' || nom === 'ABSENCE') return;
-    const e = parCh[nom] || (parCh[nom] = { min: 0, sal: [], jours: [] });
+    const cleC = _cleNom(nom), e = parCh[cleC] || (parCh[cleC] = { min: 0, sal: [], jours: [] });
     e.min += parseFloat(c.dureeMin) || 0;
     const sn = String(sx.salarieNom || '').trim();
     if (sn && e.sal.indexOf(sn) === -1) e.sal.push(sn);
@@ -962,19 +976,19 @@ function injecterMobileManquants(annee, mi) {
   if (!mob) return;                                       // mois pas (encore) chargé : on ne touche à rien
   const dm = getDataMois(annee, mi);
   if (!Array.isArray(dm.chantiers)) dm.chantiers = [];
-  const ignores = new Set((dm.mobileIgnores || []).map(n => String(n).toUpperCase()));
+  const ignores = new Set((dm.mobileIgnores || []).map(_cleNom));
   const planning = planningParMois[ym] || {};
   // Lignes bleues existantes : retirées si le chantier n'est plus pointé, sinon heures à jour
   for (let i = dm.chantiers.length - 1; i >= 0; i--) {
     const c = dm.chantiers[i];
     if (!c._depuisMobile) continue;
-    const n = (c.client || '').trim().toUpperCase();
+    const n = _cleNom(c.client);
     const info = mob[n];
     if (!info || ignores.has(n)) { dm.chantiers.splice(i, 1); _mobileModifie = true; continue; }
     if ((parseFloat(c.hPrevues) || 0) !== info.h) { c.hPrevues = info.h; _mobileModifie = true; }
     c._mobileInfo = _texteInfoMobile(info);
   }
-  const existantes = new Set(dm.chantiers.map(c => (c.client || '').trim().toUpperCase()));
+  const existantes = new Set(dm.chantiers.map(c => _cleNom(c.client)));
   Object.keys(mob).forEach(n => {
     if (existantes.has(n) || ignores.has(n) || planning[n] != null) return;   // déjà au devis / ignoré / planifié (ligne jaune)
     dm.chantiers.push({ client: n, hPrevues: mob[n].h, _depuisMobile: true, _mobileInfo: _texteInfoMobile(mob[n]) });
@@ -995,7 +1009,7 @@ function injecterMobileManquants(annee, mi) {
 ═══════════════════════════════ */
 function estLignePerimee(ch, annee, mi) {
   if (!ch || !ch._depuisPlanning || !planningCharge) return false;
-  const nomU = (ch.client || '').trim().toUpperCase();
+  const nomU = _cleNom(ch.client);
   if (!nomU) return false;
   const ym = annee + '_' + String(mi + 1).padStart(2, '0');
   return !(planningParMois[ym] && planningParMois[ym][nomU] != null);
@@ -1025,7 +1039,7 @@ function _devisTotaux() {
     const dm = data[an][mi];
     (dm && Array.isArray(dm.chantiers) ? dm.chantiers : []).forEach(ch => {
       if (!ch) return;
-      const nomU = String(ch.client || '').trim().toUpperCase();
+      const nomU = _cleNom(ch.client);
       if (nomU) tot[nomU] = (tot[nomU] || 0) + (parseFloat(ch.hPrevues) || 0);
     });
   }));
@@ -1049,7 +1063,7 @@ function majDepassementsDevis() {
   const devis = _devisTotaux();
   document.querySelectorAll('tr.tr-chantier[data-ci]').forEach(tr => {
     const ch = (getDataMois(parseInt(tr.dataset.annee), parseInt(tr.dataset.mi)).chantiers || [])[parseInt(tr.dataset.ci)];
-    const nomU = ch ? String(ch.client || '').trim().toUpperCase() : '';
+    const nomU = ch ? _cleNom(ch.client) : '';
     const prevu = devis[nomU] || 0, planif = planningTotal[nomU] || 0;
     const depasse = !!(ch && !ch._depuisPlanning && nomU && prevu > 0 && planif > prevu + 0.01);
     tr.classList.toggle('depasse', depasse);
@@ -1065,7 +1079,7 @@ function majDepassementsDevis() {
 /* Contenu de la bulle ⚠ (ligne planifiée absente du prévisionnel) : qui est planifié et quand. */
 function _htmlAlertePlanning(nomClient, annee, mi) {
   const ym = annee + '_' + String(mi + 1).padStart(2, '0');
-  const det = (planningDetail[ym] || {})[(nomClient || '').trim().toUpperCase()] || {};
+  const det = (planningDetail[ym] || {})[_cleNom(nomClient)] || {};
   const esc = _henrriEscAttr;
   const fmtH = h => (Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, '').replace('.', ',')) + ' h';
   const noms = Object.keys(det).sort((a, b) => a.localeCompare(b, 'fr'));
@@ -1150,7 +1164,7 @@ function _htmlAlertePlanning(nomClient, annee, mi) {
 function estPlannifie(nomClient, annee, mi) {
   if (!nomClient) return false;
   const ym = annee + '_' + String(mi + 1).padStart(2, '0');
-  return chantiersPlannifies.has(nomClient.trim().toLowerCase() + '|' + ym);
+  return chantiersPlannifies.has(_cleNom(nomClient) + '|' + ym);
 }
 
 /* ═══════════════════════════════
@@ -1649,7 +1663,7 @@ function rendreChantiersConstat() {
 function retirerDoublonsAutomatiques(annee, mi) {
   const dm = getDataMois(annee, mi);
   if (!Array.isArray(dm.chantiers)) return;
-  const nomU = c => String((c && c.client) || '').trim().toUpperCase();
+  const nomU = c => _cleNom(c && c.client);
   const auto = c => !!(c && (c._depuisPlanning || c._depuisMobile));
   const devis = new Set(dm.chantiers.filter(c => !auto(c)).map(nomU).filter(Boolean));
   const garde = dm.chantiers.filter(c => !(auto(c) && devis.has(nomU(c))));
@@ -1743,14 +1757,14 @@ function rendreChantiers() {
       html += `<tr class="${classes}" data-ttip="1" data-annee="${annee}" data-mi="${mi}" data-ci="${ci}"${depuisMob ? ' data-mobile="' + _henrriEscAttr(ch._mobileInfo || '') + '"' : ''}${perimee ? ' data-perime="1"' : ''}>
         <td class="cel-client" style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">
           <div style="display:flex;align-items:center;gap:2px;">
-            <input value="${ch.client||''}" placeholder="" title="${_henrriEscAttr((ch.client||'') + (planningClientNom[(ch.client||'').trim().toUpperCase()] ? ' — client : ' + planningClientNom[(ch.client||'').trim().toUpperCase()] : ''))}"
+            <input value="${ch.client||''}" placeholder="" title="${_henrriEscAttr((ch.client||'') + (planningClientNom[_cleNom(ch.client)] ? ' — client : ' + planningClientNom[_cleNom(ch.client)] : ''))}"
               style="flex:1;min-width:0;border:none;background:transparent;font-size:0.88rem;font-family:inherit;text-transform:uppercase;"
               data-annee="${annee}" data-mi="${mi}" data-ci="${ci}" data-champ="client" data-nav="client"
               onchange="majChantierInput(this)" oninput="majChantierInput(this)" onkeydown="navEnTree(event,this)">
             ${coche}<span class="depasse-info"></span>
           </div>
         </td>
-        ${_garage ? `<td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">${_selectOperationHTML(ch.operation || (depuisPlan ? ((planningOperation[annee + '_' + String(mi + 1).padStart(2, '0')] || {})[(ch.client || '').trim().toUpperCase()] || '') : ''), `data-annee="${annee}" data-mi="${mi}" data-ci="${ci}"`)}</td>` : ''}
+        ${_garage ? `<td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">${_selectOperationHTML(ch.operation || (depuisPlan ? ((planningOperation[annee + '_' + String(mi + 1).padStart(2, '0')] || {})[_cleNom(ch.client)] || '') : ''), `data-annee="${annee}" data-mi="${mi}" data-ci="${ci}"`)}</td>` : ''}
         <td data-ttip-client="1" style="padding:1px 3px;border-bottom:1px solid #f1f5f9;cursor:help;">
           <input type="number" min="0" step="0.5" value="${ch.hPrevues||''}" placeholder=""
             style="width:100%;border:none;background:transparent;font-size:0.88rem;text-align:right;font-family:inherit;"
@@ -2194,7 +2208,7 @@ function ajouterChantier(annee, mi) {
 /* Ligne bleue supprimée (ou entièrement reportée) : plus jamais reproposée pour ce mois */
 function _memoriserIgnoreMobile(dm, ch) {
   if (!ch || !ch._depuisMobile) return;
-  const n = (ch.client || '').trim().toUpperCase();
+  const n = _cleNom(ch.client);
   if (!n) return;
   if (!Array.isArray(dm.mobileIgnores)) dm.mobileIgnores = [];
   if (dm.mobileIgnores.indexOf(n) === -1) dm.mobileIgnores.push(n);
@@ -2455,6 +2469,7 @@ function executerCopie() {
       dmSrc.chantiers.splice(srcCi, 1);
     } else {
       dmSrc.chantiers[srcCi].hPrevues = resteSource;
+      delete dmSrc.chantiers[srcCi]._depuisPlanning;   // sinon les heures du planning reviendraient sur la ligne
       delete dmSrc.chantiers[srcCi]._depuisMobile;     // reporté à la main → adopté dans le devis
       delete dmSrc.chantiers[srcCi]._mobileInfo;
     }
@@ -2470,7 +2485,7 @@ function executerCopie() {
     // pas des heures de devis mais des heures planifiées / réalisées → ses heures sont
     // REMPLACÉES par les heures de devis déplacées et la ligne devient une ligne de devis.
     const exist = clientNom
-      ? dm.chantiers.find(c => (c.client || '').trim().toUpperCase() === clientNom.toUpperCase())
+      ? dm.chantiers.find(c => _cleNom(c.client) === _cleNom(clientNom))
       : null;
     if (exist) {
       if (exist._depuisPlanning || exist._depuisMobile) {
@@ -2630,7 +2645,7 @@ function navEnTree(event, input) {
   /* ---- PRÉVU ---- */
   function prevuMois(devInp) { return parseFloat(devInp ? devInp.value : '') || 0; }
   function prevuTotal(nom) {
-    const cible = (nom || '').trim().toUpperCase();
+    const cible = _cleNom(nom);
     if (typeof _estConstat === 'function' && _estConstat()) return planningTotal[cible] || 0;   // constat : prévu = programmé
     let tot = 0;
     try {
@@ -2639,7 +2654,7 @@ function navEnTree(event, input) {
           const dm = data[an][mi];
           if (!dm || !dm.chantiers) continue;
           dm.chantiers.forEach(ch => {
-            if ((ch.client || '').trim().toUpperCase() === cible) tot += parseFloat(ch.hPrevues) || 0;
+            if (_cleNom(ch.client) === cible) tot += parseFloat(ch.hPrevues) || 0;
           });
         }
       }
@@ -2655,7 +2670,7 @@ function navEnTree(event, input) {
     catch (e) { return {}; }
   }
   function planifieMois(nom, annee, mi) {
-    const cible = (nom || '').trim().toUpperCase();
+    const cible = _cleNom(nom);
     if (!cible) return 0;
     const motif = `${annee}_${String(mi + 1).padStart(2, '0')}_`;
     const heures = _heuresData();
@@ -2663,20 +2678,20 @@ function navEnTree(event, input) {
     for (const k in heures) {
       const v = heures[k];
       if (!v || !v.chantier) continue;
-      if (String(v.chantier).trim().toUpperCase() !== cible) continue;
+      if (_cleNom(v.chantier) !== cible) continue;
       if (k.indexOf(motif) === -1) continue;
       tot += parseFloat(v.heures) || 0;
     }
     return tot;
   }
   function planifieTotal(nom) {
-    const cible = (nom || '').trim().toUpperCase();
+    const cible = _cleNom(nom);
     if (!cible) return 0;
     const heures = _heuresData();
     let tot = 0;
     for (const k in heures) {
       const v = heures[k];
-      if (v && v.chantier && String(v.chantier).trim().toUpperCase() === cible) tot += parseFloat(v.heures) || 0;
+      if (v && v.chantier && _cleNom(v.chantier) === cible) tot += parseFloat(v.heures) || 0;
     }
     return tot;
   }
@@ -2695,7 +2710,11 @@ function navEnTree(event, input) {
         if (d && d.ok) mois = d.mois || {};
       } catch (_) {}
       if (!mois) { _moisListe = { status: 'error', mois: [] }; return; }
-      Object.keys(mois).forEach(m => { _cacheReal[m] = { status: 'done', parCh: mois[m] }; });
+      Object.keys(mois).forEach(m => {
+        const parCh = {};
+        Object.keys(mois[m]).forEach(n => { const c = _cleNom(n); parCh[c] = (parCh[c] || 0) + mois[m][n]; });
+        _cacheReal[m] = { status: 'done', parCh };
+      });
       _moisListe = { status: 'done', mois: Object.keys(mois) };
     })();
   }
@@ -2836,7 +2855,7 @@ function navEnTree(event, input) {
     const annee = parseInt(tr.dataset.annee, 10);
     const mi    = parseInt(tr.dataset.mi, 10);
     const mois  = `${annee}-${String(mi + 1).padStart(2, '0')}`;
-    const nomUp = nom.toUpperCase();
+    const nomUp = _cleNom(nom);
     const cle   = `${mois}|${nomUp}`;
 
     const t = elTooltip();
