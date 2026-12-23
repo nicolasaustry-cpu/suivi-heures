@@ -1262,12 +1262,12 @@ function pl2ChipHTML(sl){
       ${data.rdv ? '' : `<button type="button" id="${sl.k}rdv-btn" class="btn-rdv-ch no-print" title="Définir une heure de RDV (alerte salarié)" onclick="ouvrirRdv('${sl.k}')">🕐</button>`}
       ${estTNA?'':(_modeGarage()
         ? `<button type="button" id="${sl.k}oper-btn" class="btn-oper-ch no-print${sl.rempli?'':' masque'}${data.operation?' actif':''}" title="${data.operation?'Type d\'opération : '+escapeHtml(data.operation)+' — cliquer pour modifier':'Type d\'opération'}" onclick="ouvrirOperation('${sl.k}')">🔧</button>`
-        : `<button type="button" id="${sl.k}exclu-btn" class="btn-exclu-ch no-print${(sl.rempli && !estTNA)?'':' masque'}${data.exclu?' actif':''}" title="${data.exclu?'Temps EXCLU du calcul ('+escapeHtml(motifExcluAffiche(data.motifExclu)||'SAV')+') — cliquer pour modifier':'Exclure ce temps du calcul'}" onclick="ouvrirExclu('${sl.k}')"></button>`)}
+        : `<button type="button" id="${sl.k}exclu-btn" class="btn-exclu-ch no-print${(sl.rempli && !estTNA)?'':' masque'}${_motifCreneau(data)?' actif':''}" title="${_motifCreneau(data)?'Temps EXCLU du calcul ('+escapeHtml(_motifCreneau(data))+') — cliquer pour modifier':'Exclure ce temps du calcul'}" onclick="ouvrirExclu('${sl.k}')"></button>`)}
       ${(_modeGarage() && !estTNA) ? `<button type="button" id="${sl.k}or-btn" class="btn-or-ch no-print${sl.rempli?'':' masque'}" title="Éditer l'ordre de réparation (OR)" onclick="ouvrirMenuOR('${sl.k}',this)">🖨</button>` : ''}
       ${(estTNA || _modeGarage())?'':`<button type="button" class="vider no-print" title="Supprimer ce pavé" onclick="pl2ViderPave(this,'${sl.k}')">✕</button>`}
     </div>
     ${alerteReservio}
-    <div id="${sl.k}exclu-motif" class="exclu-motif"${(data.exclu && !estTNA)?'':' style="display:none"'}>${escapeHtml(motifExcluAffiche(data.motifExclu)||'SAV')}</div>
+    <div id="${sl.k}exclu-motif" class="exclu-motif"${(_motifCreneau(data) && !estTNA)?'':' style="display:none"'}>${escapeHtml(_motifCreneau(data)||'')}</div>
     ${_modeGarage() && !estTNA && data.clientNom ? `<div class="client-lbl" title="Client">👤 ${escapeHtml(data.clientNom)}</div>` : ''}
     ${_modeGarage() && !estTNA ? `<div id="${sl.k}oper-lbl" class="oper-lbl"${data.operation?'':' style="display:none"'}>🔧 ${escapeHtml(data.operation||'')}</div>` : ''}
     <div id="${sl.k}note-print" class="note-print">${noteImp?'📝 '+escapeHtml(noteImp):''}</div>
@@ -1932,6 +1932,7 @@ function saveHeure(k, ch, h) {
   const rdvNotifAv = (heures[k] && heures[k].rdvNotifie != null) ? heures[k].rdvNotifie : null;
   const motifAv = (heures[k] && heures[k].motif) ? heures[k].motif : '';
   const excluAv = !!(heures[k] && heures[k].exclu);
+  const reintegreAv = !!(heures[k] && heures[k].exclu === false && String(ch || '').trim().toUpperCase() === String(heures[k].chantier || '').trim().toUpperCase());
   const motifExcluAv = (heures[k] && heures[k].motifExclu) ? heures[k].motifExclu : '';
   const operationAv = (heures[k] && heures[k].operation) ? heures[k].operation : '';
   const chantierAv = (heures[k] && heures[k].chantier) ? String(heures[k].chantier).trim().toUpperCase() : '';
@@ -1956,6 +1957,7 @@ function saveHeure(k, ch, h) {
   Object.assign(heures[k], reservioAv);
   Object.assign(heures[k], mobileAv);
   if (motifAv) heures[k].motif = motifAv;
+  if (reintegreAv) heures[k].exclu = false;   // réintégré à la main malgré son nom (SAV, Atelier…)
   if (excluAv) heures[k].exclu = true;   // le marquage « exclu du calcul » survit aux modifs de nom/heures
   if (motifExcluAv) heures[k].motifExclu = motifExcluAv;
   if (operationAv && ch) heures[k].operation = operationAv;   // le type d'opération (garagiste) suit le créneau
@@ -1998,6 +2000,18 @@ function motifExcluAffiche(m) {
    La liste des motifs propose donc le nom du chantier ; il est présélectionné, sauf
    si ce nom est celui d'un vrai chantier (là, SAV reste le motif par défaut). */
 const MOTIF_NOM = '__NOM__';
+/* Règle commune des temps exclus (assets/exclusions.js), recalculée au plus toutes les 3 s
+   et après chaque exclusion ou réintégration */
+let _regleExcluMemo = null;
+function _regleExclu() {
+  if (!_regleExcluMemo || Date.now() - _regleExcluMemo.t > 3000) _regleExcluMemo = { t: Date.now(), r: Exclusions.local(heures) };
+  return _regleExcluMemo.r;
+}
+/* Motif d'exclusion du créneau (marqué, ou d'office d'après son nom), sinon '' */
+function _motifCreneau(e) {
+  if (_modeGarage()) return e && e.exclu ? (motifExcluAffiche(e.motifExclu) || 'SAV') : '';
+  return _regleExclu().creneau(e) || '';
+}
 /* Motif de la liste correspondant au nom, ou à son début (« SAV », « SAV DUPONT »), sinon '' */
 function _motifStandard(nom, exact) {
   const n = _chSuggNorm(motifExcluAffiche(nom)).trim();
@@ -2017,24 +2031,10 @@ function _estVraiChantier(nom, k) {
   }
   return Object.keys(heures).some(c => c !== k && heures[c] && !heures[c].exclu && String(heures[c].chantier || '').trim().toUpperCase() === n);
 }
-/* Le nom, dans l'orthographe déjà utilisée comme motif (« Livraison » et « LIVRAISON » ne
-   doivent pas former deux motifs différents dans les rapports). */
-function _motifDepuisNom(nom) {
-  const std = _motifStandard(nom, true);
-  if (std) return std;
-  const n = String(nom || '').trim();
-  const c = Object.keys(heures).find(x => heures[x] && heures[x].exclu && _chSuggNorm(heures[x].motifExclu).trim() === _chSuggNorm(n));
-  return c ? String(heures[c].motifExclu).trim() : n;
-}
-/* Nom qui est à lui seul un motif : motif de la liste, ou nom déjà exclu avec ce même motif
-   (vaut même si ce nom a aussi été planifié un jour sans être exclu, par oubli) */
-function _nomEstMotif(nom, k) {
-  const n = _chSuggNorm(nom).trim();
-  if (!n) return false;
-  if (_motifStandard(nom, true)) return true;
-  return Object.keys(heures).some(c => c !== k && heures[c] && heures[c].exclu
-    && _chSuggNorm(heures[c].chantier).trim() === n && _chSuggNorm(heures[c].motifExclu).trim() === n);
-}
+/* Le nom, dans l'orthographe déjà utilisée comme motif */
+function _motifDepuisNom(nom) { return _regleExclu().libelle(nom); }
+/* Nom qui est à lui seul un motif (exclu d'office) */
+function _nomEstMotif(nom) { return !!_regleExclu().auto(nom); }
 /* Options de la liste des motifs pour ce nom de chantier */
 function _optionsMotifs(nom) {
   const n = String(nom || '').trim();
@@ -2075,8 +2075,8 @@ function ouvrirExclu(k) {
   _exclPopK = k;
   const sel   = document.getElementById('excl-pop-motif');
   const autre = document.getElementById('excl-pop-autre');
-  const actif = !!heures[k].exclu;
-  const motifActuel = actif ? (motifExcluAffiche(heures[k].motifExclu) || 'SAV') : '';
+  const motifActuel = _motifCreneau(heures[k]);
+  const actif = !!motifActuel;
   sel.innerHTML = _optionsMotifs(nom);
   const estNom = motifActuel && !_motifStandard(nom, true) && _chSuggNorm(motifActuel).trim() === _chSuggNorm(nom);
   if (!motifActuel || estNom || MOTIFS_EXCLU.includes(motifActuel)) {
@@ -2147,27 +2147,33 @@ function appliquerExclu(k, actif, motif) {
   if (!heures[k]) return;
   const nom = (heures[k].chantier || '').trim();
   if (!nom || nom.toUpperCase() === TNA) return;   // sécurité : jamais sur vide ni TNA
+  const autoAv = _nomEstMotif(motif || nom);
   if (actif) {
     heures[k].exclu = true;
     heures[k].motifExclu = motif || 'SAV';
   } else {
     delete heures[k].exclu;
     delete heures[k].motifExclu;
+    _regleExcluMemo = null;
+    if (!_modeGarage() && _nomEstMotif(nom)) heures[k].exclu = false;   // son nom l'exclurait d'office : réintégration mémorisée
   }
+  _regleExcluMemo = null;
   localStorage.setItem('heuresdata', JSON.stringify(heures));
   const btn = document.getElementById(k + 'exclu-btn');
   if (btn) {
-    btn.classList.toggle('actif', !!heures[k].exclu);
-    btn.title = heures[k].exclu
-      ? 'Temps EXCLU du calcul (' + motifExcluAffiche(heures[k].motifExclu) + ') — cliquer pour modifier'
+    btn.classList.toggle('actif', !!_motifCreneau(heures[k]));
+    btn.title = _motifCreneau(heures[k])
+      ? 'Temps EXCLU du calcul (' + _motifCreneau(heures[k]) + ') — cliquer pour modifier'
       : 'Exclure ce temps du calcul';
   }
   // Motif visible sur le pavé (pas seulement dans l'info-bulle du bouton)
   const lm = document.getElementById(k + 'exclu-motif');
   if (lm) {
-    lm.textContent = heures[k].exclu ? (motifExcluAffiche(heures[k].motifExclu) || 'SAV') : '';
-    lm.style.display = heures[k].exclu ? '' : 'none';
+    lm.textContent = _motifCreneau(heures[k]);
+    lm.style.display = _motifCreneau(heures[k]) ? '' : 'none';
   }
+  // Nouveau motif (ou motif disparu) : les autres pavés de ce nom changent aussi d'état
+  if (_nomEstMotif(motif || nom) !== autoAv) setTimeout(() => genererPlanning(), 0);
   if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
 }
 
@@ -2595,8 +2601,11 @@ function rafraichirLigne(salarieId, dateStr) {
     if (bex) {
       const nomOk = (e.chantier || '').trim() !== '' && (e.chantier || '').toUpperCase() !== TNA;
       bex.classList.toggle('masque', !nomOk);          // apparaît dès qu'un chantier est nommé
-      bex.classList.toggle('actif', !!e.exclu);
-      bex.title = e.exclu ? 'Temps EXCLU du calcul (' + (motifExcluAffiche(e.motifExclu) || 'SAV') + ') — cliquer pour modifier' : 'Exclure ce temps du calcul';
+      const mEx = nomOk ? _motifCreneau(e) : '';
+      const lEx = document.getElementById(k + 'exclu-motif');
+      if (lEx) { lEx.textContent = mEx; lEx.style.display = mEx ? '' : 'none'; }
+      bex.classList.toggle('actif', !!mEx);
+      bex.title = mEx ? 'Temps EXCLU du calcul (' + mEx + ') — cliquer pour modifier' : 'Exclure ce temps du calcul';
     }
     const bor = document.getElementById(k + 'or-btn');
     if (bor) {
@@ -2982,9 +2991,9 @@ function ouvrirNoteChantier(k, modeCreation) {
   // Motif d'exclusion du créneau (hors mode création, qui a ses propres champs)
   const exInfo = document.getElementById('note-modal-exclu-info');
   if (exInfo) {
-    const ex = !_noteModalCreation && heures[k] && heures[k].exclu;
+    const ex = !_noteModalCreation && _motifCreneau(heures[k]);
     exInfo.style.display = ex ? 'flex' : 'none';
-    if (ex) document.getElementById('note-modal-exclu-motif-txt').textContent = motifExcluAffiche(heures[k].motifExclu) || 'SAV';
+    if (ex) document.getElementById('note-modal-exclu-motif-txt').textContent = ex;
   }
   rendreHistNoteChantier(nom);
   const txt = document.getElementById('note-modal-txt');
@@ -3806,6 +3815,8 @@ function _appliquerChampsCreation(k, nom) {
   if (chkExclu && chkExclu.checked) {
     // « Autres » laissé vide : le nom du chantier fait office de motif
     appliquerExclu(k, true, _motifCreation() || _motifDepuisNom(heures[k] && heures[k].chantier));
+  } else if (chkExclu && _motifCreneau(heures[k])) {
+    appliquerExclu(k, false, '');   // décochée à la main alors que le nom est un motif : temps réintégré
   }
 }
 
@@ -4762,6 +4773,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="assets/sync.js"></script>
 <script src="assets/operations.js"></script>
 <script src="assets/or-garage.js"></script>
+<script src="assets/exclusions.js"></script>
 <div id="cl-overlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10000;overflow:auto;padding:26px 12px;">
   <div style="background:#fff;border-radius:12px;max-width:660px;margin:0 auto;box-shadow:0 20px 55px rgba(0,0,0,.35);font-family:'Segoe UI',system-ui,Arial,sans-serif;color:#0f2747;">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #e5e7eb;">

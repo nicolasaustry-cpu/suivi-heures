@@ -5,6 +5,7 @@ import OrdreMobile from "../models/ordremobile.js";
 import Licence from "../models/licence.js";
 import AgendaRdv from "../models/agenda.js";
 import Henrri from "../models/henrri.js";
+import "../../public/assets/exclusions.js";   // règle des temps exclus, partagée avec les pages (globalThis.Exclusions)
 
 const router = express.Router();
 
@@ -1748,7 +1749,8 @@ router.get("/notes-chantiers", verifyToken, async (req, res) => {
    parChantier     : temps sur chantier seul (historique) ;
    realParChantier : même lecture que la page Rapports, à comparer au devis :
                      temps sur chantier + déplacement, hors créneaux « exclu du calcul »
-                     du planning (SAV, fournisseur, RDV client…).
+                     du planning (SAV, fournisseur, RDV client…) ;
+   exclusParMotif  : { motif: heures } réalisées exclues, déplacement compris.
 
    Raison d'être : le tableau de bord a besoin des DURÉES de douze mois, pas
    du contenu des saisies. Or « GET /:mois » renvoie les documents complets,
@@ -1772,21 +1774,17 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
       { date: 1, salarieId: 1, "chantiers.nom": 1, "chantiers.dureeMin": 1, "chantiers.deplacement": 1 }
     ).lean();
 
-    // Créneaux exclus du planning : « salarié|date|NOM » (même clé que rapports.html)
+    // Temps exclus : même règle que les pages (assets/exclusions.js)
     const Donnees = (await import("../models/donnees.js")).default;
-    const doc = await Donnees.findOne({ clientId }, { heures: 1 }).lean();
-    const exclus = new Set();
-    for (const [k, e] of Object.entries((doc && doc.heures) || {})) {
-      if (!e || !e.exclu || !e.chantier) continue;
-      const mm = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
-      if (mm && mm[2] === annee) exclus.add(`${mm[1]}|${mm[2]}-${mm[3]}-${mm[4]}|${String(e.chantier).trim().toUpperCase()}`);
-    }
+    const doc = await Donnees.findOne({ clientId }, { heures: 1, previsionnel: 1, coordonneesChantiers: 1 }).lean();
+    const regle = globalThis.Exclusions.creer({
+      heures: doc && doc.heures, previsionnel: doc && doc.previsionnel, coordonnees: doc && doc.coordonneesChantiers });
 
     const mois = {};
     for (const s of saisies) {
       if (typeof s.date !== "string" || s.date.length < 7) continue;
       const ym = s.date.substring(0, 7);
-      if (!mois[ym]) mois[ym] = { heures: 0, interventions: 0, trajets: 0, deplacementMin: 0, parChantier: {}, realParChantier: {} };
+      if (!mois[ym]) mois[ym] = { heures: 0, interventions: 0, trajets: 0, deplacementMin: 0, parChantier: {}, realParChantier: {}, exclusParMotif: {} };
       const m = mois[ym];
       for (const c of (s.chantiers || [])) {
         const nom = String(c.nom || "").trim().toUpperCase();
@@ -1798,8 +1796,9 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
         m.deplacementMin += d;
         if (d > 0) m.trajets += 1;
         m.parChantier[nom] = (m.parChantier[nom] || 0) + h;
-        if (!exclus.has(`${s.salarieId}|${s.date}|${nom}`))
-          m.realParChantier[nom] = (m.realParChantier[nom] || 0) + h + d / 60;
+        const motif = regle.realise(s.salarieId, s.date, nom);
+        if (motif) m.exclusParMotif[motif] = (m.exclusParMotif[motif] || 0) + h + d / 60;
+        else m.realParChantier[nom] = (m.realParChantier[nom] || 0) + h + d / 60;
       }
     }
     /* Arrondi au centième : évite de transporter des flottants à quinze décimales. */
@@ -1807,6 +1806,7 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
     for (const ym of Object.keys(mois)) {
       mois[ym].heures = r2(mois[ym].heures);
       for (const n of Object.keys(mois[ym].parChantier)) mois[ym].parChantier[n] = r2(mois[ym].parChantier[n]);
+      for (const n of Object.keys(mois[ym].exclusParMotif)) mois[ym].exclusParMotif[n] = r2(mois[ym].exclusParMotif[n]);
       for (const n of Object.keys(mois[ym].realParChantier)) mois[ym].realParChantier[n] = r2(mois[ym].realParChantier[n]);
     }
     res.json({ ok: true, annee, mois });

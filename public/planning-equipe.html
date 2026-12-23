@@ -207,6 +207,7 @@
 <script src="assets/aide.js"></script>
 <script src="assets/coordonnees.js"></script>
 <script src="assets/suggestions-clients.js"></script>
+<script src="assets/exclusions.js"></script>
 <script>
 /* Base clients proposée au fil de la frappe dans « + chantier » (même règle que la saisie mobile) */
 if (window.SuggClients) SuggClients.attacher(document.getElementById('ae-chantier'));
@@ -791,17 +792,25 @@ function trierChipsParRdv(chips){
   return chips;
 }
 
+/* Règle commune des temps exclus, calculée une fois par jeu de données (et non par case) */
+let _regleExcluMemo = null;
+function _regleExclu(heures) {
+  if (!_regleExcluMemo || _regleExcluMemo.h !== heures || Date.now() - _regleExcluMemo.t > 3000) _regleExcluMemo = { h: heures, t: Date.now(), r: Exclusions.local(heures) };
+  return _regleExcluMemo.r;
+}
+
 /* ── Construit les pavés d'une cellule (salarié × jour) ── */
 function chipsCellule(sal, dateStr, heures, realParSalDate) {
   const safeDate = dateStr.replace(/-/g, '_');
 
   // 1) Chantiers planifiés (Planning) : un pavé par case nommée
+  const regleExclu = _regleExclu(heures);
   const planifies = [];
   for (let i = 1; i <= NB_SLOTS; i++) {
     const data = heures[`${sal.id}${safeDate}ch${i}`];
     if (data && data.chantier && String(data.chantier).trim()) {
       planifies.push({ nom: String(data.chantier).trim(), h: parseFloat(data.heures) || 0, note: (data.note || '').trim(), rdv: (data.rdv || '').trim(),
-                       exclu: !!data.exclu, motifExclu: data.exclu ? (data.motifExclu || 'SAV') : '' });
+                       exclu: !!regleExclu.creneau(data), motifExclu: regleExclu.creneau(data) || '' });
     }
   }
 

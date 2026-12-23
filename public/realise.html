@@ -258,6 +258,7 @@
 <script src="assets/script.js"></script>
 <script src="assets/sync.js"></script>
 <script src="assets/aide.js"></script>
+<script src="assets/exclusions.js"></script>
 <script>
 let _saisies  = [];
 let _salaries = [];
@@ -274,22 +275,12 @@ let _tousChs   = [];
 let _tousMotifs = [];
 let _moisSelection = new Set();   // Set de 'YYYY-MM'
 
-/* Créneaux du planning marqués « exclu du calcul », avec leur motif, à recouper avec salarié + date + nom. */
-function calculerExclusMotifs() {
-  const heures = JSON.parse(localStorage.getItem('heuresdata') || '{}');
-  const motifsExclus = new Map(); // clé "salId|date|NOM" -> motif
-  Object.keys(heures).forEach(k => {
-    const e = heures[k];
-    if (!e || !e.exclu || !e.chantier) return;
-    const m = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
-    if (!m) return;
-    motifsExclus.set(`${m[1]}|${m[2]}-${m[3]}-${m[4]}|${e.chantier.trim().toUpperCase()}`, e.motifExclu || 'SAV');
-  });
-  return motifsExclus;
-}
+/* Règle commune des temps exclus (assets/exclusions.js) : créneaux marqués au planning,
+   et noms de chantier qui sont eux-mêmes un motif (SAV, Fournisseur, Atelier…). */
+function calculerExclusMotifs() { return Exclusions.local(); }
 // Renvoie le motif d'exclusion du créneau, ou null s'il n'est pas exclu.
 function motifExclu(motifsExclus, salarieId, date, nom) {
-  return motifsExclus.get(`${salarieId}|${date}|${String(nom || '').trim().toUpperCase()}`) || null;
+  return motifsExclus.realise(salarieId, date, nom);
 }
 
 /* ══ SÉLECTION MULTI-MOIS ══ */
@@ -877,7 +868,7 @@ function _viderChampsModale() {
   document.getElementById('me-exclu-autre').style.display = 'none';
 }
 
-const MOTIFS_EXCLU_RE = ['SAV', 'Fournisseur', 'Visite client'];
+const MOTIFS_EXCLU_RE = ['SAV', 'Fournisseur', 'RDV client'];
 
 /* Renseigne les champs « Exclure ce temps du calcul » d'après le motif déjà présent (ou non) pour ce créneau. */
 function _remplirExclusionModale(salarieId, date, nom) {
@@ -908,7 +899,9 @@ function _appliquerExclusionPlanning(salarieId, date, nom, exclu, motif) {
   let cle = Object.keys(heures).find(k =>
     k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length)) &&
     heures[k] && (heures[k].chantier || '').trim().toUpperCase() === cible);
+  const auto = Exclusions.local(heures).auto(nom);   // nom exclu d'office (SAV, Atelier…) ?
   if (!cle) {
+    if (exclu ? auto === motif : !auto) return;      // rien à mémoriser : la règle commune suffit
     let i = 0;
     while (heures[prefix + i]) i++;
     cle = prefix + i;
@@ -918,7 +911,8 @@ function _appliquerExclusionPlanning(salarieId, date, nom, exclu, motif) {
     heures[cle].exclu = true;
     heures[cle].motifExclu = motif || 'SAV';
   } else {
-    delete heures[cle].exclu;
+    if (auto) heures[cle].exclu = false;             // réintégré à la main malgré son nom
+    else delete heures[cle].exclu;
     delete heures[cle].motifExclu;
   }
   localStorage.setItem('heuresdata', JSON.stringify(heures));
@@ -1241,7 +1235,7 @@ function majJauge(totalMin = 0, deplMin = 0, prevMin = 0, vendMin = 0) {
         <select id="me-exclu-motif" onchange="document.getElementById('me-exclu-autre').style.display=(this.value==='Autres')?'':'none'">
           <option value="SAV">SAV</option>
           <option value="Fournisseur">Fournisseur</option>
-          <option value="Visite client">Visite client</option>
+          <option value="RDV client">RDV client</option>
           <option value="Autres">Autres…</option>
         </select>
         <input type="text" id="me-exclu-autre" placeholder="Préciser le motif" style="display:none;margin-top:6px;width:100%;box-sizing:border-box;">

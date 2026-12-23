@@ -507,6 +507,7 @@
 
 <script src="assets/sync.js"></script>
 <script src="assets/aide.js"></script>
+<script src="assets/exclusions.js"></script>
 <script>
 /* =====================================================================
    TABLEAU DE BORD — présentation déplaçable + vignettes
@@ -1337,6 +1338,7 @@ function tdbChargerPlanning() {
   let tnaSem = 0, tnaMois = 0;
   const tnaJour = [0, 0, 0, 0, 0];
   let hnvH = 0, hnvN = 0, hPlanMois = 0;
+  const regleExclu = Exclusions.local();
   const absM = { j: 0, h: 0 }, absM1 = { j: 0, h: 0 }, absJours = [];
 
   tdbParcourirPlanning(function (e, c) {
@@ -1369,7 +1371,7 @@ function tdbChargerPlanning() {
 
     if (c.ym === ym) {
       hPlanMois += h;                        // total planifié du mois, hors TNA
-      if (e && e.exclu) { hnvH += h; hnvN += 1; }
+      if (regleExclu.creneau(e)) { hnvH += h; hnvN += 1; }
     }
   });
 
@@ -1604,57 +1606,29 @@ async function tdbChargerAnnee() {
    Vendables : hVendablesMois, même calcul que la ligne « H. vendables » de la
    page Prévisionnel et que la vignette Année. Les heures des devis (ligne
    « H. devis ») sont rappelées à part, dans la bulle du mois.
-   Exclues : lues dans le planning local (heuresdata), en durée PRÉVUE
-   (data.heures) des créneaux marqués .exclu, groupées par motif. Choix
-   volontaire pour rester léger (aucun appel serveur supplémentaire : cette
-   vignette réutilise le cache de /api/saisies/agrege/<annee> déjà chargé
-   par la vignette Année) — la précision à l'heure près par créneau réalisé
-   est dans rapports.html si besoin.
-   Vendues : réalisé de l'agrégat serveur, moins les heures exclues du mois
-   (approximation raisonnable : le prévu et le réalisé d'un créneau exclu
-   divergent rarement assez pour changer la lecture du graphique). */
-/* Regroupement des motifs sans tenir compte des majuscules, des accents ni des
-   espaces en trop : « atelier », « Atelier » et « ATELIER » = un seul motif.
-   « Visite client », ancien nom de « RDV client », y est rattaché.
-   Libellé affiché : celui de la liste des motifs ; sinon l'écriture « Atelier »
-   si elle existe, puis « atelier » (avec majuscule ajoutée), puis « ATELIER ». */
-function tdbCleMotif(m) {
-  const c = String(m || 'SAV').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toUpperCase() || 'SAV';
-  return c === 'VISITE CLIENT' ? 'RDV CLIENT' : c;
-}
-function tdbLibellesMotifs(heures) {
-  const choix = {};   // clé -> { rang, texte }
-  Object.keys(heures).forEach(function (k) {
-    const e = heures[k];
-    if (!e || !e.exclu || !e.motifExclu) return;
-    const t = String(e.motifExclu).trim().replace(/\s+/g, ' ');
-    if (!t) return;
-    const maj = t.charAt(0).toUpperCase() + t.slice(1);
-    const rang = t === t.toUpperCase() ? 2 : (t === maj ? 0 : 1);
-    const cle = tdbCleMotif(t), av = choix[cle];
-    if (!av || rang < av.rang || (rang === av.rang && maj.localeCompare(av.texte, 'fr') > 0)) choix[cle] = { rang: rang, texte: maj };
-  });
-  const lib = {};
-  Object.keys(choix).forEach(function (c) { lib[c] = choix[c].texte; });
-  ['SAV', 'Fournisseur', 'RDV client', 'Temps non affecté'].forEach(function (m) { lib[tdbCleMotif(m)] = m; });
-  return lib;
-}
+   Exclues : règle commune assets/exclusions.js, motif par motif.
+     · Licence Plus : heures RÉALISÉES, déplacement compris (agrégat serveur,
+       exclusParMotif), comme la page Rapports ;
+     · Standard (pas de réalisé) : heures prévues au planning.
+     Le temps non affecté n'existe qu'au planning : toujours en prévu.
+   Vendues : réalisé (ou planifié) moins les heures exclues ci-dessus : tout temps
+   retiré des vendues figure donc dans le détail des heures exclues. */
 function tdbExclusionsAnnee(an) {
   let heures = {};
   try { heures = JSON.parse(localStorage.getItem('heuresdata') || '{}'); } catch (e) {}
-  const libelles = tdbLibellesMotifs(heures);
+  const regle = Exclusions.local(heures);
   const parMois = {}; // 'aaaa-mm' -> { totalExclu, totalTNA, parMotif:{} }
   Object.keys(heures).forEach(function (k) {
     const e = heures[k];
     if (!e || !e.chantier) return;
     const nom = String(e.chantier).trim().toUpperCase();
     const estTNA = nom === 'TEMPS NON AFFECTE';
-    if (!e.exclu && !estTNA) return;
     const m = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
     if (!m || m[2] !== String(an)) return;
     const ym = m[2] + '-' + m[3];
     const h = parseFloat(e.heures) || 0;
-    const motif = estTNA ? 'Temps non affecté' : libelles[tdbCleMotif(e.motifExclu)];
+    const motif = estTNA ? 'Temps non affecté' : regle.creneau(e);
+    if (!motif) return;
     if (!parMois[ym]) parMois[ym] = { totalExclu: 0, totalTNA: 0, parMotif: {} };
     if (estTNA) parMois[ym].totalTNA += h; else parMois[ym].totalExclu += h;
     parMois[ym].parMotif[motif] = (parMois[ym].parMotif[motif] || 0) + h;
@@ -1841,6 +1815,13 @@ async function tdbChargerVenteQualite() {
     // Le TNA n'existe que côté planning (jamais saisi par un salarié) : il ne fait
     // jamais partie du brut réalisé, donc on ne le soustrait pas des heures vendues —
     // seules les vraies exclusions (SAV, etc.) réduisent le réalisé/planifié.
+    const exReal = plus && mois[ym] && mois[ym].exclusParMotif;
+    if (plus && (exReal || !mois[ym])) {
+      const parMotif = Object.assign({}, exReal || {});
+      exMois.totalExclu = Object.keys(parMotif).reduce(function (s, mo) { return s + parMotif[mo]; }, 0);
+      if (exMois.totalTNA > 0) parMotif['Temps non affecté'] = exMois.totalTNA;
+      exMois.parMotif = parMotif;
+    }
     const vendu = Math.max(0, brut - exMois.totalExclu);
     const exCumul = exMois.totalExclu + exMois.totalTNA;
 

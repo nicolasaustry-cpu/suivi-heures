@@ -142,6 +142,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/exclusions.js"></script>
 <script>
 (function () {
   var ANTHRA = '#334155', VERT = '#16a34a', GRID = '#e2e8f0', INK = '#64748b';
@@ -257,21 +258,9 @@
 
   /* Créneaux du planning marqués « exclu du calcul » (SAV, etc.) — repris de realise.html
      pour que le réalisé du graphique ne compte pas non plus ces temps, comme la jauge. */
-  function calculerExclusMotifs() {
-    var heures = {};
-    try { heures = JSON.parse(localStorage.getItem('heuresdata') || '{}'); } catch (e) { heures = {}; }
-    var motifsExclus = {};
-    Object.keys(heures).forEach(function (k) {
-      var e = heures[k];
-      if (!e || !e.exclu || !e.chantier) return;
-      var m = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
-      if (!m) return;
-      motifsExclus[m[1] + '|' + m[2] + '-' + m[3] + '-' + m[4] + '|' + e.chantier.trim().toUpperCase()] = e.motifExclu || 'SAV';
-    });
-    return motifsExclus;
-  }
+  function calculerExclusMotifs() { return Exclusions.local(); }   // règle commune (assets/exclusions.js)
   function estExclu(motifsExclus, salarieId, date, nom) {
-    return !!motifsExclus[salarieId + '|' + date + '|' + String(nom || '').trim().toUpperCase()];
+    return !!motifsExclus.realise(salarieId, date, nom);
   }
 
   /* ── État ── */

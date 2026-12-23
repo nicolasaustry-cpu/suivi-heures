@@ -737,6 +737,7 @@ function extrairePrev() {
   const heures   = JSON.parse(localStorage.getItem('heuresdata')   || '{}');
   const indexSal = {};
   salaries.forEach(s => { indexSal[String(s.id)] = `${s.prenom} ${s.nom}`; });
+  const regleExclu = Exclusions.local(heures);   // règle commune des temps exclus
 
   const lignes = [];
   for (const k in heures) {
@@ -756,7 +757,7 @@ function extrairePrev() {
     if (!nomSal) continue;
     // Temps Non Affecté : traité comme un motif, au même titre que les exclusions (SAV, etc.)
     const estTNA = chantier.trim().toUpperCase() === 'TEMPS NON AFFECTE';
-    const motif = estTNA ? 'Temps non affecté' : (data.exclu ? (data.motifExclu || 'SAV') : null);
+    const motif = estTNA ? 'Temps non affecté' : regleExclu.creneau(data);
     const operation = estTNA ? '' : ((data.operation ? String(data.operation).trim() : '') || _opPrevRapport(chantier, d));
     lignes.push({ date: d, dateStr: d.toLocaleDateString('fr-FR'), salarie: nomSal, salarieId: m[1], chantier, heures: h, motif, operation });
   }
@@ -771,16 +772,8 @@ async function extraireReal() {
   try {
     const token = localStorage.getItem('syncToken');
     if (!token) return [];
-    // Créneaux du planning marqués « exclu » (avec motif), pour repérer les réalisées correspondantes.
     const heures = JSON.parse(localStorage.getItem('heuresdata') || '{}');
-    const motifsExclus = new Map(); // clé "salId|date|NOM" -> motif
-    Object.keys(heures).forEach(k => {
-      const e = heures[k];
-      if (!e || !e.exclu || !e.chantier) return;
-      const mm = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/);
-      if (!mm) return;
-      motifsExclus.set(`${mm[1]}|${mm[2]}-${mm[3]}-${mm[4]}|${e.chantier.trim().toUpperCase()}`, e.motifExclu || 'SAV');
-    });
+    const regleExclu = Exclusions.local(heures);   // règle commune des temps exclus (même non prévus au planning)
     // Type d'opération (garagiste) du créneau planifié, repris sur la ligne réalisée
     // correspondante (même salarié, même jour, même chantier — 1er créneau trouvé).
     const operations = new Map(); // clé "salId|date|NOM" -> type d'opération
@@ -808,7 +801,7 @@ async function extraireReal() {
           if (!c.dureeMin && !c.deplacement) return;
           const dt = new Date(s.date + 'T00:00:00');
           const cleCr = `${String(s.salarieId)}|${s.date}|${String(c.nom || '').trim().toUpperCase()}`;
-          const motif = motifsExclus.get(cleCr) || null;
+          const motif = regleExclu.realise(s.salarieId, s.date, c.nom);
           const operation = operations.get(cleCr) || operations.get(`${s.date}|${String(c.nom || '').trim().toUpperCase()}`) || _opPrevRapport(c.nom, dt);
           lignes.push({
             date:      dt,
@@ -2301,6 +2294,7 @@ function exporterPDF() {
 <script src="assets/sync.js"></script>
 <script src="assets/operations.js"></script>
 <script src="assets/aide.js"></script>
+<script src="assets/exclusions.js"></script>
 <script>
 /* Le lien « Clients » du menu (base clients Henrri) ne s'affiche que si la
    connexion Henrri est active — cohérent avec chantiers.html / index.html. */
