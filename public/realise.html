@@ -103,7 +103,7 @@
   .pave.exclu { background:#fff5f5; border-color:#fecaca; border-left-color:#b91c1c; }
   .pave.incomplet { border-color:#b91c1c; }
   .pave-l { display:flex; align-items:center; gap:4px; }
-  .pave-nom { flex:1; min-width:0; font-size:0.84rem; font-weight:800; color:#0f3a8a; overflow-wrap:anywhere; }
+  .pave-nom { flex:1; min-width:0; font-size:0.84rem; font-weight:800; color:#0f3a8a; overflow-wrap:break-word; }
   .pave-h { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:0 6px; font-size:0.85rem; font-weight:700; color:#0f172a; }
   .pave-h .manque { color:#b91c1c; } .pave-h span:last-child { margin-left:auto; }
   .pave-d { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; font-size:0.72rem; }
@@ -118,9 +118,10 @@
   .superpose { position:relative; }
   .superpose .pave { position:absolute; left:0; width:100%; border-color:#b91c1c; border-left-color:var(--col); }
   .superpose .pave.exclu { border-left-color:#b91c1c; }
-  .superpose .pave + .pave { left:36%; width:64%; box-shadow:0 2px 8px rgba(15,23,42,0.28); }
+  .superpose .pave + .pave { left:25%; width:75%; box-shadow:0 2px 8px rgba(15,23,42,0.28); }
+  .superpose .pave-l { align-items:flex-start; } .superpose .btn-action { width:24px; height:24px; } .superpose .pave-l { gap:3px; }
   .superpose .pave:hover, .superpose .pave:focus-within { z-index:3; }
-  .superpose .double { position:absolute; left:0; width:36%; box-sizing:border-box; border-left:6px solid #b91c1c; border-radius:0 0 0 9px; background:#fee2e2; color:#991b1b; font-size:0.72rem; font-weight:700; line-height:1.2; padding:3px 5px; pointer-events:none; }
+  .superpose .double { position:absolute; left:0; width:25%; box-sizing:border-box; border-left:6px solid #b91c1c; border-radius:0 0 0 9px; background:#fee2e2; color:#991b1b; font-size:0.72rem; font-weight:700; line-height:1.2; padding:3px 5px; pointer-events:none; }
 
   .re-legende { display:flex; flex-wrap:wrap; gap:4px 22px; font-size:0.76rem; color:#475569; }
   .re-legende b { color:#991b1b; } .re-legende b.orange { color:#9a3412; }
@@ -253,7 +254,7 @@
 
 <!-- Contenu défilant -->
 <div id="planning-wrapper">
-  <p class="no-data" id="msg-vide">Choisissez un mois pour afficher le réalisé.</p>
+  <p class="no-data" id="msg-vide">Chargement des heures…</p>
   <div id="contenu-realise"></div>
   <div class="re-legende" id="re-legende" style="display:none;">
     <span class="no-print"><b class="orange">⏱ Heure en orange</b> : validée sur le mobile plus de 2 h après l'heure déclarée</span>
@@ -365,8 +366,11 @@ window.addEventListener('DOMContentLoaded', () => {
   try { compact = localStorage.getItem('realiseVueCompacte') === '1'; } catch (_) {}
   appliquerCompact(compact);
 
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';   // pas de saut vers l'ancienne position au rechargement
   ajusterMarginTop();
   window.addEventListener('resize', ajusterMarginTop);
+  // La barre du haut change de hauteur (menu, logo, écran étroit) : la semaine reste calée dessous
+  if (window.ResizeObserver) new ResizeObserver(() => { const suivre = _posAuto != null && !aDefile(); ajusterMarginTop(); if (suivre) scrollVersAujourdhui(); }).observe(document.getElementById('top-bar'));
   chargerRealise();
 
   // Quand les données serveur arrivent (salaries, previsionnel…), recharger pour
@@ -378,7 +382,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const nomEl = document.getElementById('entreprise-nom');
       if (nomEl) nomEl.textContent = ent2.nom;
     }
-    chargerRealise();
+    chargerRealise(true, true);   // filtres gardés ; recalé seulement si l'utilisateur n'a pas bougé la page
   });
 
   // Fermer dropdowns si clic extérieur
@@ -400,8 +404,11 @@ function ajusterMarginTop() {
 
 /* ══ CHARGEMENT ══ */
 let _supprimerScroll = false;
+let _posAuto = null;   // position posée par le calage automatique ; null tant qu'il n'a pas eu lieu
+// L'utilisateur a-t-il fait défiler la page depuis le calage automatique ? Si oui, on ne la bouge plus.
+function aDefile() { return _posAuto != null && Math.abs(window.scrollY - _posAuto) > 5; }
 let _chargeSeq = 0;   // garde anti-course : seule la requête la plus récente applique son résultat
-async function chargerRealise(garderEtat) {
+async function chargerRealise(garderEtat, recaler) {
   const seq = ++_chargeSeq;
   if (!_moisSelection || _moisSelection.size === 0) { _saisies = []; afficherRealise(); return; }
 
@@ -438,7 +445,7 @@ async function chargerRealise(garderEtat) {
   _cochésSal = ancSal ? new Set(_tousSals.filter(v => ancSal.has(v))) : new Set();
   _cochesCh  = ancCh  ? new Set(_tousChs.filter(v => ancCh.has(v)))  : new Set();
   _cochesMotif = ancMotif ? new Set(_tousMotifs.filter(v => ancMotif.has(v))) : new Set();
-  if (garderEtat) _supprimerScroll = true;
+  if (garderEtat && (!recaler || aDefile())) _supprimerScroll = true;
 
   majBtnFiltre('sal');
   majBtnFiltre('ch');
@@ -664,7 +671,7 @@ function afficherRealise() {
   });
   document.getElementById('total-exclu-motif').textContent = reHm(totExclu);
   majJauge(totReal, 0, totPrevu, totVend);
-  setTimeout(ajusterMarginTop, 50);
+  ajusterMarginTop();
 
   if (!journees.size) {
     msgV.textContent = _saisies.length ? 'Aucune intervention ne correspond aux filtres choisis.' : 'Aucune heure saisie sur la période choisie.';
@@ -762,8 +769,8 @@ function afficherRealise() {
   }).join('');
 
   placerSuperposes();
-  // Scroll auto vers la semaine en cours (ou la dernière saisie avant aujourd'hui)
-  setTimeout(scrollVersAujourdhui, 100);
+  // Semaine en cours affichée directement : calage immédiat, avant que le navigateur ne dessine la page
+  scrollVersAujourdhui();
 }
 
 /* Horaires qui se chevauchent : chaque pavé est placé et dimensionné à l'échelle du temps.
@@ -780,7 +787,7 @@ function placerSuperposes() {
       p.haut = Math.max(p.mini, (p.fin - p.deb) * u);
       p.el.style.top = p.top.toFixed(0) + 'px'; p.el.style.height = p.haut.toFixed(0) + 'px';
     });
-    const dbl = bloc.querySelector('.double'), hautD = Math.max(34, +bloc.dataset.double * u);
+    const dbl = bloc.querySelector('.double'), hautD = Math.max(50, +bloc.dataset.double * u);
     dbl.style.top = paves[1].top.toFixed(0) + 'px'; dbl.style.height = hautD.toFixed(0) + 'px';
     bas = Math.max(paves[1].top + hautD, ...paves.map(p => p.top + p.haut));
     // Le pavé du dessous descend au moins jusqu'à la fin de la zone en double
@@ -1081,7 +1088,8 @@ function scrollVersAujourdhui() {
   const bar = document.getElementById('top-bar');
   const offset = (bar?.offsetHeight || 0) + 8;
   const y = cible.getBoundingClientRect().top + window.scrollY - offset;
-  window.scrollTo({ top: y, behavior: 'smooth' });
+  window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  _posAuto = window.scrollY;
 }
 
 /* ══ SEUILS (gérés sur la page Entreprise) ══ */
