@@ -173,6 +173,9 @@
   }
 
   /* Couleurs écart heures */
+  .td-label small { font-weight: 400; color: #64748b; font-size: 0.74em; }
+  tr.ind-total td { background: #eef4ff; font-weight: 700; }
+  tr.ind-nonv td { background: #fef2f2; color: #991b1b; border-top: 2px solid #94a3b8; }
   .ecart-rouge  { background: #fee2e2 !important; color: #991b1b; font-weight: 700; }
   .ecart-orange { background: #ffedd5 !important; color: #92400e; font-weight: 700; }
   .ecart-vert   { background: #dcfce7 !important; color: #15803d; font-weight: 700; }
@@ -697,6 +700,24 @@ let planningCharge = false;          // le planning contient des données (sinon
 /* ═══════════════════════════════
    CHANTIERS PLANNIFIÉS (depuis heuresdata)
 ═══════════════════════════════ */
+/* H. non vendables : MÊME calcul que « Détail des heures exclues » du tableau de bord
+   (tdbChargerVenteQualite) : licence Plus = réalisé, déplacement compris (agrégat serveur
+   exclusParMotif) ; Standard = prévu au planning. Temps non affecté toujours en prévu. */
+let nonVendPlanning = {};          // { 'YYYY_MM': { motif: heures } } — exclus posés au planning
+let tnaPlanning = {};              // { 'YYYY_MM': heures } — temps non affecté
+let nonVendReel = null;            // { 'YYYY_MM': { motif: heures } | null } — réalisé ; null = pas encore chargé
+let _regleExcluPrev = null;        // règle commune du dernier calcul (assets/exclusions.js)
+function _estPlusPrev() { return !!(typeof SYNC !== 'undefined' && SYNC.estPlus && SYNC.estPlus()); }
+async function chargerNonVendReel(token) {
+  if (!_estPlusPrev()) return;
+  const res = {};
+  const annees = [...new Set(getMoisAffichage().map(x => x.annee))];
+  const lots = await Promise.all(annees.map(an => fetch('/api/saisies/agrege/' + an, { headers: { Authorization: 'Bearer ' + token } })
+    .then(r => r.json()).then(j => (j && j.ok) ? (j.mois || {}) : null).catch(() => null)));
+  if (lots.some(l => !l)) return;      // échec : on garde les valeurs précédentes
+  lots.forEach(l => Object.keys(l).forEach(ym => { res[ym.replace('-', '_')] = l[ym].exclusParMotif || {}; }));
+  nonVendReel = res;
+}
 function chargerChantiersPlannifies() {
   // Clés « nomChantier|YYYY_MM » : un chantier est considéré planifié POUR CE MOIS
   // uniquement s'il apparaît dans le planning à une date de ce mois.
@@ -706,6 +727,8 @@ function chargerChantiersPlannifies() {
   planningDetail = {};
   planningOperation = {};
   planningClientNom = {};
+  nonVendPlanning = {};
+  tnaPlanning = {};
   try {
     const heures = JSON.parse(localStorage.getItem('heuresdata') || '{}');
     const nomsSal = {};
@@ -714,12 +737,24 @@ function chargerChantiersPlannifies() {
         if (x && x.id != null) nomsSal[String(x.id)] = ((x.prenom || '') + ' ' + (x.nom || '')).trim();
       });
     } catch (_) {}
-    const regleExclu = Exclusions.local(heures);   // règle commune des temps exclus
+    const regleExclu = _regleExcluPrev = Exclusions.local(heures);   // règle commune des temps exclus
     planningCharge = Object.keys(heures).length > 0;
     Object.keys(heures).forEach(k => {
       const entry = heures[k];
       if (!entry || !entry.chantier || !entry.chantier.trim()) return;
-      if (regleExclu.creneau(entry)) return;   // temps marqué « exclu du calcul » (SAV) : hors prévisionnel
+      const motifEx = regleExclu.creneau(entry);
+      if (entry.chantier.trim().toUpperCase() === 'TEMPS NON AFFECTE') {
+        const mt = k.match(/^\d+(\d{4})_(\d{2})_\d{2}ch\d+$/);
+        if (mt) tnaPlanning[mt[1] + '_' + mt[2]] = (tnaPlanning[mt[1] + '_' + mt[2]] || 0) + (parseFloat(entry.heures) || 0);
+      }
+      if (motifEx) {                             // compté à part : « H. non vendables »
+        const mx = k.match(/^(\d+)(\d{4})_(\d{2})_(\d{2})ch\d+$/), hx = parseFloat(entry.heures) || 0;
+        if (mx && hx > 0) {
+          const ymx = mx[2] + '_' + mx[3];
+          (nonVendPlanning[ymx] = nonVendPlanning[ymx] || {})[motifEx] = (nonVendPlanning[ymx][motifEx] || 0) + hx;
+        }
+      }
+      if (motifEx) return;   // temps marqué « exclu du calcul » (SAV) : hors prévisionnel
       if (/abs$/.test(k) || entry.chantier.trim().toLowerCase() === 'absence') return;   // les absences ne sont pas des chantiers planifiés
       // La date YYYY_MM_DD est incluse dans la clé (après l'id salarié, sans « _ »).
       const m = k.match(/(\d{4})_(\d{2})_\d{2}/);
@@ -841,7 +876,7 @@ async function chargerChantiersMobile(forcer) {
       const avecSaisies = new Set(dl.mois || []);
       const affiches = getMoisAffichage().map(x => x.annee + '-' + String(x.mois + 1).padStart(2, '0'));
       const exclus = _exclusMobile();
-      const nouveau = {};
+      const nouveau = {}, chargeNonVend = chargerNonVendReel(token);
       // Mois affichés sans aucune saisie : chargés « à vide » (une ligne bleue périmée y sera retirée)
       affiches.forEach(ym => { if (!avecSaisies.has(ym)) nouveau[ym.replace('-', '_')] = {}; });
       await Promise.all(affiches.filter(ym => avecSaisies.has(ym)).map(async ym => {
@@ -867,6 +902,7 @@ async function chargerChantiersMobile(forcer) {
         nouveau[ym.replace('-', '_')] = out;
       }).map(p => p.catch(() => {})));
       mobileParMois = nouveau;
+      await chargeNonVend;
       _mobileCharge = Date.now();
       _mobileAnnee  = anneeActive;
       if (typeof rendreChantiers === 'function') rendreChantiers();
@@ -1389,16 +1425,71 @@ function getMoisAffichage() {
   return liste;
 }
 
-/* ── ALERTE DÉPASSEMENT : H. devis du mois > H. vendables ──
+/* ── HEURES D'UN MOIS (barre d'indicateurs, ligne Total, alerte) ──
+   devis    : lignes de devis ;
+   sans     : lignes jaunes (planning) et bleues (mobile), absentes du devis de ce mois.
+              Lignes grises ⌛ comprises, sauf si leur nom est un motif hors calcul (Fournisseur,
+              Atelier…) : ces heures sont déjà dans « H. non vendables » ;
+   total    : devis + sans ;
+   nonVend  : temps hors calcul + temps non affecté, identiques au tableau de bord (null = en chargement). */
+function _heuresMois(annee, mois) {
+  const constat = _estConstat();
+  let devis = 0, sans = 0;
+  chantiersMois(annee, mois).forEach(ch => {
+    const h = parseFloat(ch.hPrevues) || 0;
+    if (constat || (!ch._depuisPlanning && !ch._depuisMobile)) devis += h;
+    else if (!(_regleExcluPrev && _regleExcluPrev.auto(ch.client) && estLignePerimee(ch, annee, mois))) sans += h;
+  });
+  const ym = annee + '_' + String(mois + 1).padStart(2, '0');
+  const plus = _estPlusPrev();
+  const motifs = Object.assign({}, (plus ? (nonVendReel || {})[ym] : nonVendPlanning[ym]) || {});
+  if (tnaPlanning[ym] > 0) motifs['Temps non affecté'] = tnaPlanning[ym];
+  const nonVend = (plus && !nonVendReel) ? null : Object.keys(motifs).reduce((s, m) => s + motifs[m], 0);
+  return { devis, sans, total: devis + sans, nonVend, motifs };
+}
+/* Lignes de la barre. Client garagiste : tout vient du planning, on garde les 4 lignes d'origine. */
+function _lignesIndicateurs() {
+  const vend = { cle: 'vend', label: 'H. vendables', aide: 'Somme, par salarié, des heures contrat du mois (hors fériés, congés, école, absences) × son taux de performance' };
+  if (_estConstat()) return [vend,
+    { cle: 'total', label: 'H. programmées', aide: 'Heures posées au planning' },
+    { cle: 'ecart', label: 'Écart h.', aide: 'H. programmées − H. vendables' },
+    { cle: 'pct',   label: 'Écart %', aide: 'H. programmées ÷ H. vendables' }];
+  return [vend,
+    { cle: 'devis', label: 'H. devis validés', aide: 'Heures prévues des lignes de devis du mois' },
+    { cle: 'sans',  label: 'H. sans devis', aide: 'Lignes jaunes (planifiées) et bleues (ajoutées sur mobile), absentes du devis de ce mois ; lignes grises comprises' },
+    { cle: 'total', label: 'Total <small>(avec et sans devis)</small>', aide: 'H. devis validés + H. sans devis' },
+    { cle: 'ecart', label: 'Écart H. <small>(vendables / Total)</small>', aide: 'Total − H. vendables' },
+    { cle: 'pct',   label: 'Écart en %', aide: 'Total ÷ H. vendables' },
+    { cle: 'nonv',  label: 'H. non vendables', aide: 'Heures exclues, identiques au tableau de bord' }];
+}
+/* Texte et couleur de chaque case d'un mois : { cle: { txt, cls, aide } } */
+function _cellulesIndicateurs(annee, mois) {
+  const h = _heuresMois(annee, mois), vend = hVendablesMois(annee, mois);
+  const txt = v => v > 0 ? v.toFixed(1) + ' h' : '—';
+  const pct = vend > 0 ? h.total / vend * 100 : null, diff = h.total - vend;
+  const cls = pct == null ? '' : pct < 90 ? 'ecart-rouge' : pct <= 100 ? 'ecart-orange' : 'ecart-vert';
+  const noms = Object.keys(h.motifs).filter(m => h.motifs[m] > 0).sort((a, b) => h.motifs[b] - h.motifs[a]);
+  return {
+    vend:  { txt: txt(vend) },
+    devis: { txt: txt(h.devis) },
+    sans:  { txt: txt(h.sans) },
+    total: { txt: txt(h.total) },
+    ecart: (vend > 0 && h.total > 0) ? { txt: (diff >= 0 ? '+' : '') + diff.toFixed(1) + ' h', cls } : { txt: '—' },
+    pct:   pct == null ? { txt: '—' } : { txt: pct.toFixed(1) + ' %', cls },
+    nonv:  { txt: h.nonVend == null ? '…' : txt(h.nonVend), aide: h.nonVend == null ? 'Chargement…' : noms.length ? noms.map(m => m + ' : ' + h.motifs[m].toFixed(1).replace('.', ',') + ' h').join('\n') : 'Aucune heure non vendable ce mois-ci' }
+  };
+}
+
+/* ── ALERTE DÉPASSEMENT : total des heures du mois > H. vendables ──
    Triangle orange affiché à côté du nom du mois (tableau de synthèse + en-tête du bloc mois). */
 function _hDevisMois(annee, mois) {
-  return chantiersMois(annee, mois).reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
+  return _heuresMois(annee, mois).total;
 }
 function alerteDepassementHTML(annee, mois) {
   const hDevis = _hDevisMois(annee, mois);
   const hVb    = hVendablesMois(annee, mois);
   if (!(hVb > 0) || !(hDevis > hVb + 0.001)) return '';
-  const titre = (_estConstat() ? 'Heures programmées (' : 'Heures devis (') + hDevis.toFixed(1) + ' h) supérieures aux heures vendables ('
+  const titre = (_estConstat() ? 'Heures programmées (' : 'Total avec et sans devis (') + hDevis.toFixed(1) + ' h) supérieures aux heures vendables ('
               + hVb.toFixed(1) + ' h) : dépassement de ' + (hDevis - hVb).toFixed(1) + ' h';
   return '<span class="alerte-depass" title="' + titre + '">'
        + '<svg viewBox="0 0 24 22" aria-label="Alerte dépassement"><path d="M12 1.5 23 20.5H1z" fill="#f59e0b" stroke="#b45309" stroke-width="1.5" stroke-linejoin="round"/>'
@@ -1419,7 +1510,7 @@ function rendreSynthese() {
   const liste = getMoisAffichage();
 
   // En-têtes mois
-  let thMois = '<tr><th style="width:140px;background:#1e40af;color:#fff;">Indicateur</th>';
+  let thMois = `<tr><th style="width:${_estConstat() ? 140 : 205}px;background:#1e40af;color:#fff;">Indicateur</th>`;
   liste.forEach(m => {
     const bg = m.isHors ? '#64748b' : '#2563eb';
     const labels = m.label.split('\n');
@@ -1431,70 +1522,12 @@ function rendreSynthese() {
   thMois += '</tr>';
   thead.innerHTML = thMois;
 
-  const lignes = [
-    { cle: 'hVendables', label: 'H. vendables', type: 'vendables', unite: 'h' },
-    { cle: 'hDevis',     label: _estConstat() ? 'H. programmées' : 'H. devis', type: 'calc', unite: 'h' },
-    { cle: 'ecartAbs',   label: 'Écart h.',     type: 'ecart-abs', unite: 'h' },
-    { cle: 'ecartH',     label: 'Écart %',      type: 'ecart',     unite: '%' },
-  ];
-
-  const nbCols = liste.length + 1;
   let html = '';
-  lignes.forEach(l => {
-    if (l.cle === 'sep') {
-      html += `<tr class="tr-sep"><td colspan="${nbCols}"></td></tr>`;
-      return;
-    }
-    html += '<tr>';
-    html += `<td class="td-label">${l.unite === '€' ? '<span style="color:#2563eb;font-size:0.8rem;">€</span> ' : ''}${l.label}</td>`;
-
+  _lignesIndicateurs().forEach(l => {
+    html += `<tr class="ind-${l.cle}"><td class="td-label" title="${_henrriEscAttr(l.aide)}">${l.label}</td>`;
     liste.forEach(({ annee, mois, isHors }) => {
-      const uid = `${annee}_${mois}`;
-      const dm  = getDataMois(annee, mois);
-      const hVb = hVendablesMois(annee, mois);
-      const bgHors = isHors ? 'background:#f8fafc;' : '';
-
-      if (l.type === 'saisie') {
-        const val = dm[l.cle] !== undefined ? dm[l.cle] : '';
-        html += `<td class="td-saisie" style="${bgHors}">
-          <input type="number" min="0" step="0.5" value="${val}"
-            data-annee="${annee}" data-mois="${mois}" data-cle="${l.cle}" data-uid="${uid}"
-            onfocus="this.select()" onmouseup="return false"
-            onchange="majValeur(this)" oninput="majValeur(this)">
-        </td>`;
-
-      } else if (l.type === 'vendables') {
-        // H. vendables = contrat effectif du mois (hors événements) × seuil orange
-        const vend = hVendablesMois(annee, mois);
-        html += `<td class="td-calc" id="hvend-${uid}" style="${bgHors}" title="Somme, par salarié, des heures contrat du mois (hors fériés, congés, école, absences) × son taux de performance">${vend > 0 ? vend.toFixed(1) + ' h' : '—'}</td>`;
-
-      } else if (l.type === 'calc') {
-        // H. devis = somme hPrevues des chantiers du mois
-        const hDevis = chantiersMois(annee, mois).reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
-        html += `<td class="td-calc" id="hv-${uid}" style="${bgHors}">${hDevis > 0 ? hDevis.toFixed(1) + ' h' : '—'}</td>`;
-
-      } else if (l.type === 'ecart-abs') {
-        // Écart en heures = H.devis - H.vendables
-        const hDevisAbs = chantiersMois(annee, mois).reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
-        let cls = '', txt = '—';
-        if (hVb > 0 && hDevisAbs > 0) {
-          const diff = hDevisAbs - hVb;
-          txt = (diff >= 0 ? '+' : '') + diff.toFixed(1) + ' h';
-          const pct = (hDevisAbs / hVb) * 100;
-          cls = pct < 90 ? 'ecart-rouge' : pct <= 100 ? 'ecart-orange' : 'ecart-vert';
-        }
-        html += `<td class="td-calc ${cls}" id="ecartAbs-${uid}">${txt}</td>`;
-
-      } else if (l.type === 'ecart') {
-        const hDevis2 = chantiersMois(annee, mois).reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
-        let cls = '', txt = '—';
-        if (hVb > 0) {
-          const pct = (hDevis2 / hVb) * 100;
-          txt = pct.toFixed(1) + ' %';
-          cls = pct < 90 ? 'ecart-rouge' : pct <= 100 ? 'ecart-orange' : 'ecart-vert';
-        }
-        html += `<td class="td-calc ${cls}" id="ecartH-${uid}">${txt}</td>`;
-      }
+      const c = _cellulesIndicateurs(annee, mois)[l.cle];
+      html += `<td class="td-calc ${c.cls || ''}" id="ind-${l.cle}-${annee}_${mois}" style="${isHors ? 'background:#f8fafc;' : ''}" title="${_henrriEscAttr(c.aide || l.aide)}">${c.txt}</td>`;
     });
     html += '</tr>';
   });
@@ -1691,7 +1724,7 @@ function rendreChantiers() {
 
     // Pied figé en bas de la zone qui défile : ligne Total + boutons
     html += `</tbody></table><div class="pied-mois"><table style="width:${_wBloc}px;font-size:0.88rem;">${_colgroup}<tbody>`;
-    const totH = chantiers.reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
+    const totH = _heuresMois(annee, mi).total;   // même total que dans la barre du haut
     const totTxt = totH > 0 ? (Number.isInteger(totH) ? totH + 'h' : totH.toFixed(1).replace('.0','') + 'h') : '—';
     html += `<tr class="tr-total">
       <td style="padding:3px 5px;font-size:0.88rem;font-weight:700;">Total</td>
@@ -1708,6 +1741,7 @@ function rendreChantiers() {
   });
 
   cont.innerHTML = html;
+  getMoisAffichage().forEach(m => majLigne(m.annee + '_' + m.mois));   // barre d'indicateurs : lignes jaunes / bleues à jour
   majDepassementsDevis();     // lignes dont le devis est dépassé au planning (fond rouge pulsé)
   rechercherChantierPrev();   // ré-applique la surbrillance de recherche après reconstruction du DOM
   // Centrage tant que l'utilisateur n'a pas encore agi sur la page : ensuite, on le
@@ -1955,32 +1989,15 @@ function majLigne(uid) {
   const parts = String(uid).split('_');
   const annee = parseInt(parts[0]);
   const mi    = parseInt(parts[1]);
-  const hDevis = chantiersMois(annee, mi).reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
-  const hVb    = hVendablesMois(annee, mi);
-
-  const hvEl = document.getElementById(`hv-${uid}`);
-  if (hvEl) hvEl.textContent = hDevis > 0 ? hDevis.toFixed(1) + ' h' : '—';
+  const cellules = _cellulesIndicateurs(annee, mi);
+  Object.keys(cellules).forEach(cle => {
+    const el = document.getElementById('ind-' + cle + '-' + uid);
+    if (!el) return;
+    el.textContent = cellules[cle].txt;
+    el.className = 'td-calc ' + (cellules[cle].cls || '');
+    if (cellules[cle].aide) el.title = cellules[cle].aide;
+  });
   majAlerteDepassement(annee, mi);
-
-  // Écart absolu en heures
-  const ecAbsEl = document.getElementById(`ecartAbs-${uid}`);
-  if (ecAbsEl) {
-    if (hVb > 0 && hDevis > 0) {
-      const diff = hDevis - hVb;
-      const pct  = (hDevis / hVb) * 100;
-      ecAbsEl.textContent = (diff >= 0 ? '+' : '') + diff.toFixed(1) + ' h';
-      ecAbsEl.className = 'td-calc ' + (pct < 90 ? 'ecart-rouge' : pct <= 100 ? 'ecart-orange' : 'ecart-vert');
-    } else { ecAbsEl.textContent = '—'; ecAbsEl.className = 'td-calc'; }
-  }
-
-  const ecHEl = document.getElementById(`ecartH-${uid}`);
-  if (ecHEl) {
-    if (hVb > 0) {
-      const pct = (hDevis / hVb) * 100;
-      ecHEl.textContent = pct.toFixed(1) + ' %';
-      ecHEl.className = 'td-calc ' + (pct < 90 ? 'ecart-rouge' : pct <= 100 ? 'ecart-orange' : 'ecart-vert');
-    } else { ecHEl.textContent = '—'; ecHEl.className = 'td-calc'; }
-  }
 }
 
 /* ═══════════════════════════════
@@ -2141,7 +2158,7 @@ function majChantier(annee, mi, ci, champ, val) {
   sauverData();
   majDepassementsDevis();   // la modification des heures prévues ou du nom peut créer / lever un dépassement
   majLigne(`${annee}_${mi}`);
-  const totH = dm.chantiers.reduce((s,ch) => s + (parseFloat(ch.hPrevues)||0), 0);
+  const totH = _heuresMois(annee, mi).total;
   const cellTot = document.getElementById(`tot-ch-${annee}_${mi}`);   // ligne Total (pied figé du mois)
   if (cellTot) cellTot.textContent = totH > 0 ? totH.toFixed(1) + ' h' : '—';
 }
