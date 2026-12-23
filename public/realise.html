@@ -45,7 +45,16 @@
 
   /* ══ OUTILS ══ */
   .re-ligne { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 18px; }
-  .re-ligne + .re-ligne { margin-top:6px; }
+  /* Écran large : une seule ligne répartie sur la largeur. Sinon : mois + boutons, puis chiffres + filtres. */
+  .re-nav { order:1; } .re-actions { order:2; } .re-chiffres { order:3; flex:1 1 480px; justify-content:space-evenly; } .re-filtres { order:4; }
+  .re-actions { flex:1 1 auto; justify-content:flex-end; }
+  .re-ligne::after { content:''; order:2; flex:1 0 100%; height:0; margin-top:-8px; }   /* passage à la 2e ligne */
+  .re-filtres .rb { vertical-align:top; max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  @media (min-width:1840px) {
+    .re-ligne { flex-wrap:nowrap; } .re-ligne::after { display:none; }
+    .re-nav { flex:0 0 auto; }
+    .re-chiffres { order:2; flex-wrap:nowrap; } .re-filtres { order:3; flex-wrap:nowrap; } .re-actions { order:4; flex:0 0 auto; flex-wrap:nowrap; margin-left:18px; }
+  }
   .re-groupe { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
   .fixed-tools .rb { display:inline-block; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:9px; background:#fff; color:#334155; font:700 0.85rem Arial,sans-serif; line-height:1.2; padding:8px 12px; cursor:pointer; user-select:none; min-width:0; }
   .fixed-tools .rb:hover, .fixed-tools .rb.actif, .fixed-tools .rb.fexc-active { border-color:#0f3a8a; color:#0f3a8a; }
@@ -87,6 +96,7 @@
   .sem-pied { background:#e8eefb; border-radius:0 0 11px 11px; font-size:0.76rem; color:#475569; text-align:center; }
   .sem-pied > div { padding:7px 4px; border-left:1px solid #c7d5ee; line-height:1.45; }
   .sem-pied > div:first-child { border-left:none; text-align:left; padding-left:10px; font-weight:700; color:#0a2a66; }
+  .sem-pied > div:first-child span { font-weight:400; color:#475569; }
   .sem-pied b { font-size:0.9rem; color:#0f3a8a; }
   .pos { color:#166534; font-weight:700; } .neg { color:#b91c1c; font-weight:700; }
 
@@ -212,20 +222,18 @@
 
   <div class="fixed-tools no-print" id="re-outils">
     <div class="re-ligne">
-      <div class="re-groupe">
+      <div class="re-groupe re-nav">
         <button type="button" class="rb fleche" onclick="changerMois(-1)" title="Mois précédent" aria-label="Mois précédent">‹</button>
         <div class="filtre-btn rb" id="btn-mois" onclick="ouvrirFiltreMois(event)" title="Choisir un ou plusieurs mois">Tous ▼</div>
         <button type="button" class="rb fleche" onclick="changerMois(1)" title="Mois suivant" aria-label="Mois suivant">›</button>
         <button type="button" class="rb" onclick="changerMois(0)" title="Revenir à la semaine en cours">Auj.</button>
       </div>
-      <div class="re-groupe">
+      <div class="re-groupe re-actions">
         <button type="button" class="rb principal" onclick="ouvrirAjoutChantierNouveau()">+ Ajouter une intervention</button>
         <button type="button" class="rb" onclick="location.href='graphiques-realise.html'">Graphiques</button>
         <button type="button" class="rb" onclick="window.print()">Imprimer</button>
         <button type="button" class="rb" onclick="location.reload()">Rafraîchir</button>
       </div>
-    </div>
-    <div class="re-ligne">
       <div class="re-chiffres">
         <svg class="si-complet" viewBox="0 0 100 65" width="92" height="60" style="flex-shrink:0;">
           <path d="M 10 60 A 40 40 0 0 1 90 60" fill="none" stroke="#e5e7eb" stroke-width="9" stroke-linecap="round"/>
@@ -241,7 +249,7 @@
         <span class="re-stat si-complet">Écart<b id="tot-ecart">—</b></span>
         <span class="re-stat">Heures exclues<b id="total-exclu-motif">0h00</b></span>
       </div>
-      <div class="re-groupe">
+      <div class="re-groupe re-filtres">
         <span class="re-stat">Salariés<br><div class="filtre-btn rb" id="btn-sal" onclick="ouvrirFiltreSal(this)">Tous ▼</div></span>
         <span class="re-stat">Chantiers<br><div class="filtre-btn rb" id="btn-ch" onclick="ouvrirFiltreCh(this)">Tous ▼</div></span>
         <span class="re-stat">Motif d'exclusion<br><div class="filtre-btn rb" id="btn-motif" onclick="ouvrirFiltreMotif(this)">Tous ▼</div></span>
@@ -748,14 +756,15 @@ function afficherRealise() {
     // Total de chaque journée, tous salariés affichés
     const somme = (l2, k) => l2.reduce((t, j) => t + j[k], 0);
     const bloc = (l2, sep) => { const r = somme(l2, 'real'), p = somme(l2, 'prevu'); return `<b>${reHm(r)}</b>${!partiel && p ? `<br>contrat ${reHm(p)}${sep}<span class="${reCls(r - p)}">${reSg(r - p)}</span>` : ''}`; };
-    const pied = jours.map(x => `<div>${x.saisi ? bloc(js.filter(j => j.date === x.iso), ' · ') : ''}</div>`).join('');
+    const nbSal = n => `<br><span>${n} salarié${n > 1 ? 's' : ''}</span>`;
+    const pied = jours.map(x => `<div>${x.saisi ? bloc(js.filter(j => j.date === x.iso), ' · ') + nbSal(js.filter(j => j.date === x.iso).length) : ''}</div>`).join('');
     const d1 = jours[0].d, d2 = jours[jours.length - 1].d;
     return `<div class="sem" data-deb="${l}">
       <div class="sem-titre">Semaine ${reNumSemaine(d1)} · ${reJm(d1)}${jours.length > 1 ? ' → ' + reJm(d2) : ''}</div>
       <div class="sem-grille${partiel ? ' partiel' : ''}">
         <div class="sem-rang sem-tete" ${rang}><div>Salarié</div>${tete}<div>Total<br>sem.</div></div>
         ${lignes}
-        <div class="sem-rang sem-pied" ${rang}><div>Total jour</div>${pied}<div>${bloc(js, '<br>')}</div></div>
+        <div class="sem-rang sem-pied" ${rang}><div>Total équipe<br><span>par jour</span></div>${pied}<div title="Total de l'équipe sur la semaine"><span>Semaine</span><br>${bloc(js, '<br>')}</div></div>
       </div></div>`;
   }).join('');
 
