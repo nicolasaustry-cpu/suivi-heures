@@ -68,8 +68,7 @@
   /* ══ GRILLE SEMAINE (même présentation que le planning prévu) ══ */
   .sem { margin-bottom:18px; }
   .sem-titre { font-weight:800; color:#0a2a66; background:#e8eefb; border-left:5px solid #0f3a8a; border-radius:8px; padding:6px 12px; margin-bottom:8px; font-size:0.85rem; }
-  .sem-grille { border:1px solid #c7cfdb; border-radius:12px; background:#fff; width:100%; box-sizing:border-box; }
-  .sem-grille.partiel { width:fit-content; }
+  .sem-grille { border:1px solid #c7cfdb; border-radius:12px; background:#fff; width:100%; margin:0 auto; box-sizing:border-box; }
   .sem-rang { display:grid; }
   .sem-tete { position:sticky; top:var(--haut-barre, 0px); z-index:20; background:#0f3a8a; color:#fff; border-bottom:3px solid #f59e0b; border-radius:11px 11px 0 0; text-align:center; font-size:0.78rem; }
   .sem-tete > div { padding:6px 4px; border-left:1px solid #3b5da8; }
@@ -695,8 +694,9 @@ function afficherRealise() {
     let jours = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = new Date(l + 'T00:00:00'); d.setDate(d.getDate() + i); return { d, iso: reIso(d), saisi: datesSaisies.has(reIso(d)) }; })
       // Jours affichés : du lundi au vendredi dans les mois choisis ; samedi et dimanche seulement s'il y a une saisie
       .filter((x, i) => x.saisi || (!partiel && i < 5 && _moisSelection.has(x.iso.slice(0, 7))));
-    const cols = partiel ? `120px repeat(${jours.length}, minmax(210px, 330px)) 96px`
-      : `120px ${jours.map(x => x.saisi ? 'minmax(210px, 1.15fr)' : 'minmax(84px, 0.5fr)').join(' ')} 96px`;
+    // Mêmes largeurs que le planning prévu (salarié 163, jour 227, total 126), resserrées seulement si l'écran est étroit
+    const cols = `minmax(110px, 163px) ${jours.map(x => x.saisi ? 'minmax(195px, 227px)' : 'minmax(84px, 227px)').join(' ')} minmax(96px, 126px)`;
+    const largeur = 163 + 227 * jours.length + 126 + 2;
     const rang = `style="grid-template-columns:${cols};"`;
     const tete = jours.map(x => `<div class="${x.iso === aujStr ? 'auj' : ''}"><b>${x.d.toLocaleDateString('fr-FR', { weekday: 'short' }).replace(/^./, m => m.toUpperCase())}</b>${reJm(x.d)}</div>`).join('');
 
@@ -754,7 +754,7 @@ function afficherRealise() {
     const d1 = jours[0].d, d2 = jours[jours.length - 1].d;
     return `<div class="sem" data-deb="${l}">
       <div class="sem-titre">Semaine ${reNumSemaine(d1)} · ${reJm(d1)}${jours.length > 1 ? ' → ' + reJm(d2) : ''}</div>
-      <div class="sem-grille${partiel ? ' partiel' : ''}">
+      <div class="sem-grille" style="max-width:${largeur}px;">
         <div class="sem-rang sem-tete" ${rang}><div>Salarié</div>${tete}<div>Total<br>sem.</div></div>
         ${lignes}
         <div class="sem-rang sem-pied" ${rang}><div>Total équipe<br><span>par jour</span></div>${pied}<div title="Total de l'équipe sur la semaine"><span>Semaine</span><br>${bloc(js, '<br>')}</div></div>
