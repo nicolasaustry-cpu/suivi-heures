@@ -175,6 +175,7 @@
   /* Couleurs écart heures */
   .td-label small { font-weight: 400; color: #64748b; font-size: 0.74em; }
   tr.ind-total td { background: #eef4ff; font-weight: 700; }
+  td.td-calc.attente { opacity: 0.55; }   /* dernière valeur connue, en cours de vérification */
   tr.ind-nonv td { background: #fef2f2; color: #991b1b; border-top: 2px solid #94a3b8; }
   .ecart-rouge  { background: #fee2e2 !important; color: #991b1b; font-weight: 700; }
   .ecart-orange { background: #ffedd5 !important; color: #92400e; font-weight: 700; }
@@ -705,18 +706,29 @@ let planningCharge = false;          // le planning contient des données (sinon
    exclusParMotif) ; Standard = prévu au planning. Temps non affecté toujours en prévu. */
 let nonVendPlanning = {};          // { 'YYYY_MM': { motif: heures } } — exclus posés au planning
 let tnaPlanning = {};              // { 'YYYY_MM': heures } — temps non affecté
-let nonVendReel = null;            // { 'YYYY_MM': { motif: heures } | null } — réalisé ; null = pas encore chargé
+let nonVendReel = {};              // { 'YYYY_MM': { motif: heures } } — réalisé ; mois absent = pas encore chargé
+let nonVendMemo = null;            // dernières valeurs connues (localStorage), affichées en attendant le serveur
 let _regleExcluPrev = null;        // règle commune du dernier calcul (assets/exclusions.js)
 function _estPlusPrev() { return !!(typeof SYNC !== 'undefined' && SYNC.estPlus && SYNC.estPlus()); }
-async function chargerNonVendReel(token) {
-  if (!_estPlusPrev()) return;
-  const res = {};
-  const annees = [...new Set(getMoisAffichage().map(x => x.annee))];
-  const lots = await Promise.all(annees.map(an => fetch('/api/saisies/agrege/' + an, { headers: { Authorization: 'Bearer ' + token } })
-    .then(r => r.json()).then(j => (j && j.ok) ? (j.mois || {}) : null).catch(() => null)));
-  if (lots.some(l => !l)) return;      // échec : on garde les valeurs précédentes
-  lots.forEach(l => Object.keys(l).forEach(ym => { res[ym.replace('-', '_')] = l[ym].exclusParMotif || {}; }));
-  nonVendReel = res;
+/* Mémoire locale des dernières valeurs, propre à chaque client (identifiant lu dans le jeton) */
+function _clientDuJeton() {
+  try { return String(JSON.parse(atob(_tokenMobile().split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).clientId || ''); } catch (e) { return ''; }
+}
+function _lireMemoNonVend() {
+  if (nonVendMemo) return nonVendMemo;
+  const id = _clientDuJeton();
+  if (!id) return {};                       // session pas encore prête : on relira
+  nonVendMemo = {};
+  try {
+    const m = JSON.parse(localStorage.getItem('prevNonVendables') || 'null');
+    if (m && m.client === id && m.mois) nonVendMemo = m.mois;
+  } catch (e) {}
+  return nonVendMemo;
+}
+function _ecrireMemoNonVend() {
+  const id = _clientDuJeton();
+  if (!id || !_estPlusPrev()) return;
+  try { localStorage.setItem('prevNonVendables', JSON.stringify({ client: id, mois: Object.assign({}, _lireMemoNonVend(), nonVendReel) })); } catch (e) {}
 }
 function chargerChantiersPlannifies() {
   // Clés « nomChantier|YYYY_MM » : un chantier est considéré planifié POUR CE MOIS
@@ -791,6 +803,7 @@ function chargerChantiersPlannifies() {
   } catch (e) {
     console.warn('Impossible de lire heuresdata', e);
   }
+  if (Object.keys(_saisiesMois).length && !_mobileEnCours) _calculerReel();   // nouvelles exclusions : sans nouveau téléchargement
 }
 
 /* Injecte dans le prévisionnel du mois les chantiers PLANIFIÉS mais ABSENTS du devis,
@@ -841,7 +854,7 @@ function _tokenMobile() {
   return (typeof SYNC !== 'undefined' && SYNC.getToken && SYNC.getToken()) || localStorage.getItem('syncToken') || '';
 }
 /* Règle commune des temps exclus (assets/exclusions.js) */
-function _exclusMobile() { return Exclusions.local(); }
+function _exclusMobile(regle) { return regle || Exclusions.local(); }
 
 /* Ligne bleue qui n'est pas un chantier (Déchetterie, Atelier…) : son nom rejoint la liste
    « Motifs hors calcul » de la page Entreprise ; tous ses temps sont alors exclus. */
@@ -863,6 +876,43 @@ async function declarerHorsCalcul(annee, mi, ci) {
   if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
 }
 
+/* Saisies réalisées des mois affichés, gardées en mémoire : lignes bleues et « H. non vendables »
+   sont calculées sur les MÊMES données (un seul téléchargement), et recalculées sans réseau
+   quand le planning ou la liste des motifs change. */
+let _saisiesMois = {};             // { 'YYYY_MM': [saisies] }
+let _mobileCalcul = {};            // { 'YYYY_MM': { NOM: { h, sal, jours } } }
+function _calculerMoisReel(cle) {
+  const regle = _exclusMobile(_regleExcluPrev), parCh = {}, motifs = {};
+  (_saisiesMois[cle] || []).forEach(sx => (sx.chantiers || []).forEach(c => {
+    const nom = String(c.nom || '').trim().toUpperCase();
+    if (!nom) return;
+    const motif = regle.realise(sx.salarieId, sx.date, nom, c);
+    if (motif) {                                            // non vendable, déplacement compris (= tableau de bord)
+      motifs[motif] = (motifs[motif] || 0) + ((Number(c.dureeMin) || 0) + (Number(c.deplacement) || 0)) / 60;
+      return;
+    }
+    if (c.isPrevisionnel !== false) return;                 // lignes bleues : seuls les chantiers ajoutés sur le mobile
+    if (nom === 'TEMPS NON AFFECTE' || nom === 'ABSENCE') return;
+    const e = parCh[nom] || (parCh[nom] = { min: 0, sal: [], jours: [] });
+    e.min += parseFloat(c.dureeMin) || 0;
+    const sn = String(sx.salarieNom || '').trim();
+    if (sn && e.sal.indexOf(sn) === -1) e.sal.push(sn);
+    if (sx.date && e.jours.indexOf(sx.date) === -1) e.jours.push(sx.date);
+  }));
+  Object.keys(motifs).forEach(m => { motifs[m] = Math.round(motifs[m] * 100) / 100; });
+  nonVendReel[cle] = motifs;
+  const out = {};
+  Object.keys(parCh).forEach(n => {
+    out[n] = { h: Math.round(parCh[n].min / 60 * 100) / 100, sal: parCh[n].sal, jours: parCh[n].jours.sort() };
+  });
+  _mobileCalcul[cle] = out;
+}
+function _calculerReel() {
+  _mobileCalcul = {};
+  Object.keys(_saisiesMois).forEach(_calculerMoisReel);
+  mobileParMois = _mobileCalcul;
+}
+
 async function chargerChantiersMobile(forcer) {
   if (_mobileEnCours) return _mobileEnCours;
   if (!forcer && _mobileAnnee === anneeActive && Date.now() - _mobileCharge < 120000) return;
@@ -870,39 +920,24 @@ async function chargerChantiersMobile(forcer) {
   if (!token) return;
   _mobileEnCours = (async () => {
     try {
-      const rl = await fetch('/api/saisies/mois-list', { headers: { Authorization: 'Bearer ' + token } });
-      const dl = await rl.json();
-      if (!dl || !dl.ok) return;
-      const avecSaisies = new Set(dl.mois || []);
-      const affiches = getMoisAffichage().map(x => x.annee + '-' + String(x.mois + 1).padStart(2, '0'));
-      const exclus = _exclusMobile();
-      const nouveau = {}, chargeNonVend = chargerNonVendReel(token);
-      // Mois affichés sans aucune saisie : chargés « à vide » (une ligne bleue périmée y sera retirée)
-      affiches.forEach(ym => { if (!avecSaisies.has(ym)) nouveau[ym.replace('-', '_')] = {}; });
-      await Promise.all(affiches.filter(ym => avecSaisies.has(ym)).map(async ym => {
+      const auj = new Date(), cur = auj.getFullYear() * 12 + auj.getMonth();
+      // Mois affichés, du plus proche au plus éloigné d'aujourd'hui : le mois en cours s'affiche en premier
+      const affiches = getMoisAffichage().map(x => ({ n: x.annee * 12 + x.mois, annee: x.annee, mois: x.mois }))
+        .sort((a, b) => Math.abs(a.n - cur) - Math.abs(b.n - cur));
+      const recus = {};
+      await Promise.all(affiches.map(async x => {
+        const ym = x.annee + '-' + String(x.mois + 1).padStart(2, '0');
         const r = await fetch('/api/saisies/' + ym + '?sansPhotos=1', { headers: { Authorization: 'Bearer ' + token } });
         const d = await r.json();
         if (!d || !d.ok || !Array.isArray(d.saisies)) return;     // échec : mois non chargé, rien n'est retiré
-        const parCh = {};
-        d.saisies.forEach(sx => (sx.chantiers || []).forEach(c => {
-          if (c.isPrevisionnel !== false) return;                 // seuls les chantiers ajoutés sur le mobile
-          const nom = String(c.nom || '').trim().toUpperCase();
-          if (!nom || nom === 'TEMPS NON AFFECTE' || nom === 'ABSENCE') return;
-          if (exclus.realise(sx.salarieId, sx.date, nom, c)) return;
-          const e = parCh[nom] || (parCh[nom] = { min: 0, sal: [], jours: [] });
-          e.min += parseFloat(c.dureeMin) || 0;
-          const sn = String(sx.salarieNom || '').trim();
-          if (sn && e.sal.indexOf(sn) === -1) e.sal.push(sn);
-          if (sx.date && e.jours.indexOf(sx.date) === -1) e.jours.push(sx.date);
-        }));
-        const out = {};
-        Object.keys(parCh).forEach(n => {
-          out[n] = { h: Math.round(parCh[n].min / 60 * 100) / 100, sal: parCh[n].sal, jours: parCh[n].jours.sort() };
-        });
-        nouveau[ym.replace('-', '_')] = out;
+        const cle = ym.replace('-', '_');
+        recus[cle] = _saisiesMois[cle] = d.saisies;
+        _calculerMoisReel(cle);
+        majLigne(x.annee + '_' + x.mois);                         // « H. non vendables » du mois, sans attendre les autres
       }).map(p => p.catch(() => {})));
-      mobileParMois = nouveau;
-      await chargeNonVend;
+      _saisiesMois = recus;
+      _calculerReel();
+      _ecrireMemoNonVend();
       _mobileCharge = Date.now();
       _mobileAnnee  = anneeActive;
       if (typeof rendreChantiers === 'function') rendreChantiers();
@@ -1237,7 +1272,7 @@ window.addEventListener('donnees-chargees', () => {
   chargerChantiersPlannifies();
   if (typeof rendreChantiers === 'function') rendreChantiers();
   if (typeof chargerAnnee === 'function') chargerAnnee();
-  if (!_estConstat()) chargerChantiersMobile(true);
+  if (!_estConstat()) chargerChantiersMobile(false);   // déjà chargé à l'ouverture : recalculé ci-dessus, sans nouveau téléchargement
 });
 
 /* ═══════════════════════════════
@@ -1442,10 +1477,12 @@ function _heuresMois(annee, mois) {
   });
   const ym = annee + '_' + String(mois + 1).padStart(2, '0');
   const plus = _estPlusPrev();
-  const motifs = Object.assign({}, (plus ? (nonVendReel || {})[ym] : nonVendPlanning[ym]) || {});
+  const memo = plus && !nonVendReel[ym];       // pas encore reçu : dernière valeur connue, sinon « … »
+  const src = !plus ? (nonVendPlanning[ym] || {}) : (nonVendReel[ym] || _lireMemoNonVend()[ym]);
+  const motifs = Object.assign({}, src || {});
   if (tnaPlanning[ym] > 0) motifs['Temps non affecté'] = tnaPlanning[ym];
-  const nonVend = (plus && !nonVendReel) ? null : Object.keys(motifs).reduce((s, m) => s + motifs[m], 0);
-  return { devis, sans, total: devis + sans, nonVend, motifs };
+  const nonVend = !src ? null : Object.keys(motifs).reduce((s, m) => s + motifs[m], 0);
+  return { devis, sans, total: devis + sans, nonVend, motifs, memo };
 }
 /* Lignes de la barre. Client garagiste : tout vient du planning, on garde les 4 lignes d'origine. */
 function _lignesIndicateurs() {
@@ -1476,7 +1513,7 @@ function _cellulesIndicateurs(annee, mois) {
     total: { txt: txt(h.total) },
     ecart: (vend > 0 && h.total > 0) ? { txt: (diff >= 0 ? '+' : '') + diff.toFixed(1) + ' h', cls } : { txt: '—' },
     pct:   pct == null ? { txt: '—' } : { txt: pct.toFixed(1) + ' %', cls },
-    nonv:  { txt: h.nonVend == null ? '…' : txt(h.nonVend), aide: h.nonVend == null ? 'Chargement…' : noms.length ? noms.map(m => m + ' : ' + h.motifs[m].toFixed(1).replace('.', ',') + ' h').join('\n') : 'Aucune heure non vendable ce mois-ci' }
+    nonv:  { cls: h.memo ? 'attente' : '', txt: h.nonVend == null ? '…' : txt(h.nonVend), aide: h.nonVend == null ? 'Chargement…' : noms.length ? noms.map(m => m + ' : ' + h.motifs[m].toFixed(1).replace('.', ',') + ' h').join('\n') : 'Aucune heure non vendable ce mois-ci' }
   };
 }
 
