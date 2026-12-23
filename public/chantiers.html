@@ -224,8 +224,13 @@
   .tr-chantier:hover td { background: #eff6ff; }
 
   /* Ligne avec chantier déjà planifié dans le planning */
-  .tr-chantier.planifie td { background: #dcfce7; }
-  .tr-chantier.planifie:hover td { background: #bbf7d0; }
+  /* Cellule du client remplie de gauche à droite : heures planifiées du mois / heures prévues du mois
+     (--rempli posé par majDepassementsDevis). Le dépassement du devis (rouge) garde la priorité. */
+  .tr-chantier.planifie:not(.depasse) td.cel-client {
+    background: linear-gradient(to right, #a7f3c5 0 var(--rempli, 0%), transparent var(--rempli, 0%)) #fff;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .tr-chantier.planifie:not(.depasse):hover td.cel-client { background-color: #eff6ff; }
   /* Ligne d'un chantier planifié mais ABSENT du devis (remonté automatiquement) */
   .tr-chantier.depuis-planning td { background: #fef9c3; }
   .tr-chantier.depuis-planning:hover td { background: #fde68a; }
@@ -961,6 +966,19 @@ function _devisTotaux() {
   return tot;
 }
 function _fmtH1(h) { return (Math.round(h * 100) / 100).toLocaleString('fr-FR') + ' h'; }
+/* Chantier du devis déjà planifié : part des heures prévues DU MOIS posée au planning ce mois-ci.
+   Plein à 100 % (et au-delà) ; plein aussi si aucune heure n'est prévue mais que du temps est planifié. */
+function _majRemplissage(tr, ch, nomU) {
+  const cel = tr.querySelector('.cel-client');
+  if (!cel || !ch || !tr.classList.contains('planifie')) return;
+  const ym = tr.dataset.annee + '_' + String(parseInt(tr.dataset.mi) + 1).padStart(2, '0');
+  const planif = (planningParMois[ym] || {})[nomU] || 0, prevu = parseFloat(ch.hPrevues) || 0;
+  const pct = prevu > 0 ? planif / prevu * 100 : (planif > 0 ? 100 : 0);
+  cel.style.setProperty('--rempli', Math.min(100, Math.round(pct * 10) / 10) + '%');
+  const coche = tr.querySelector('.coche-planifie');
+  if (coche) coche.title = 'Planifié ce mois-ci : ' + _fmtH1(planif) + (prevu > 0 ? ' sur ' + _fmtH1(prevu) + ' prévues (' + Math.round(pct) + ' %)' : '');
+}
+
 function majDepassementsDevis() {
   const devis = _devisTotaux();
   document.querySelectorAll('tr.tr-chantier[data-ci]').forEach(tr => {
@@ -969,6 +987,7 @@ function majDepassementsDevis() {
     const prevu = devis[nomU] || 0, planif = planningTotal[nomU] || 0;
     const depasse = !!(ch && !ch._depuisPlanning && nomU && prevu > 0 && planif > prevu + 0.01);
     tr.classList.toggle('depasse', depasse);
+    _majRemplissage(tr, ch, nomU);
     const info = tr.querySelector('.depasse-info');
     if (info) {
       info.textContent = depasse ? '+' + _fmtH1(planif - prevu) : '';
@@ -1623,7 +1642,7 @@ function rendreChantiers() {
         coche = '<span class="coche-planifie" title="Déjà planifié dans le planning">✓</span>';
       }
       html += `<tr class="${classes}" data-ttip="1" data-annee="${annee}" data-mi="${mi}" data-ci="${ci}"${depuisMob ? ' data-mobile="' + _henrriEscAttr(ch._mobileInfo || '') + '"' : ''}${perimee ? ' data-perime="1"' : ''}>
-        <td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">
+        <td class="cel-client" style="padding:1px 3px;border-bottom:1px solid #f1f5f9;">
           <div style="display:flex;align-items:center;gap:2px;">
             <input value="${ch.client||''}" placeholder="" title="${_henrriEscAttr((ch.client||'') + (planningClientNom[(ch.client||'').trim().toUpperCase()] ? ' — client : ' + planningClientNom[(ch.client||'').trim().toUpperCase()] : ''))}"
               style="flex:1;min-width:0;border:none;background:transparent;font-size:0.88rem;font-family:inherit;text-transform:uppercase;"
