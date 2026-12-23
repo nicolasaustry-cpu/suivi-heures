@@ -261,7 +261,12 @@
   @media print { .tr-chantier.depasse td { background:#fecaca !important; } }
   /* Mois hors de l'écran : dessinés seulement quand on y arrive */
   [data-mois-bloc] { content-visibility:auto; contain-intrinsic-size:auto 352px auto 300px; }
-  @media print { [data-mois-bloc] { content-visibility:visible; } }
+  [data-mois-bloc].mois-loin { content-visibility:hidden; }
+  @media print { [data-mois-bloc], [data-mois-bloc].mois-loin { content-visibility:visible; } }
+  /* Total et bouton « + Chantier » toujours en bas, même si le mois compte peu de lignes */
+  [data-mois-bloc] { display:flex; flex-direction:column; }
+  [data-mois-bloc] > .bloc-mois-header, [data-mois-bloc] > table { flex:0 0 auto; margin:0; }
+  [data-mois-bloc] > .pied-mois { margin-top:auto; }
   .depasse-info { display:none; flex-shrink:0; margin-left:3px; padding:0 5px; border-radius:999px;
     background:#dc2626; color:#fff; font-size:0.68rem; font-weight:700; line-height:1.5; white-space:nowrap; }
   .tr-chantier.depasse .depasse-info { display:inline-block; }
@@ -978,7 +983,7 @@ async function chargerChantiersMobile(forcer) {
       _ecrireMemoNonVend();
       _mobileCharge = Date.now();
       _mobileAnnee  = anneeActive;
-      if (typeof rendreChantiers === 'function') rendreChantiers();
+      if (_tableauDessine) rendreChantiers();
     } catch (e) {
       console.warn('Chantiers ajoutés sur mobile : chargement impossible', e);
     } finally {
@@ -1241,17 +1246,19 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   majModeConstat();
-  // Heures réalisées demandées tout de suite. Les indicateurs s'affichent aussitôt ; le grand tableau
-  // attend ces heures (0,6 s au plus) : dessiné une seule fois, il ne retarde plus leur affichage.
-  const heuresRecues = _estConstat() ? null : chargerChantiersMobile(true);
+  // Heures réalisées demandées tout de suite ; la page s'affiche en une fois avec les données déjà
+  // connues, puis seules les cases qui changent sont mises à jour.
+  if (!_estConstat()) chargerChantiersMobile(true);
   chargerData();
   chargerChantiersPlannifies();
+  const donneesLocales = planningCharge || Object.keys(data).length > 0;
   remplirSelectAnnee();
   anneeActive = parseInt(document.getElementById('selectAnnee').value) || anneeActive;
   rendreSynthese();
   majTauxVendables();
-  const dessiner = () => { if (!_tableauDessine) rendreChantiers(); };
-  if (heuresRecues) { heuresRecues.then(dessiner, dessiner); setTimeout(dessiner, 600); } else dessiner();
+  // Navigateur sans données : attendre celles du serveur plutôt que montrer un tableau vide
+  if (donneesLocales) rendreChantiers();
+  else setTimeout(() => { if (!_tableauDessine) rendreChantiers(); }, 4000);
   _etatMasque = _etatLocal();        // pour savoir si le serveur apporte vraiment du nouveau
   // Constat : la page suit le planning (véhicules ajoutés au bureau ou depuis le mobile) sans rafraîchir
   if (_estConstat() && window.SYNC && typeof SYNC.suivreServeur === 'function') {
@@ -1651,7 +1658,7 @@ function rendreSynthese() {
 
 /* ── TABLEAUX CHANTIERS PAR MOIS ── */
 const NB_LIGNES_MIN = 8;                       // minimum de lignes par mois
-const NB_LIGNES_VIERGES_SUPPLEMENTAIRES = 2;   // marge au-dessus pour saisir
+const NB_LIGNES_VIERGES_SUPPLEMENTAIRES = 5;   // lignes vierges sous les chantiers de chaque mois (une nouvelle apparaît à chaque ajout)
 
 /* Constat : un bloc par mois, lignes en lecture seule issues du planning prévu */
 function rendreChantiersConstat() {
@@ -1704,23 +1711,23 @@ function rendreChantiersConstat() {
   });
   cont.innerHTML = html;
   _blocsAffiches = null;
-  clearTimeout(_minuterieMois); _moisEnAttente = new Set();
   rechercherChantierPrev();
   if (!_dejaCentre) centrerMoisCourant();
 }
 
 let _blocsAffiches = null;      // HTML affiché de chaque mois (null = à reconstruire)
-let _moisEnAttente = new Set(), _minuterieMois = null;    // mois éloignés, pas encore dessinés
-function _dessinerMoisRestants() {
-  const cont = document.getElementById('section-chantiers');
-  [..._moisEnAttente].slice(0, 3).forEach(i => {
-    if (_blocsAffiches && _blocsAffiches[i] && cont.children[i]) cont.children[i].outerHTML = _blocsAffiches[i];
-    _moisEnAttente.delete(i);
-  });
-  if (_moisEnAttente.size) { _minuterieMois = setTimeout(_dessinerMoisRestants, 30); return; }
-  getMoisAffichage().forEach(m => majAlerteDepassement(m.annee, m.mois));
-  majDepassementsDevis();
-  rechercherChantierPrev();
+let _veilleMois = null;
+function _suivreMoisLoin() {
+  const voir = e => { e.classList.remove('mois-loin'); if (_veilleMois) _veilleMois.unobserve(e); };
+  const loin = () => [...document.querySelectorAll('.mois-loin')];
+  if (!window.IntersectionObserver) return loin().forEach(voir);
+  if (_veilleMois) _veilleMois.disconnect();
+  _veilleMois = new IntersectionObserver(l => l.forEach(x => { if (x.isIntersecting) voir(x.target); }),
+    { root: document.getElementById('chantiers-scroll-bottom'), rootMargin: '0px 400px' });
+  loin().forEach(e => _veilleMois.observe(e));
+  const repos = window.requestIdleCallback || (g => setTimeout(g, 200));
+  const suivant = () => { const e = loin()[0]; if (!e) return; voir(e); setTimeout(() => repos(suivant), 150); };
+  setTimeout(() => repos(suivant), 4000);
 }
 function _moisModifie(annee, mi) {   // case modifiée directement à l'écran : ce mois sera reconstruit au prochain rendu
   const i = getMoisAffichage().findIndex(m => m.annee === annee && m.mois === mi);
@@ -1760,15 +1767,6 @@ function rendreChantiers() {
   // serveur (sur un navigateur neuf, une copie locale vide partait à la place du planning).
   if (_mobileModifie) { _mobileModifie = false; if (_donneesRecues) sauverData(); else _ajoutsAGarder = true; }
 
-  // Calcul du nombre max de chantiers sur l'ensemble des mois affichés
-  let maxChantiers = 0;
-  liste.forEach(({ annee, mois: mi }) => {
-    const dm = getDataMois(annee, mi);
-    const nb = (dm.chantiers || []).length;
-    if (nb > maxChantiers) maxChantiers = nb;
-  });
-  // Le nombre total de lignes par mois = max(8, plus rempli) + marge pour saisir
-  const nbLignesParMois = Math.max(NB_LIGNES_MIN, maxChantiers + NB_LIGNES_VIERGES_SUPPLEMENTAIRES);
 
   let _idxBloc = 0;
   const _garage = !!(window.OpsGarage && OpsGarage.actif());
@@ -1778,8 +1776,9 @@ function rendreChantiers() {
     const dm       = getDataMois(annee, mi);
     const chantiers = dm.chantiers || [];
 
-    // Compléter jusqu'à nbLignesParMois (alignement sur le mois le plus rempli)
-    const nbVierges = Math.max(0, nbLignesParMois - chantiers.length);
+    // Quelques lignes vierges par mois. Aligner tous les mois sur le plus rempli créait des centaines
+    // de cases inutiles, qui ralentissaient toute la page.
+    const nbVierges = Math.max(NB_LIGNES_MIN - chantiers.length, NB_LIGNES_VIERGES_SUPPLEMENTAIRES);
 
     const bgHeader  = isHors ? '#64748b' : '#2563eb';
     const labelAnnee = isHors ? ` ${annee}` : '';
@@ -1897,19 +1896,19 @@ function rendreChantiers() {
 
   // Seuls les mois dont le contenu a changé sont reconstruits
   const avant = _blocsAffiches;
-  clearTimeout(_minuterieMois);
   if (avant && avant.length === blocs.length && cont.children.length === blocs.length) {
-    blocs.forEach((h, i) => { if (h !== avant[i] && !_moisEnAttente.has(i)) cont.children[i].outerHTML = h; });
+    blocs.forEach((h, i) => { if (h !== avant[i]) cont.children[i].outerHTML = h; });
   } else {
-    // Premier dessin : les mois visibles d'abord (autour du mois en cours), les autres juste après.
-    // Leur place est réservée tout de suite, la largeur du tableau ne bouge donc pas.
+    // Premier dessin, en une seule fois. Les mois hors de l'écran sont dans la page, mais le navigateur ne
+    // les calcule que lorsqu'on s'en approche, ou plus tard, un par un, quand la page est au repos.
+    cont.innerHTML = html;
     const auj = new Date(), pos = liste.findIndex(m => m.annee === auj.getFullYear() && m.mois === auj.getMonth());
-    const centre = Math.min(Math.max(pos < 0 ? 2 : pos, 3), blocs.length - 4);
-    _moisEnAttente = new Set(blocs.map((_, i) => i).filter(i => Math.abs(i - centre) > 3));
-    cont.innerHTML = blocs.map((h, i) => _moisEnAttente.has(i) ? h.slice(0, h.indexOf('<table')) + '</div>' : h).join('');
+    const centre = _dejaCentre || pos < 0 ? 0 : Math.min(pos, blocs.length - 3);
+    const loin = [...cont.children].filter((_, i) => Math.abs(i - centre) > 3);
+    loin.forEach(e => e.classList.add('mois-loin'));
+    _suivreMoisLoin();
   }
   _blocsAffiches = blocs;
-  if (_moisEnAttente.size) _minuterieMois = setTimeout(_dessinerMoisRestants, 60);
   getMoisAffichage().forEach(m => majLigne(m.annee + '_' + m.mois));   // barre d'indicateurs : lignes jaunes / bleues à jour
   majDepassementsDevis();     // lignes dont le devis est dépassé au planning (fond rouge)
   rechercherChantierPrev();   // ré-applique la surbrillance de recherche après reconstruction du DOM
@@ -2075,11 +2074,12 @@ function fermerResumeChantier() {
 /* Centre horizontalement la colonne du mois en cours dans la zone scrollable.
    Ne fait rien si le mois courant n'est pas affiché (autre année consultée). */
 function centrerMoisCourant() {
-  // Léger délai pour laisser le layout se stabiliser après l'injection HTML.
+  // Tout de suite (le tableau apparaît directement sur le bon mois), puis une vérification après un
+  // léger délai, le temps que le layout se stabilise après l'injection HTML.
   // Le bloc du mois est recherché DANS le délai : si le tableau a été redessiné
   // entre-temps (arrivée des données serveur), l'ancien bloc n'est plus dans la
   // page (position 0) et le tableau restait calé sur le premier mois.
-  setTimeout(() => {
+  const centrer = () => {
     const scroll = document.getElementById('chantiers-scroll-bottom');
     if (!scroll || !scroll.clientWidth) return;
     const now = new Date();
@@ -2093,8 +2093,10 @@ function centrerMoisCourant() {
     // qui dépend de l'ancêtre positionné et décale le calcul de la largeur du menu).
     const dx = bloc.getBoundingClientRect().left - scroll.getBoundingClientRect().left;
     const cible = scroll.scrollLeft + dx - (scroll.clientWidth / 2) + (bloc.offsetWidth / 2);
-    scroll.scrollTo({ left: Math.max(0, cible), behavior: 'auto' });
-  }, 80);
+    if (Math.abs(scroll.scrollLeft - Math.max(0, cible)) > 1) scroll.scrollTo({ left: Math.max(0, cible), behavior: 'instant' });
+  };
+  centrer();
+  setTimeout(centrer, 80);
 }
 
 /* Wrapper : majLigne depuis oninput (lit data-uid) */
