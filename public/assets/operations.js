@@ -242,7 +242,7 @@
     if (token) {
       for (const mois of moisListe) {
         try {
-          const r = await fetch('/api/saisies/' + mois, { headers: { 'Authorization': 'Bearer ' + token } });
+          const r = await fetch('/api/saisies/' + mois + '?sansPhotos=1', { headers: { 'Authorization': 'Bearer ' + token } });
           const d = await r.json();
           if (!d || !d.ok || !Array.isArray(d.saisies)) continue;
           d.saisies.forEach(s => {

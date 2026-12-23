@@ -1874,6 +1874,7 @@ router.get("/:mois", verifyToken, async (req, res) => {
         : Saisie.find({ clientId, date: { $regex: `^${mois}` } }).sort({ date: 1, salarieNom: 1 }),
       getOrdresMobile(clientId)
     ]);
+    if (sansPhotos) res.set("Cache-Control", "private, no-cache");   // copie gardée par le navigateur, toujours vérifiée (304 si inchangée)
     res.json({ ok: true, saisies, ordreMobile });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });

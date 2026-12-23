@@ -154,6 +154,7 @@
     padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;
   }
   .btn-action svg { display:block; }
+  .en-verif .btn-action { pointer-events:none; }
   .btn-edit { color:#0f3a8a; } .btn-del { color:#b91c1c; }
   .btn-edit:hover { background:#eef4fd; border-color:#0f3a8a; }
   .btn-del:hover  { background:#fee2e2; border-color:#b91c1c; }
@@ -371,6 +372,8 @@ window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('resize', ajusterMarginTop);
   // La barre du haut change de hauteur (menu, logo, écran étroit) : la semaine reste calée dessous
   if (window.ResizeObserver) new ResizeObserver(() => { const suivre = _posAuto != null && !aDefile(); ajusterMarginTop(); if (suivre) scrollVersAujourdhui(); }).observe(document.getElementById('top-bar'));
+  const etatLocal = () => ['salariesdata', 'entreprisedata', 'heuresdata', 'previsionnel_data', 'coordonneesChantiersdata'].map(k => localStorage.getItem(k) || '').join('\n');
+  let _etatAffiche = etatLocal();
   chargerRealise();
 
   // Quand les données serveur arrivent (salaries, previsionnel…), recharger pour
@@ -382,7 +385,10 @@ window.addEventListener('DOMContentLoaded', () => {
       const nomEl = document.getElementById('entreprise-nom');
       if (nomEl) nomEl.textContent = ent2.nom;
     }
-    chargerRealise(true, true);   // filtres gardés ; recalé seulement si l'utilisateur n'a pas bougé la page
+    // Salariés, contrats ou exclusions différents : recalcul avec les heures déjà reçues, sans rien retélécharger
+    const etat = etatLocal();
+    if (etat !== _etatAffiche && _cleAffichee != null) _appliquerSaisies({ cle: _cleAffichee, saisies: _saisies }, true, true);
+    _etatAffiche = etat;
   });
 
   // Fermer dropdowns si clic extérieur
@@ -410,24 +416,49 @@ function aDefile() { return _posAuto != null && Math.abs(window.scrollY - _posAu
 let _chargeSeq = 0;   // garde anti-course : seule la requête la plus récente applique son résultat
 async function chargerRealise(garderEtat, recaler) {
   const seq = ++_chargeSeq;
-  if (!_moisSelection || _moisSelection.size === 0) { _saisies = []; afficherRealise(); return; }
+  if (!_moisSelection || _moisSelection.size === 0) { _saisies = []; _cleAffichee = null; afficherRealise(); return; }
 
   const token = (typeof SYNC !== 'undefined' && SYNC.getToken()) || localStorage.getItem('syncToken');
   if (!token) { _saisies = []; afficherRealise(); return; }
 
-  // Boucle sur chaque mois sélectionné (l'API ne renvoie qu'un mois à la fois)
-  const tout = [];
-  for (const mois of _moisSelection) {
+  // Sans les photos des notes, que cette page n'affiche pas : quelques Ko au lieu de plusieurs dizaines de Mo.
+  // L'identifiant du client dans l'adresse évite toute confusion entre deux entreprises dans la mémoire du navigateur.
+  const client = localStorage.getItem('syncClientId') || '';
+  const lire = async options => {
+    const textes = await Promise.all([..._moisSelection].sort().map(async mois => {
+      const r = await fetch('/api/saisies/' + mois + '?sansPhotos=1&c=' + encodeURIComponent(client), Object.assign({ headers: { 'Authorization': 'Bearer ' + token } }, options));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    }));
+    return { cle: textes.join('\n'), saisies: textes.flatMap(t => JSON.parse(t).saisies || []) };
+  };
+
+  // 1. Dernière version connue, gardée par le navigateur : affichée tout de suite, vérifiée juste après
+  if (!garderEtat) {
     try {
-      const r = await fetch(`/api/saisies/${mois}`, {
-        headers: { 'Authorization': 'Bearer ' + token }
-      });
-      const d = await r.json();
-      if (d.ok && d.saisies) tout.push(...d.saisies);
-    } catch (_) {}
+      const memoire = await lire({ cache: 'only-if-cached', mode: 'same-origin' });
+      if (seq !== _chargeSeq) return;
+      _enVerification(true);
+      _appliquerSaisies(memoire, false, false);
+      garderEtat = true; recaler = true;
+    } catch (_) {}                       // rien en mémoire : on attend le serveur
   }
+  // 2. Version du serveur : la page n'est redessinée que si quelque chose a changé
+  let recu = null;
+  try { recu = await lire(); } catch (_) {}
   if (seq !== _chargeSeq) return;   // une sélection plus récente est arrivée pendant les requêtes → on ignore ce résultat périmé
-  _saisies = tout;
+  _enVerification(false);
+  if (!recu) { if (!_cleAffichee) _appliquerSaisies({ cle: '', saisies: [] }, garderEtat, recaler); return; }
+  if (recu.cle !== _cleAffichee) _appliquerSaisies(recu, garderEtat, recaler);
+}
+
+let _cleAffichee = null;     // contenu affiché, tel que reçu du serveur
+// Pendant la vérification (une fraction de seconde), modifier et supprimer sont neutralisés
+function _enVerification(oui) { document.getElementById('contenu-realise').classList.toggle('en-verif', oui); }
+
+function _appliquerSaisies(lu, garderEtat, recaler) {
+  _saisies = lu.saisies;
+  _cleAffichee = lu.cle;
 
   // Construire les listes de filtres (en préservant la sélection courante si demandé)
   const ancSal = garderEtat ? _cochésSal : null;
@@ -776,9 +807,12 @@ function afficherRealise() {
 /* Horaires qui se chevauchent : chaque pavé est placé et dimensionné à l'échelle du temps.
    Le nom, les boutons et les horaires du pavé du dessous restent toujours visibles. */
 function placerSuperposes() {
-  document.querySelectorAll('#contenu-realise .superpose').forEach(bloc => {
-    const paves = [...bloc.querySelectorAll('.pave')].map(el => ({ el, deb: +el.dataset.deb, fin: +el.dataset.fin }));
-    paves.forEach(p => { p.el.style.height = 'auto'; p.mini = p.el.offsetHeight; p.visible = p.el.querySelector('.pave-h').offsetTop + p.el.querySelector('.pave-h').offsetHeight + 5; });
+  const blocs = [...document.querySelectorAll('#contenu-realise .superpose')].map(bloc => ({ bloc,
+    paves: [...bloc.querySelectorAll('.pave')].map(el => ({ el, h: el.querySelector('.pave-h'), deb: +el.dataset.deb, fin: +el.dataset.fin })) }));
+  // Toutes les mesures d'abord, tous les placements ensuite : une seule mise en page au lieu d'une par pavé
+  blocs.forEach(b => b.paves.forEach(p => { p.el.style.height = 'auto'; }));
+  blocs.forEach(b => b.paves.forEach(p => { p.mini = p.el.offsetHeight; p.visible = p.h.offsetTop + p.h.offsetHeight + 5; }));
+  blocs.forEach(({ bloc, paves }) => {
     const u = Math.min(1.4, Math.max(...paves.map(p => p.mini / Math.max(1, p.fin - p.deb))));
     let bas = 0;
     paves.forEach((p, i) => {
