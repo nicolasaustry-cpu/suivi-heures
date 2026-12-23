@@ -873,6 +873,7 @@ let _mobileCharge  = 0;      // horodatage du dernier chargement réussi
 let _mobileEnCours = null;   // chargement en cours (promesse)
 let _mobileAnnee   = null;   // année active du dernier chargement
 let _donneesRecues = false;  // données du serveur reçues depuis l'ouverture de la page
+let _ajoutsAGarder = false;  // lignes ajoutées automatiquement avant l'arrivée des données : enregistrées ensuite
 let _mobileModifie = false;  // données du prévisionnel modifiées pendant un rendu → à sauvegarder
 
 function _tokenMobile() {
@@ -941,10 +942,15 @@ function _calculerReel() {
 /* Durée de la dernière lecture des heures réalisées, visible au survol de « H. non vendables » :
    dit tout de suite si une lenteur vient du serveur ou de la connexion. */
 let _mesureHeures = '';
-function _noterMesure(ms, m) {
+function _noterMesure(ms, m, url) {
   const s = v => (v / 1000).toFixed(1).replace('.', ',') + ' s';
   _mesureHeures = '\nDernière lecture des heures : ' + s(ms) + (m && m.total != null ? ' (serveur ' + s(m.total) + ' : repérage ' + s(m.index || 0)
     + ', copie ' + s(m.copie || 0) + ', saisies ' + s(m.saisies || 0) + ' ; ' + (m.manquantes || 0) + ' à lire, ' + (m.relues || 0) + ' hors copie)' : '');
+  try {      // part du trajet réseau et part d'attente dans le navigateur
+    const e = performance.getEntriesByName(url).pop();
+    if (e) _mesureHeures += '\nTrajet : départ après ' + s(Math.max(0, e.requestStart - e.startTime)) + ', réponse en ' + s(Math.max(0, e.responseStart - e.requestStart))
+      + ', téléchargement ' + s(Math.max(0, e.responseEnd - e.responseStart)) + ' ; attente dans la page ' + s(Math.max(0, ms - (e.responseEnd - e.startTime)));
+  } catch (_) {}
   const td = document.querySelector('tr.ind-nonv td.td-label');
   if (td) td.title = 'Heures exclues, identiques au tableau de bord' + _mesureHeures;
 }
@@ -962,9 +968,9 @@ async function chargerChantiersMobile(forcer) {
       // Un seul appel pour tous les mois affichés, réduit aux durées
       const t0 = performance.now();
       const r = await fetch('/api/saisies/heures?de=' + ym(bornes[0]) + '&a=' + ym(bornes[bornes.length - 1]), { headers: { Authorization: 'Bearer ' + token } });
-      const d = await r.json();
+      const d = await r.json(), t1 = performance.now();
       if (!d || !d.ok || !Array.isArray(d.saisies)) return;     // échec : rien n'est retiré
-      _noterMesure(performance.now() - t0, d.mesures);
+      _noterMesure(t1 - t0, d.mesures, r.url);
       affiches.forEach(x => { recus[ym(x).replace('-', '_')] = []; });
       d.saisies.forEach(s => { const l = recus[String(s.date || '').slice(0, 7).replace('-', '_')]; if (l) l.push(s); });
       _saisiesMois = recus;
@@ -1235,11 +1241,18 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   majModeConstat();
+  // Heures réalisées demandées tout de suite. Les indicateurs s'affichent aussitôt ; le grand tableau
+  // attend ces heures (0,6 s au plus) : dessiné une seule fois, il ne retarde plus leur affichage.
+  const heuresRecues = _estConstat() ? null : chargerChantiersMobile(true);
   chargerData();
   chargerChantiersPlannifies();
   remplirSelectAnnee();
-  chargerAnnee();
-  if (!_estConstat()) chargerChantiersMobile(true);
+  anneeActive = parseInt(document.getElementById('selectAnnee').value) || anneeActive;
+  rendreSynthese();
+  majTauxVendables();
+  const dessiner = () => { if (!_tableauDessine) rendreChantiers(); };
+  if (heuresRecues) { heuresRecues.then(dessiner, dessiner); setTimeout(dessiner, 600); } else dessiner();
+  _etatMasque = _etatLocal();        // pour savoir si le serveur apporte vraiment du nouveau
   // Constat : la page suit le planning (véhicules ajoutés au bureau ou depuis le mobile) sans rafraîchir
   if (_estConstat() && window.SYNC && typeof SYNC.suivreServeur === 'function') {
     SYNC.suivreServeur({ intervalle: 20000, peutActualiser: () => !document.querySelector('.modale-overlay.open') });
@@ -1299,6 +1312,14 @@ document.addEventListener('visibilitychange', () => {
 // avec le seuil orange fraîchement synchronisé, sans avoir à re-figer la jauge.
 window.addEventListener('donnees-chargees', () => {
   _donneesRecues = true;
+  const constatAvant = document.body.classList.contains('mode-constat');
+  if (!_donneesChangees() && constatAvant === _estConstat()) {
+    // Le serveur a renvoyé exactement ce qui est déjà affiché : pas de second dessin complet
+    if (_ajoutsAGarder) { _ajoutsAGarder = false; sauverData(); }
+    if (!_estConstat()) { getMoisAffichage().forEach(m => majLigne(m.annee + '_' + m.mois)); chargerChantiersMobile(false); }
+    return;
+  }
+  _ajoutsAGarder = false;
   _cvCacheCE = {};
   const ent = JSON.parse(localStorage.getItem('entreprisedata') || '{}');
   const nomE = document.getElementById('entreprise-nom');
@@ -1389,10 +1410,16 @@ function contratEffectifMois(annee, mois, ponderer){
   var key=annee+'-'+mois+(ponderer?'-v':'');
   if(_cvCacheCE[key]!=null) return _cvCacheCE[key];
   var tauxDefaut=ponderer?_cvSeuilOrange():100;
-  var salaries=[], heures={};
-  try{ salaries=JSON.parse(localStorage.getItem('salariesdata')||'[]'); }catch(e){}
-  try{ heures=JSON.parse(localStorage.getItem('heuresdata')||'{}'); }catch(e){}
-  if(!Array.isArray(salaries)) salaries=[];
+  /* Salariés et planning lus UNE fois pour tous les mois (gardés avec le cache, vidés avec lui) */
+  var lu=_cvCacheCE._lu;
+  if(!lu){
+    lu={salaries:[],heures:{}};
+    try{ lu.salaries=JSON.parse(localStorage.getItem('salariesdata')||'[]'); }catch(e){}
+    try{ lu.heures=JSON.parse(localStorage.getItem('heuresdata')||'{}')||{}; }catch(e){}
+    if(!Array.isArray(lu.salaries)) lu.salaries=[];
+    _cvCacheCE._lu=lu;
+  }
+  var salaries=lu.salaries, heures=lu.heures;
   var nbJours=new Date(annee,mois+1,0).getDate(), total=0;
   salaries.forEach(function(s){
     var coef=ponderer?_cvTauxSal(s,tauxDefaut)/100:1, totS=0;
@@ -1677,11 +1704,24 @@ function rendreChantiersConstat() {
   });
   cont.innerHTML = html;
   _blocsAffiches = null;
+  clearTimeout(_minuterieMois); _moisEnAttente = new Set();
   rechercherChantierPrev();
   if (!_dejaCentre) centrerMoisCourant();
 }
 
 let _blocsAffiches = null;      // HTML affiché de chaque mois (null = à reconstruire)
+let _moisEnAttente = new Set(), _minuterieMois = null;    // mois éloignés, pas encore dessinés
+function _dessinerMoisRestants() {
+  const cont = document.getElementById('section-chantiers');
+  [..._moisEnAttente].slice(0, 3).forEach(i => {
+    if (_blocsAffiches && _blocsAffiches[i] && cont.children[i]) cont.children[i].outerHTML = _blocsAffiches[i];
+    _moisEnAttente.delete(i);
+  });
+  if (_moisEnAttente.size) { _minuterieMois = setTimeout(_dessinerMoisRestants, 30); return; }
+  getMoisAffichage().forEach(m => majAlerteDepassement(m.annee, m.mois));
+  majDepassementsDevis();
+  rechercherChantierPrev();
+}
 function _moisModifie(annee, mi) {   // case modifiée directement à l'écran : ce mois sera reconstruit au prochain rendu
   const i = getMoisAffichage().findIndex(m => m.annee === annee && m.mois === mi);
   if (_blocsAffiches && i >= 0) _blocsAffiches[i] = null;
@@ -1700,7 +1740,9 @@ function retirerDoublonsAutomatiques(annee, mi) {
   if (garde.length !== dm.chantiers.length) { dm.chantiers = garde; _mobileModifie = true; }
 }
 
+let _tableauDessine = false;
 function rendreChantiers() {
+  _tableauDessine = true;
   if (_estConstat()) return rendreChantiersConstat();
   const cont = document.getElementById('section-chantiers');
   const liste = getMoisAffichage();
@@ -1716,7 +1758,7 @@ function rendreChantiers() {
   liste.forEach(({ annee, mois: mi }) => injecterMobileManquants(annee, mi));
   // Ajout automatique, sans action de l'utilisateur : jamais enregistré avant d'avoir reçu les données du
   // serveur (sur un navigateur neuf, une copie locale vide partait à la place du planning).
-  if (_mobileModifie) { _mobileModifie = false; if (_donneesRecues) sauverData(); }
+  if (_mobileModifie) { _mobileModifie = false; if (_donneesRecues) sauverData(); else _ajoutsAGarder = true; }
 
   // Calcul du nombre max de chantiers sur l'ensemble des mois affichés
   let maxChantiers = 0;
@@ -1855,10 +1897,19 @@ function rendreChantiers() {
 
   // Seuls les mois dont le contenu a changé sont reconstruits
   const avant = _blocsAffiches;
+  clearTimeout(_minuterieMois);
   if (avant && avant.length === blocs.length && cont.children.length === blocs.length) {
-    blocs.forEach((h, i) => { if (h !== avant[i]) cont.children[i].outerHTML = h; });
-  } else cont.innerHTML = html;
+    blocs.forEach((h, i) => { if (h !== avant[i] && !_moisEnAttente.has(i)) cont.children[i].outerHTML = h; });
+  } else {
+    // Premier dessin : les mois visibles d'abord (autour du mois en cours), les autres juste après.
+    // Leur place est réservée tout de suite, la largeur du tableau ne bouge donc pas.
+    const auj = new Date(), pos = liste.findIndex(m => m.annee === auj.getFullYear() && m.mois === auj.getMonth());
+    const centre = Math.min(Math.max(pos < 0 ? 2 : pos, 3), blocs.length - 4);
+    _moisEnAttente = new Set(blocs.map((_, i) => i).filter(i => Math.abs(i - centre) > 3));
+    cont.innerHTML = blocs.map((h, i) => _moisEnAttente.has(i) ? h.slice(0, h.indexOf('<table')) + '</div>' : h).join('');
+  }
   _blocsAffiches = blocs;
+  if (_moisEnAttente.size) _minuterieMois = setTimeout(_dessinerMoisRestants, 60);
   getMoisAffichage().forEach(m => majLigne(m.annee + '_' + m.mois));   // barre d'indicateurs : lignes jaunes / bleues à jour
   majDepassementsDevis();     // lignes dont le devis est dépassé au planning (fond rouge)
   rechercherChantierPrev();   // ré-applique la surbrillance de recherche après reconstruction du DOM

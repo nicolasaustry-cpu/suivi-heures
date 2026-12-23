@@ -345,7 +345,7 @@ const SYNC = (() => {
       }
 
       // Navigateur neuf ou vidé, serveur rempli : la copie locale vide n'est jamais prioritaire
-      if (aDesDonneesServeur && !_modeAdmin && copieVide(construirePayload())) {
+      if (aDesDonneesServeur && !_modeAdmin && copieLocaleVide()) {
         clearTimeout(_syncTimer); _syncTimer = null;
         _pendingSave = false;
         try { localStorage.removeItem('syncDirty'); } catch (e) {}
@@ -621,6 +621,10 @@ const SYNC = (() => {
      vidé. Elle ne doit JAMAIS partir : elle remplacerait tout le planning par du vide. */
   function copieVide(p) {
     return !p.fusion && !(p.salaries || []).length && !Object.keys(p.heures || {}).length;
+  }
+  function copieLocaleVide() {       // même test, sans relire tout le planning
+    const v = (cle, vide) => { const t = localStorage.getItem(cle); return !t || t === vide || t === 'null'; };
+    return v('salariesdata', '[]') && v('heuresdata', '{}') && !lireBase();
   }
   /* Ce qui part réellement : les seules cases modifiées (quelques octets au lieu de tout le planning,
      1 à 3 Mo). Sans base de comparaison valide : envoi complet, comme avant. Si le serveur ne peut
