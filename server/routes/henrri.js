@@ -917,8 +917,7 @@ router.post("/devis/:id/reintegrer", verifyToken, async (req, res) => {
 router.get("/clients", verifyToken, async (req, res) => {
   try {
     const clientId = (req.user.clientId || "").toUpperCase();
-    const cfg = await _config(clientId);
-    const etat = await _etat(clientId);
+    const etat = await _etat(clientId), cfg = etat.brut;      // une seule lecture (la base clients peut être lourde)
     res.json({
       ok: true,
       actif: etat.henrriActif,

@@ -88,3 +88,73 @@ export async function lireAnneeSansPhotos(clientId, annee) {
 export async function lireToutSansPhotos(clientId) {
   return lirePeriodeSansPhotos(clientId, "0000-00", "9999-99");
 }
+
+/* ═══ HEURES SEULES : ce qui sert aux calculs (Prévisionnel, tableau de bord, infobulle) ═══
+   Salarié, date, chantier, durées, exclusion : ni notes, ni pièces, ni horodatages. Gardées dans la
+   mémoire du serveur. À chaque demande, une seule lecture d'index dit quelles saisies ont été ajoutées,
+   modifiées ou supprimées : seules celles-là sont relues. */
+const CHAMPS_HEURES = ["salarieId", "salarieNom", "date", "updatedAt", "chantiers.nom", "chantiers.dureeMin",
+  "chantiers.deplacement", "chantiers.isPrevisionnel", "chantiers.motifExclu"];
+const _projection = prefixe => Object.fromEntries(["_id", ...CHAMPS_HEURES].map(c => [prefixe + c, 1]));
+const MAX_CLIENTS = 40, _memoire = new Map();      // clientId → Map(id de saisie → heures seules)
+
+function _compacte(s) {
+  return {
+    maj: _temps(s.updatedAt), salarieId: s.salarieId, salarieNom: s.salarieNom, date: s.date,
+    chantiers: (s.chantiers || []).map(c => {
+      const x = { nom: c.nom, dureeMin: c.dureeMin };
+      if (c.deplacement) x.deplacement = c.deplacement;
+      if (c.isPrevisionnel === false) x.isPrevisionnel = false;
+      if (c.motifExclu) x.motifExclu = c.motifExclu;
+      return x;
+    })
+  };
+}
+
+// Sans l'index { clientId, date, updatedAt, _id }, chaque lecture rouvrirait les saisies, photos comprises
+Saisie.on("index", err => { if (err) console.error("[saisies] index non créé :", err.message); });
+
+/* mesures (facultatif) : reçoit le temps de chaque étape, en ms */
+export async function lireHeures(clientId, de, a, mesures = {}) {
+  const t0 = Date.now();
+  const periode = { clientId, date: { $gte: de + "-", $lt: a + "." } };
+  const index = await Saisie.find(periode, { _id: 1, date: 1, updatedAt: 1 }).batchSize(10000).lean();
+  mesures.index = Date.now() - t0;
+
+  let mem = _memoire.get(clientId);
+  _memoire.delete(clientId);                       // remis en fin de liste : le plus ancien part en premier
+  if (!mem || mem.size > 3 * index.length + 5000) mem = new Map();
+  _memoire.set(clientId, mem);
+  if (_memoire.size > MAX_CLIENTS) _memoire.delete(_memoire.keys().next().value);
+
+  const aJour = i => { const s = mem.get(String(i._id)); return !!s && s.date === i.date && s.maj === _temps(i.updatedAt); };
+  let manquantes = index.filter(i => !aJour(i));
+  mesures.manquantes = manquantes.length;
+  if (manquantes.length) {
+    // 1) dans la copie sans photos, réduite par MongoDB aux champs utiles
+    let t = Date.now();
+    const mois = [...new Set(manquantes.map(i => String(i.date).slice(0, 7)))];
+    if (manquantes.length > 5) try {
+      (await SaisieLegere.find({ _id: { $in: mois.map(m => clientId + "|" + m) } }, _projection("saisies.")).lean())
+        .forEach(c => (c.saisies || []).forEach(s => mem.set(String(s._id), _compacte(s))));
+    } catch (e) { console.error("[heures] copie illisible :", e.message); }
+    mesures.copie = Date.now() - t;
+    // 2) le reste dans les saisies elles-mêmes
+    t = Date.now();
+    manquantes = index.filter(i => !aJour(i));
+    mesures.relues = manquantes.length;
+    if (manquantes.length) {
+      (await Saisie.find({ _id: { $in: manquantes.map(i => i._id) }, clientId }, _projection("")).lean())
+        .forEach(s => mem.set(String(s._id), _compacte(s)));
+      // Beaucoup de saisies absentes de la copie : elle est complétée en arrière-plan, pour la prochaine fois
+      if (manquantes.length > 20) {
+        const m = manquantes.map(i => String(i.date).slice(0, 7)).sort();
+        lirePeriodeSansPhotos(clientId, m[0], m[m.length - 1]).catch(() => {});
+      }
+    }
+    mesures.saisies = Date.now() - t;
+  }
+  mesures.total = Date.now() - t0;
+  if (mesures.total > 2000) console.warn("[heures] lecture lente", clientId, JSON.stringify(mesures));
+  return index.map(i => mem.get(String(i._id))).filter(Boolean).sort(_tri);
+}

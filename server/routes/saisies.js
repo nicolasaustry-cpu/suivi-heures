@@ -5,7 +5,8 @@ import OrdreMobile from "../models/ordremobile.js";
 import Licence from "../models/licence.js";
 import AgendaRdv from "../models/agenda.js";
 import Henrri from "../models/henrri.js";
-import { lireMoisSansPhotos, lireAnneeSansPhotos, lirePeriodeSansPhotos, lireToutSansPhotos } from "../services/saisiesLegeres.js";
+import { entreprisesParCode, entreprisesParClient } from "../services/entreprises.js";
+import { lireMoisSansPhotos, lireHeures } from "../services/saisiesLegeres.js";
 import "../../public/assets/exclusions.js";   // règle des temps exclus, partagée avec les pages (globalThis.Exclusions)
 
 const router = express.Router();
@@ -44,13 +45,13 @@ export async function resoudreEntrepriseParCode(Donnees, codeEmploye) {
 
   // PERFORMANCE : on ne charge plus TOUTES les entreprises (avec tout leur planning) à
   // chaque appel mobile. Requête ciblée sur le code (insensible à la casse et aux espaces,
-  // comme _U), puis contrôle strict identique à avant. Repli sur la lecture complète si
+  // comme _U), puis contrôle strict identique à avant. Repli sur la recherche numérique si
   // rien n'est trouvé (code stocké sous une autre forme) : le résultat reste le même.
   const motif = "^\\s*" + code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$";
   let docs = await Donnees.find({ "entreprise.codeEmploye": { $regex: motif, $options: "i" } });
   let correspondants = docs.filter(d => _U(d.entreprise?.codeEmploye) === code);
   if (!correspondants.length) {
-    docs = await Donnees.find({});
+    docs = await entreprisesParCode(code);
     correspondants = docs.filter(d => _U(d.entreprise?.codeEmploye) === code);
   }
 
@@ -279,7 +280,6 @@ router.post("/rdv", async (req, res) => {
       return res.status(400).json({ ok: false, message: "Heure invalide" });
 
     const Donnees = (await import("../models/donnees.js")).default;
-    const docs = await Donnees.find({});
 
     // ── Résolution de l'entreprise + autorisation du DEMANDEUR ──
     // Mobile : code employé (+ gerantId si on agit pour un autre salarié, ex. Vue équipe).
@@ -305,7 +305,7 @@ router.post("/rdv", async (req, res) => {
       let clientId;
       try { clientId = jwt.verify(token, process.env.JWT_SECRET).clientId; }
       catch { return res.status(400).json({ ok: false, message: "Token invalide ou expiré" }); }
-      doc = docs.find(d => d.clientId === clientId);
+      doc = (await entreprisesParClient(clientId)).find(d => d.clientId === clientId);
       if (!doc) return res.status(403).json({ ok: false, message: "Entreprise introuvable" });
       auteur = "gerant"; // le patron pose en autorité gérant
     }
@@ -437,8 +437,7 @@ router.post("/planning-modifier", async (req, res) => {
       let clientId;
       try { clientId = String(jwt.verify(token, process.env.JWT_SECRET).clientId || "").toUpperCase(); }
       catch { return res.status(400).json({ ok: false, message: "Token invalide ou expiré" }); }
-      const docs = await Donnees.find({});
-      doc = docs.find(d => _U(d.clientId) === clientId) || null;
+      doc = (await entreprisesParClient(clientId)).find(d => _U(d.clientId) === clientId) || null;
       if (!doc) return res.status(403).json({ ok: false, message: "Entreprise introuvable" });
     }
 
@@ -1582,7 +1581,7 @@ router.post("/agenda/reprendre", async (req, res) => {
       try { clientId = _U(jwt.verify(token, process.env.JWT_SECRET).clientId); }
       catch { return res.status(400).json({ ok: false, message: "Token invalide ou expiré" }); }
       Donnees = (await import("../models/donnees.js")).default;
-      doc = (await Donnees.find({})).find(d => _U(d.clientId) === clientId) || null;
+      doc = (await entreprisesParClient(clientId)).find(d => _U(d.clientId) === clientId) || null;
       if (!doc) return res.status(403).json({ ok: false, message: "Entreprise introuvable" });
       if (!(doc.entreprise && doc.entreprise.agendaDirigeant))
         return res.status(403).json({ ok: false, message: "L'agenda du dirigeant n'est pas activé" });
@@ -1780,7 +1779,7 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
     if (!/^\d{4}$/.test(annee))
       return res.status(400).json({ ok: false, message: "année invalide" });
 
-    const saisies = await lireAnneeSansPhotos(clientId, annee);
+    const saisies = await lireHeures(clientId, annee + "-01", annee + "-12");
 
     // Temps exclus : même règle que les pages (assets/exclusions.js)
     const Donnees = (await import("../models/donnees.js")).default;
@@ -1832,17 +1831,9 @@ router.get("/heures", verifyToken, async (req, res) => {
   try {
     const de = String(req.query.de || ""), a = String(req.query.a || "");
     if (!/^\d{4}-\d{2}$/.test(de) || !/^\d{4}-\d{2}$/.test(a)) return res.status(400).json({ ok: false, message: "période invalide" });
-    const saisies = (await lirePeriodeSansPhotos(req.user.clientId, de, a)).map(s => ({
-      salarieId: s.salarieId, salarieNom: s.salarieNom, date: s.date,
-      chantiers: (s.chantiers || []).map(c => {
-        const x = { nom: c.nom, dureeMin: c.dureeMin };
-        if (c.deplacement) x.deplacement = c.deplacement;
-        if (c.isPrevisionnel === false) x.isPrevisionnel = false;
-        if (c.motifExclu) x.motifExclu = c.motifExclu;
-        return x;
-      })
-    }));
-    res.json({ ok: true, saisies });
+    const mesures = {};
+    const saisies = (await lireHeures(req.user.clientId, de, a, mesures)).map(({ maj, ...s }) => s);
+    res.json({ ok: true, saisies, mesures });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }
@@ -1853,7 +1844,7 @@ router.get("/heures", verifyToken, async (req, res) => {
 router.get("/heures-par-chantier", verifyToken, async (req, res) => {
   try {
     const mois = {};
-    (await lireToutSansPhotos(req.user.clientId)).forEach(s => (s.chantiers || []).forEach(c => {
+    (await lireHeures(req.user.clientId, "0000-00", "9999-99")).forEach(s => (s.chantiers || []).forEach(c => {
       const nom = String(c.nom || "").trim().toUpperCase(), ym = String(s.date || "").slice(0, 7);
       if (!nom || ym.length < 7) return;
       const m = mois[ym] || (mois[ym] = {});

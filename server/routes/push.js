@@ -1,4 +1,5 @@
 import express from "express";
+import { entreprisesParCode } from "../services/entreprises.js";
 import PushSubscription from "../models/pushSubscription.js";
 import NotifReglage from "../models/notifReglage.js";
 import { envoyerNotif } from "../services/pushSender.js";
@@ -11,7 +12,7 @@ const _U = s => String(s == null ? "" : s).trim().toUpperCase();
 async function resoudreEntrepriseParCode(Donnees, codeEmploye) {
   const code = _U(codeEmploye);
   if (!code) return { err: [400, "Code employé manquant"] };
-  const docs = await Donnees.find({});
+  const docs = await entreprisesParCode(code);
   const correspondants = docs.filter(d => _U(d.entreprise?.codeEmploye) === code);
   if (correspondants.length === 0) return { err: [403, "Code employé invalide"] };
   if (correspondants.length > 1) {

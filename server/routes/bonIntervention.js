@@ -26,6 +26,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import express from "express";
+import { entreprisesParCode } from "../services/entreprises.js";
 import Donnees from "../models/donnees.js";
 import { refusBons } from "../services/accesBons.js";
 import MasqueIntervention from "../models/masqueIntervention.js";
@@ -50,7 +51,7 @@ export async function resoudreContexteMobile(req) {
   const codeEmp = U(req.body.codeEmploye);
   if (!codeEmp) return { err: [400, "Code employé manquant"] };
 
-  const docs = await Donnees.find({});
+  const docs = await entreprisesParCode(codeEmp);
   const correspondants = docs.filter(d => U(d.entreprise?.codeEmploye) === codeEmp);
   if (correspondants.length === 0) return { err: [403, "Code employé invalide"] };
   if (correspondants.length > 1) {

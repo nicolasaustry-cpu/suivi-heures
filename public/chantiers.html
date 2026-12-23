@@ -938,6 +938,17 @@ function _calculerReel() {
   mobileParMois = _mobileCalcul;
 }
 
+/* Durée de la dernière lecture des heures réalisées, visible au survol de « H. non vendables » :
+   dit tout de suite si une lenteur vient du serveur ou de la connexion. */
+let _mesureHeures = '';
+function _noterMesure(ms, m) {
+  const s = v => (v / 1000).toFixed(1).replace('.', ',') + ' s';
+  _mesureHeures = '\nDernière lecture des heures : ' + s(ms) + (m && m.total != null ? ' (serveur ' + s(m.total) + ' : repérage ' + s(m.index || 0)
+    + ', copie ' + s(m.copie || 0) + ', saisies ' + s(m.saisies || 0) + ' ; ' + (m.manquantes || 0) + ' à lire, ' + (m.relues || 0) + ' hors copie)' : '');
+  const td = document.querySelector('tr.ind-nonv td.td-label');
+  if (td) td.title = 'Heures exclues, identiques au tableau de bord' + _mesureHeures;
+}
+
 async function chargerChantiersMobile(forcer) {
   if (_mobileEnCours) return _mobileEnCours;
   if (!forcer && _mobileAnnee === anneeActive && Date.now() - _mobileCharge < 120000) return;
@@ -949,9 +960,11 @@ async function chargerChantiersMobile(forcer) {
       const recus = {}, ym = x => x.annee + '-' + String(x.mois + 1).padStart(2, '0');
       const bornes = affiches.slice().sort((a, b) => a.n - b.n);
       // Un seul appel pour tous les mois affichés, réduit aux durées
+      const t0 = performance.now();
       const r = await fetch('/api/saisies/heures?de=' + ym(bornes[0]) + '&a=' + ym(bornes[bornes.length - 1]), { headers: { Authorization: 'Bearer ' + token } });
       const d = await r.json();
       if (!d || !d.ok || !Array.isArray(d.saisies)) return;     // échec : rien n'est retiré
+      _noterMesure(performance.now() - t0, d.mesures);
       affiches.forEach(x => { recus[ym(x).replace('-', '_')] = []; });
       d.saisies.forEach(s => { const l = recus[String(s.date || '').slice(0, 7).replace('-', '_')]; if (l) l.push(s); });
       _saisiesMois = recus;
@@ -1534,7 +1547,7 @@ function _lignesIndicateurs() {
     { cle: 'total', label: 'Total <small>(avec et sans devis)</small>', aide: 'H. devis validés + H. sans devis' },
     { cle: 'ecart', label: 'Écart H. <small>(vendables / Total)</small>', aide: 'Total − H. vendables' },
     { cle: 'pct',   label: 'Écart en %', aide: 'Total ÷ H. vendables' },
-    { cle: 'nonv',  label: 'H. non vendables', aide: 'Heures exclues, identiques au tableau de bord' }];
+    { cle: 'nonv',  label: 'H. non vendables', aide: 'Heures exclues, identiques au tableau de bord' + _mesureHeures }];
 }
 /* Texte et couleur de chaque case d'un mois : { cle: { txt, cls, aide } } */
 function _cellulesIndicateurs(annee, mois) {

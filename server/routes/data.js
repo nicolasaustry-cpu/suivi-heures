@@ -212,7 +212,7 @@ router.get("/", verifyToken, async (req, res) => {
     if (!doc) doc = { entreprise: {}, salaries: [], heures: {}, chantiers: [], previsionnel: {} };
     // Henrri : indique si la connexion est active, pour que le menu (sync.js)
     // puisse afficher ou masquer le lien « Clients » sans appel séparé.
-    const henrri = await Henrri.findOne({ clientId });
+    const henrri = await Henrri.findOne({ clientId }, "actif").lean();   // sans la base clients ni les devis importés
     res.json({
       ok: true,
       data: doc,

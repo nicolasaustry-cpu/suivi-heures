@@ -53,6 +53,22 @@ function decoderCle(cle) {
   return { salarieId: m[1], date: `${m[2]}-${m[3]}-${m[4]}` };
 }
 
+/* date : même écriture que decoderCle(...).date → [{ _id, clientId, heures: { clé: case } }] */
+export async function rdvDuJour(date) {
+  const lignes = await Donnees.aggregate([
+    { $project: { clientId: 1, cases: { $filter: {
+        input: { $cond: [{ $eq: [{ $type: "$heures" }, "object"] }, { $objectToArray: "$heures" }, []] },
+        as: "c",
+        cond: { $and: [
+          { $gte: [{ $indexOfCP: ["$$c.k", String(date).replace(/-/g, "_")] }, 0] },
+          { $gt: ["$$c.v.rdv", ""] }                      // RDV renseigné (texte non vide)
+        ] }
+    } } } },
+    { $match: { "cases.0": { $exists: true } } }
+  ]);
+  return lignes.map(l => ({ _id: l._id, clientId: l.clientId, heures: Object.fromEntries(l.cases.map(c => [c.k, c.v])) }));
+}
+
 async function verifierEtEnvoyer() {
   if (_enCours) return;
   _enCours = true;
@@ -65,8 +81,9 @@ async function verifierEtEnvoyer() {
     const delaiParClient = {};
     reglages.forEach(r => { delaiParClient[r.clientId] = r.delaiRdvMin; });
 
-    // On ne charge que ce qui est utile
-    const docs = await Donnees.find({}, { clientId: 1, heures: 1 }).lean();
+    // Seules les cases du jour portant un RDV quittent la base. Avant, le planning complet de TOUTES les
+    // entreprises était téléchargé chaque minute, ce qui ralentissait toutes les pages.
+    const docs = await rdvDuJour(now.date);
     const envois = [];
 
     for (const doc of docs) {
