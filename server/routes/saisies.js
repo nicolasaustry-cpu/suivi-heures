@@ -5,6 +5,7 @@ import OrdreMobile from "../models/ordremobile.js";
 import Licence from "../models/licence.js";
 import AgendaRdv from "../models/agenda.js";
 import Henrri from "../models/henrri.js";
+import { lireMoisSansPhotos, lireAnneeSansPhotos } from "../services/saisiesLegeres.js";
 import "../../public/assets/exclusions.js";   // règle des temps exclus, partagée avec les pages (globalThis.Exclusions)
 
 const router = express.Router();
@@ -1779,10 +1780,7 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
     if (!/^\d{4}$/.test(annee))
       return res.status(400).json({ ok: false, message: "année invalide" });
 
-    const saisies = await Saisie.find(
-      { clientId, date: { $regex: `^${annee}-` } },
-      { date: 1, salarieId: 1, "chantiers.nom": 1, "chantiers.dureeMin": 1, "chantiers.deplacement": 1, "chantiers.motifExclu": 1 }
-    ).lean();
+    const saisies = await lireAnneeSansPhotos(clientId, annee);
 
     // Temps exclus : même règle que les pages (assets/exclusions.js)
     const Donnees = (await import("../models/donnees.js")).default;
@@ -1835,12 +1833,12 @@ router.get("/:mois", verifyToken, async (req, res) => {
     const clientId = req.user.clientId;
     const mois     = req.params.mois; // "YYYY-MM"
     const sansPhotos = req.query.sansPhotos === "1";
-    const requete  = Saisie.find({
-      clientId,
-      date: { $regex: `^${mois}` }
-    }).sort({ date: 1, salarieNom: 1 });
-    const saisies  = sansPhotos ? await requete.select("-chantiers.photos").lean() : await requete;
-    res.json({ ok: true, saisies, ordreMobile: await getOrdresMobile(clientId) });
+    const [saisies, ordreMobile] = await Promise.all([
+      sansPhotos ? lireMoisSansPhotos(clientId, mois)
+        : Saisie.find({ clientId, date: { $regex: `^${mois}` } }).sort({ date: 1, salarieNom: 1 }),
+      getOrdresMobile(clientId)
+    ]);
+    res.json({ ok: true, saisies, ordreMobile });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }

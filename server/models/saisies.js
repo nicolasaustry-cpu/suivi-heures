@@ -65,4 +65,13 @@ const saisieJournaliereSchema = new mongoose.Schema({
 // Index unique : un salarié ne peut envoyer qu'une saisie par jour
 saisieJournaliereSchema.index({ clientId: 1, salarieId: 1, date: 1 }, { unique: true });
 
+// Lecture rapide sans photos (services/saisiesLegeres.js) : repère les saisies modifiées
+// dans l'index seul, sans ouvrir les documents.
+saisieJournaliereSchema.index({ clientId: 1, date: 1, updatedAt: 1, _id: 1 });
+
+// Toute modification enregistrée change updatedAt, quelle que soit la route
+saisieJournaliereSchema.pre("save", async function () {
+  if (this.isModified()) this.updatedAt = new Date();
+});
+
 export default mongoose.model("Saisie", saisieJournaliereSchema);
