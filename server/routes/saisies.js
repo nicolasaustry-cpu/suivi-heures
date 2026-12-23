@@ -1833,7 +1833,11 @@ router.get("/heures", verifyToken, async (req, res) => {
     if (!/^\d{4}-\d{2}$/.test(de) || !/^\d{4}-\d{2}$/.test(a)) return res.status(400).json({ ok: false, message: "période invalide" });
     const mesures = {};
     const saisies = (await lireHeures(req.user.clientId, de, a, mesures)).map(({ maj, ...s }) => s);
-    res.json({ ok: true, saisies, mesures });
+    // Mesures en en-tête, hors du contenu : un contenu inchangé donne la même empreinte (ETag), et le
+    // navigateur reprend sa copie au lieu de tout retélécharger (réponse 304).
+    res.set("X-Mesures", JSON.stringify(mesures));
+    res.set("Cache-Control", "private, no-cache");      // copie gardée, mais toujours vérifiée auprès du serveur
+    res.json({ ok: true, saisies });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }

@@ -954,7 +954,8 @@ function _noterMesure(ms, m, url) {
   try {      // part du trajet réseau et part d'attente dans le navigateur
     const e = performance.getEntriesByName(url).pop();
     if (e) _mesureHeures += '\nTrajet : départ après ' + s(Math.max(0, e.requestStart - e.startTime)) + ', réponse en ' + s(Math.max(0, e.responseStart - e.requestStart))
-      + ', téléchargement ' + s(Math.max(0, e.responseEnd - e.responseStart)) + ' ; attente dans la page ' + s(Math.max(0, ms - (e.responseEnd - e.startTime)));
+      + ', téléchargement ' + s(Math.max(0, e.responseEnd - e.responseStart))
+      + ' (' + Math.round((e.transferSize || 0) / 1024) + ' Ko reçus sur ' + Math.round((e.encodedBodySize || 0) / 1024) + ')' + ' ; attente dans la page ' + s(Math.max(0, ms - (e.responseEnd - e.startTime)));
   } catch (_) {}
   const td = document.querySelector('tr.ind-nonv td.td-label');
   if (td) td.title = 'Heures exclues, identiques au tableau de bord' + _mesureHeures;
@@ -975,7 +976,9 @@ async function chargerChantiersMobile(forcer) {
       const r = await fetch('/api/saisies/heures?de=' + ym(bornes[0]) + '&a=' + ym(bornes[bornes.length - 1]), { headers: { Authorization: 'Bearer ' + token } });
       const d = await r.json(), t1 = performance.now();
       if (!d || !d.ok || !Array.isArray(d.saisies)) return;     // échec : rien n'est retiré
-      _noterMesure(t1 - t0, d.mesures, r.url);
+      let mesures = null;
+      try { mesures = JSON.parse(r.headers.get('X-Mesures') || 'null'); } catch (_) {}
+      _noterMesure(t1 - t0, mesures, r.url);
       affiches.forEach(x => { recus[ym(x).replace('-', '_')] = []; });
       d.saisies.forEach(s => { const l = recus[String(s.date || '').slice(0, 7).replace('-', '_')]; if (l) l.push(s); });
       _saisiesMois = recus;
