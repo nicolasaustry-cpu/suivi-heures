@@ -7,9 +7,20 @@ import OrdreMobile from "../models/ordremobile.js";
 import Henrri from "../models/henrri.js";
 import { synchroniserClientReservio, apercuClientReservio, appliquerChoixReservio } from "../jobs/syncReservio.js";
 import { uidsReservio, retraitsEntre, journaliserRetraits, pageOrigine } from "../services/journalReservio.js";
+import { lireToutSansPhotos } from "../services/saisiesLegeres.js";
 import { appliquerModeleGarage } from "../services/modeleGarage.js";
 
 const router = express.Router();
+
+/* PERFORMANCE : retrouver le document d'UN client sans relire toutes les entreprises.
+   Même résultat que l'ancienne lecture complète : clientId comparé sans tenir compte de la
+   casse, mais la recherche se fait dans l'index, seul le bon document est ouvert. */
+const _exact = t => "^" + String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
+async function documentsDuClient(clientId) {
+  if (!clientId) return [];
+  const docs = await Donnees.find({ clientId: { $regex: _exact(clientId), $options: "i" } }).sort({ _id: 1 });
+  return docs.filter(d => (d.clientId || "").toUpperCase() === clientId);
+}
 
 /* ── Verrouillage des PIN salariés ──
    Règle : un PIN déjà posé (non vide) est IMMUABLE via les sauvegardes normales.
@@ -183,8 +194,7 @@ router.get("/", verifyToken, async (req, res) => {
     let doc = await Donnees.findOne({ clientId });
     // Compatibilité : ancien document enregistré dans une autre casse
     if (!doc) {
-      const tous = await Donnees.find({});
-      doc = tous.find(d => (d.clientId || "").toUpperCase() === clientId) || null;
+      doc = (await documentsDuClient(clientId))[0] || null;
     }
     // Marque blanche : flag + logo du prescripteur, livrés à chaque chargement
     const licence = await Licence.findOne({ codeClient: clientId });
@@ -255,8 +265,7 @@ router.post("/note-chantier", verifyToken, async (req, res) => {
 
     let doc = await Donnees.findOne({ clientId });
     if (!doc) {
-      const tous = await Donnees.find({});
-      doc = tous.find(d => (d.clientId || "").toUpperCase() === clientId) || null;
+      doc = (await documentsDuClient(clientId))[0] || null;
     }
     if (!doc) return res.status(404).json({ ok: false, message: "Données introuvables" });
 
@@ -311,8 +320,7 @@ router.post("/coordonnees-chantier", verifyToken, async (req, res) => {
 
     let doc = await Donnees.findOne({ clientId });
     if (!doc) {
-      const tous = await Donnees.find({});
-      doc = tous.find(d => (d.clientId || "").toUpperCase() === clientId) || null;
+      doc = (await documentsDuClient(clientId))[0] || null;
     }
     if (!doc) return res.status(404).json({ ok: false, message: "Données introuvables" });
 
@@ -351,8 +359,7 @@ router.post("/coordonnees-chantiers-import", verifyToken, async (req, res) => {
 
     let doc = await Donnees.findOne({ clientId });
     if (!doc) {
-      const tous = await Donnees.find({});
-      doc = tous.find(d => (d.clientId || "").toUpperCase() === clientId) || null;
+      doc = (await documentsDuClient(clientId))[0] || null;
     }
     if (!doc) return res.status(404).json({ ok: false, message: "Données introuvables" });
 
@@ -408,8 +415,7 @@ router.post("/coordonnees-chantiers-supprimer", verifyToken, async (req, res) =>
 
     let doc = await Donnees.findOne({ clientId });
     if (!doc) {
-      const tous = await Donnees.find({});
-      doc = tous.find(d => (d.clientId || "").toUpperCase() === clientId) || null;
+      doc = (await documentsDuClient(clientId))[0] || null;
     }
     if (!doc) return res.status(404).json({ ok: false, message: "Données introuvables" });
 
@@ -440,35 +446,54 @@ router.post("/renommer-chantier", verifyToken, async (req, res) => {
 
     let doc = await Donnees.findOne({ clientId });
     if (!doc) {
-      const tous = await Donnees.find({});
-      doc = tous.find(d => (d.clientId || "").toUpperCase() === clientId) || null;
+      doc = (await documentsDuClient(clientId))[0] || null;
     }
     if (!doc) return res.status(404).json({ ok: false, message: "Données introuvables" });
 
     const rapport = { heures: 0, previsionnel: 0, notes: false, coordonnees: false, chantiers: false, saisies: 0, ordreMobile: 0 };
 
+    // Écriture ciblée : seules les cases concernées sont modifiées, le reste de la base n'est pas réécrit
+    const $set = { updatedAt: new Date() };
+
     // 1) Heures du planning
     const heures = doc.heures || {};
-    for (const k of Object.keys(heures)) {
-      const e = heures[k];
-      if (e && U(e.chantier) === ancien) { e.chantier = nouveau; rapport.heures++; }
-    }
+    let clesSures = true;
+    const cases = Object.keys(heures).filter(k => heures[k] && U(heures[k].chantier) === ancien);
+    cases.forEach(k => { heures[k].chantier = nouveau; if (!_seg(k)) clesSures = false; });
+    rapport.heures = cases.length;
+    if (clesSures) cases.forEach(k => { $set["heures." + k + ".chantier"] = nouveau; });
+    else if (cases.length) $set.heures = heures;
 
-    // 2) Prévisionnel : { "YYYY-MM": { chantiers: [{ client, hPrevues, ... }] } }
+    // 2) Prévisionnel : { "2026": { "0".."11": { chantiers: [{ client, hPrevues, ... }] } } }
+    //    Ligne « automatique » = remontée du planning (jaune) ou du mobile (bleue), hors devis.
     const prev = doc.previsionnel || {};
-    for (const mois of Object.keys(prev)) {
-      const dm = prev[mois];
+    const auto = c => !!(c._depuisPlanning || c._depuisMobile);
+    let prevModifie = false;
+    for (const an of Object.keys(prev)) for (const mi of Object.keys(prev[an] || {})) {
+      const dm = prev[an][mi];
       if (!dm || !Array.isArray(dm.chantiers)) continue;
-      const cibles = dm.chantiers.filter(c => U(c.client) === ancien);
+      const cibles = dm.chantiers.filter(c => c && U(c.client) === ancien);
       if (!cibles.length) continue;
-      const dejaNouveau = dm.chantiers.find(c => U(c.client) === nouveau);
-      if (dejaNouveau) { // fusion des heures prévues du mois
-        cibles.forEach(c => { dejaNouveau.hPrevues = (parseFloat(dejaNouveau.hPrevues) || 0) + (parseFloat(c.hPrevues) || 0); });
-        dm.chantiers = dm.chantiers.filter(c => U(c.client) !== ancien);
-      } else {
-        cibles.forEach(c => { c.client = nouveau; });
+      const deja = dm.chantiers.filter(c => c && U(c.client) === nouveau);
+      const devisAncien = cibles.filter(c => !auto(c)), devisNouveau = deja.find(c => !auto(c));
+      if (!deja.length) cibles.forEach(c => { c.client = nouveau; });
+      else if (devisNouveau) {            // le devis du nouveau nom reçoit les heures de devis de l'ancien ; lignes automatiques retirées
+        devisAncien.forEach(c => { devisNouveau.hPrevues = (parseFloat(devisNouveau.hPrevues) || 0) + (parseFloat(c.hPrevues) || 0); });
+        dm.chantiers = dm.chantiers.filter(c => !cibles.includes(c));
+      } else if (devisAncien.length) {    // le nouveau nom n'existait qu'en ligne automatique : le devis renommé la remplace
+        devisAncien.forEach(c => { c.client = nouveau; });
+        dm.chantiers = dm.chantiers.filter(c => !deja.includes(c) && (devisAncien.includes(c) || !cibles.includes(c)));
+      } else {                            // deux lignes automatiques : une seule, heures cumulées
+        cibles.forEach(c => { deja[0].hPrevues = (parseFloat(deja[0].hPrevues) || 0) + (parseFloat(c.hPrevues) || 0); });
+        dm.chantiers = dm.chantiers.filter(c => !cibles.includes(c));
       }
       rapport.previsionnel += cibles.length;
+      prevModifie = true;
+      if (_seg(an) && _seg(mi)) $set["previsionnel." + an + "." + mi + ".chantiers"] = dm.chantiers; else clesSures = false;
+    }
+    if (prevModifie && !clesSures) {
+      Object.keys($set).filter(k => k.startsWith("previsionnel.")).forEach(k => delete $set[k]);
+      $set.previsionnel = prev;
     }
 
     // 3) Notes (fusion si le nouveau nom a déjà des notes)
@@ -477,7 +502,7 @@ router.post("/renommer-chantier", verifyToken, async (req, res) => {
       notes[nouveau] = notes[nouveau] ? (notes[nouveau] + "\n" + notes[ancien]) : notes[ancien];
       delete notes[ancien];
       rapport.notes = true;
-      doc.notesChantiers = notes;
+      $set.notesChantiers = notes;
     }
 
     // 4) Coordonnées (on conserve celles du nouveau si elles existent déjà)
@@ -486,33 +511,33 @@ router.post("/renommer-chantier", verifyToken, async (req, res) => {
       if (coords[nouveau] == null) coords[nouveau] = coords[ancien];
       delete coords[ancien];
       rapport.coordonnees = true;
-      doc.coordonneesChantiers = coords;
+      $set.coordonneesChantiers = coords;
     }
 
     // 5) Liste des chantiers (tableau de noms, dédupliqué)
     if (Array.isArray(doc.chantiers)) {
-      const avant = JSON.stringify(doc.chantiers);
-      const vus = new Set();
-      doc.chantiers = doc.chantiers
+      const avant = Array.from(doc.chantiers, _plain), vus = new Set();
+      const apres = avant
         .map(c => (U(c) === ancien ? nouveau : c))
         .filter(c => { const u = U(c); if (vus.has(u)) return false; vus.add(u); return true; });
-      rapport.chantiers = (JSON.stringify(doc.chantiers) !== avant);
+      rapport.chantiers = (JSON.stringify(apres) !== JSON.stringify(avant));
+      if (rapport.chantiers) $set.chantiers = apres;
     }
 
-    doc.markModified("heures");
-    doc.markModified("previsionnel");
-    doc.markModified("notesChantiers");
-    doc.markModified("coordonneesChantiers");
-    doc.markModified("chantiers");
-    doc.updatedAt = new Date();
-    await doc.save();
+    await Donnees.collection.updateOne({ _id: doc._id }, { $set });
 
-    // 6) Saisies (heures réalisées)
-    const saisies = await Saisie.find({ clientId: doc.clientId });
-    for (const s of saisies) {
-      let modif = false;
-      (s.chantiers || []).forEach(ch => { if (U(ch.nom) === ancien) { ch.nom = nouveau; modif = true; } });
-      if (modif) { s.markModified("chantiers"); s.updatedAt = new Date(); await s.save(); rapport.saisies++; }
+    // 6) Saisies (heures réalisées) : repérées dans la copie sans photos, puis modifiées en une
+    //    seule écriture. Les photos ne sont plus relues ni réécrites.
+    const ids = [], noms = new Set();
+    (await lireToutSansPhotos(doc.clientId)).forEach(s => {
+      const c = (s.chantiers || []).filter(ch => U(ch.nom) === ancien);
+      if (c.length) { ids.push(s._id); c.forEach(ch => noms.add(ch.nom)); }
+    });
+    if (ids.length) {
+      const r = await Saisie.updateMany({ _id: { $in: ids }, clientId: doc.clientId },
+        { $set: { "chantiers.$[c].nom": nouveau, updatedAt: new Date() } },
+        { arrayFilters: [{ "c.nom": { $in: [...noms] } }] });
+      rapport.saisies = r.modifiedCount;
     }
 
     // 7) Ordre mobile des chantiers
@@ -585,15 +610,20 @@ router.post("/", verifyToken, async (req, res) => {
       return res.status(409).json({ ok: false, message: "Incohérence client : sauvegarde refusée (anti-mélange)" });
     }
     const { entreprise, salaries, heures, chantiers, previsionnel } = req.body;
+    // Envoi allégé (sync.js ≥ sync14) : seulement les cases modifiées, sans la copie complète.
+    // Si la fusion n'est pas possible, on demande l'envoi complet au lieu d'enregistrer du vide.
+    const allege = req.body.allege === true;
 
     // ── ANTI-MÉLANGE (prévention à la source) ──
     // Le code employé identifie l'entreprise pour TOUTES les routes mobiles.
     // S'il est déjà utilisé par un AUTRE client, les salariés de l'un écriraient
     // dans le compte de l'autre. On refuse donc l'enregistrement du doublon.
-    const codeEmpDemande = String(entreprise?.codeEmploye || "").trim().toUpperCase();
+    const codeEmpDemande = String((allege ? req.body.codeEmploye : entreprise?.codeEmploye) || "").trim().toUpperCase();
     if (codeEmpDemande) {
-      const tousDocs = await Donnees.find({});
-      const conflit = tousDocs.find(d =>
+      const code = codeEmpDemande.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const memeCode = await Donnees.find({ "entreprise.codeEmploye": { $regex: "^\\s*" + code + "\\s*$", $options: "i" } },
+        { clientId: 1, "entreprise.codeEmploye": 1 }).lean();
+      const conflit = memeCode.find(d =>
         String(d.entreprise?.codeEmploye || "").trim().toUpperCase() === codeEmpDemande &&
         String(d.clientId || "").toUpperCase() !== clientId
       );
@@ -607,8 +637,7 @@ router.post("/", verifyToken, async (req, res) => {
 
     // Retrouver un document existant quelle que soit la casse de son clientId,
     // pour le mettre à jour EN PLACE et normaliser sa casse en majuscules.
-    const tous = await Donnees.find({});
-    const memeCle = tous.filter(d => (d.clientId || "").toUpperCase() === clientId);
+    const memeCle = await documentsDuClient(clientId);
     const existant = memeCle[0];
     // Nettoyer d'éventuels doublons de casse (on n'en garde qu'un seul)
     for (let i = 1; i < memeCle.length; i++) {
@@ -639,6 +668,16 @@ router.post("/", verifyToken, async (req, res) => {
         return res.json({ ok: true, mode: "fusion" });
       }
       console.warn(`[FUSION] ${clientId} : ${r.raison} → enregistrement complet`);
+    }
+
+    if (allege) return res.status(422).json({ ok: false, completRequis: true, message: "Envoi complet requis" });
+
+    // Dernier rempart : un enregistrement complet sans aucun salarié ni aucune heure ne remplace jamais
+    // une base remplie (navigateur neuf dont la copie locale était vide).
+    const vide = (sal, h) => !(Array.isArray(sal) && sal.length) && !(h && Object.keys(h).length);
+    if (existant && vide(salaries, heures) && !vide(Array.from(existant.salaries || []), _plain(existant.heures))) {
+      console.warn(`[PROTECTION] ${clientId} : enregistrement vide refusé (depuis ${page})`);
+      return res.status(409).json({ ok: false, copieVide: true, message: "Enregistrement vide refusé : les données du serveur sont conservées" });
     }
 
     const rsvRetraitsComplet = (existant && rsvAvant.size) ? retraitsEntre(rsvAvant, uidsReservio(heures), "pc",
@@ -682,8 +721,7 @@ router.post("/reset-pin", verifyToken, async (req, res) => {
     if (pin && !/^\d{4}$/.test(pin))
       return res.status(400).json({ ok: false, message: "PIN invalide (4 chiffres)" });
 
-    const tous = await Donnees.find({});
-    const doc  = tous.find(d => (d.clientId || "").toUpperCase() === clientId);
+    const doc  = (await documentsDuClient(clientId))[0];
     if (!doc) return res.status(404).json({ ok: false, message: "Données introuvables" });
 
     const sal = (doc.salaries || []).find(s => String(s.id) === String(salarieId));
@@ -715,8 +753,7 @@ router.patch("/:cle", verifyToken, async (req, res) => {
     let valeur = req.body.valeur;
     // Verrou PIN aussi par cette voie : on ne peut ni effacer ni changer un PIN posé.
     if (cle === "salaries") {
-      const tous = await Donnees.find({});
-      const doc  = tous.find(d => (d.clientId || "").toUpperCase() === clientId);
+      const doc  = (await documentsDuClient(clientId))[0];
       valeur = appliquerVerrouPins(valeur, doc ? (doc.salaries || []) : []);
     }
 

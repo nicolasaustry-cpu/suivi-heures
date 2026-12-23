@@ -1,9 +1,10 @@
 /* renommer-chantier.js — action « Renommer un chantier » (migration complète côté serveur).
-   API : window.RenommerChantier.ouvrir(ancienNom, onDone) */
+   API : window.RenommerChantier.ouvrir(ancienNom, onDone, { surPlace })
+   surPlace : la page se met à jour elle-même (onDone(ancien, nouveau) → promesse) ; sinon elle est rechargée. */
 (function () {
   'use strict';
 
-  var _onDone = null;
+  var _onDone = null, _surPlace = false;
 
   function _construire() {
     if (document.getElementById('rc-modal')) return;
@@ -35,7 +36,7 @@
       '<label>Nom actuel</label><input id="rc-ancien" readonly>' +
       '<div style="height:10px"></div>' +
       '<label>Nouveau nom</label><input id="rc-nouveau" placeholder="Nouveau nom du chantier">' +
-      '<div class="rc-warn">⚠️ Cette action met à jour le chantier <b>partout</b> : planning, heures réalisées, prévisionnel, coordonnées, notes et ordre mobile. Si un chantier porte déjà le nouveau nom, les deux seront fusionnés. La page sera rechargée ensuite.</div>' +
+      '<div class="rc-warn">⚠️ Cette action met à jour le chantier <b>partout</b> : planning, heures réalisées, prévisionnel, coordonnées, notes et ordre mobile. Si un chantier porte déjà le nouveau nom, les deux seront fusionnés.<span id="rc-recharge"> La page sera rechargée ensuite.</span></div>' +
       '</div>' +
       '<div class="rc-f"><button type="button" class="rc-an" onclick="RenommerChantier.fermer()">Annuler</button>' +
       '<button type="button" class="rc-ok" id="rc-ok" onclick="RenommerChantier.confirmer()">Renommer partout</button></div></div>';
@@ -43,11 +44,14 @@
     document.body.appendChild(m);
   }
 
-  function ouvrir(ancienNom, onDone) {
+  function ouvrir(ancienNom, onDone, options) {
     ancienNom = (ancienNom || '').trim();
     if (!ancienNom) { alert('Aucun chantier sélectionné.'); return; }
     _construire();
     _onDone = (typeof onDone === 'function') ? onDone : null;
+    _surPlace = !!(options && options.surPlace && _onDone);
+    document.getElementById('rc-recharge').style.display = _surPlace ? 'none' : '';
+    document.getElementById('rc-ok').textContent = 'Renommer partout';
     document.getElementById('rc-ancien').value = ancienNom.toUpperCase();
     document.getElementById('rc-nouveau').value = '';
     document.getElementById('rc-ok').disabled = false;
@@ -69,13 +73,22 @@
     var btn = document.getElementById('rc-ok');
     btn.disabled = true; btn.textContent = 'Renommage…';
     try {
+      // Une modification encore en attente part d'abord : sinon elle réécrirait l'ancien nom ensuite
+      if (typeof SYNC !== 'undefined' && SYNC.aSauvegardeEnAttente && SYNC.aSauvegardeEnAttente()) await SYNC.sauvegarderTout();
       var r = await fetch('/api/data/renommer-chantier', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
         body: JSON.stringify({ ancien: ancien, nouveau: nouveau })
       });
       var d = await r.json();
-      if (d && d.ok) {
+      if (d && d.ok && _surPlace) {
+        btn.textContent = 'Mise à jour…';
+        var fait = false;
+        try { fait = await _onDone(ancien, nouveau); } catch (_) {}
+        if (fait === false) { location.reload(); return; }
+        fermer();
+        if (typeof SYNC !== 'undefined' && SYNC.afficherNotif) SYNC.afficherNotif('✔ Renommé partout : ' + nouveau);
+      } else if (d && d.ok) {
         alert('✔ Chantier renommé : « ' + ancien +' » → « ' + nouveau + ' ».\n\nLa page va se recharger pour afficher les données à jour.');
         if (_onDone) { try { _onDone(); } catch (_) {} }
         location.reload();

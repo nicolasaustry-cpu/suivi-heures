@@ -848,6 +848,7 @@ let mobileParMois  = {};     // { 'YYYY_MM': { NOM: { h, sal:[noms], jours:[date
 let _mobileCharge  = 0;      // horodatage du dernier chargement réussi
 let _mobileEnCours = null;   // chargement en cours (promesse)
 let _mobileAnnee   = null;   // année active du dernier chargement
+let _donneesRecues = false;  // données du serveur reçues depuis l'ouverture de la page
 let _mobileModifie = false;  // données du prévisionnel modifiées pendant un rendu → à sauvegarder
 
 function _tokenMobile() {
@@ -870,8 +871,8 @@ async function declarerHorsCalcul(annee, mi, ci) {
   if (!liste.some(m => Exclusions.cle(m) === Exclusions.cle(nom))) liste.push(nom.charAt(0).toUpperCase() + nom.slice(1).toLowerCase());
   ent.motifsExclus = liste;
   localStorage.setItem('entreprisedata', JSON.stringify(ent));
-  chargerChantiersPlannifies();
-  await chargerChantiersMobile(true);
+  chargerChantiersPlannifies();      // recalcule aussi les heures réalisées déjà en mémoire : aucun téléchargement
+  if (!Object.keys(_saisiesMois).length) await chargerChantiersMobile(true);
   rendreChantiers();
   if (window.SYNC && typeof SYNC.declencherSauvegarde === 'function') SYNC.declencherSauvegarde();
 }
@@ -920,21 +921,15 @@ async function chargerChantiersMobile(forcer) {
   if (!token) return;
   _mobileEnCours = (async () => {
     try {
-      const auj = new Date(), cur = auj.getFullYear() * 12 + auj.getMonth();
-      // Mois affichés, du plus proche au plus éloigné d'aujourd'hui : le mois en cours s'affiche en premier
-      const affiches = getMoisAffichage().map(x => ({ n: x.annee * 12 + x.mois, annee: x.annee, mois: x.mois }))
-        .sort((a, b) => Math.abs(a.n - cur) - Math.abs(b.n - cur));
-      const recus = {};
-      await Promise.all(affiches.map(async x => {
-        const ym = x.annee + '-' + String(x.mois + 1).padStart(2, '0');
-        const r = await fetch('/api/saisies/' + ym + '?sansPhotos=1', { headers: { Authorization: 'Bearer ' + token } });
-        const d = await r.json();
-        if (!d || !d.ok || !Array.isArray(d.saisies)) return;     // échec : mois non chargé, rien n'est retiré
-        const cle = ym.replace('-', '_');
-        recus[cle] = _saisiesMois[cle] = d.saisies;
-        _calculerMoisReel(cle);
-        majLigne(x.annee + '_' + x.mois);                         // « H. non vendables » du mois, sans attendre les autres
-      }).map(p => p.catch(() => {})));
+      const affiches = getMoisAffichage().map(x => ({ n: x.annee * 12 + x.mois, annee: x.annee, mois: x.mois }));
+      const recus = {}, ym = x => x.annee + '-' + String(x.mois + 1).padStart(2, '0');
+      const bornes = affiches.slice().sort((a, b) => a.n - b.n);
+      // Un seul appel pour tous les mois affichés, réduit aux durées
+      const r = await fetch('/api/saisies/heures?de=' + ym(bornes[0]) + '&a=' + ym(bornes[bornes.length - 1]), { headers: { Authorization: 'Bearer ' + token } });
+      const d = await r.json();
+      if (!d || !d.ok || !Array.isArray(d.saisies)) return;     // échec : rien n'est retiré
+      affiches.forEach(x => { recus[ym(x).replace('-', '_')] = []; });
+      d.saisies.forEach(s => { const l = recus[String(s.date || '').slice(0, 7).replace('-', '_')]; if (l) l.push(s); });
       _saisiesMois = recus;
       _calculerReel();
       _ecrireMemoNonVend();
@@ -1214,8 +1209,10 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 window.addEventListener('donnees-actualisees', () => {
+  _donneesRecues = true;
   _cvCacheCE = {};
   majModeConstat();
+  chargerData();
   chargerChantiersPlannifies();
   if (typeof rendrePage === 'function') rendrePage();
 });
@@ -1250,9 +1247,12 @@ window.addEventListener('storage', (e) => {
 // (cas : il modifie le planning dans un autre onglet et revient ici)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
-    chargerData();                     // relire le Prévisionnel (modifié peut-être dans un autre onglet)
-    chargerChantiersPlannifies();
-    if (typeof rendreChantiers === 'function') rendreChantiers();
+    if (_donneesChangees()) {          // modifié dans un autre onglet : relire et redessiner ; sinon rien à refaire
+      _cvCacheCE = {};
+      chargerData();
+      chargerChantiersPlannifies();
+      if (typeof rendrePage === 'function') rendrePage();
+    }
     chargerChantiersMobile(false);     // nouveaux ajouts mobile (au plus toutes les 2 min)
   }
 });
@@ -1261,6 +1261,7 @@ document.addEventListener('visibilitychange', () => {
 // cache du contrat effectif et on redessine : les H. Vendables se recalculent
 // avec le seuil orange fraîchement synchronisé, sans avoir à re-figer la jauge.
 window.addEventListener('donnees-chargees', () => {
+  _donneesRecues = true;
   _cvCacheCE = {};
   const ent = JSON.parse(localStorage.getItem('entreprisedata') || '{}');
   const nomE = document.getElementById('entreprise-nom');
@@ -1270,19 +1271,31 @@ window.addEventListener('donnees-chargees', () => {
                                //   celui d'avant la synchro : vide en consultation admin, et les
                                //   seules lignes visibles étaient celles reconstruites du planning)
   chargerChantiersPlannifies();
-  if (typeof rendreChantiers === 'function') rendreChantiers();
-  if (typeof chargerAnnee === 'function') chargerAnnee();
+  if (typeof chargerAnnee === 'function') chargerAnnee();   // redessine toute la page (une seule fois)
   if (!_estConstat()) chargerChantiersMobile(false);   // déjà chargé à l'ouverture : recalculé ci-dessus, sans nouveau téléchargement
 });
 
 /* ═══════════════════════════════
    PERSISTANCE
 ═══════════════════════════════ */
+/* Les données locales ont-elles changé depuis que cet onglet a été masqué ? */
+const _CLES_SUIVIES = [CLE_DATA, 'heuresdata', 'salariesdata', 'entreprisedata', 'coordonneesChantiersdata'];
+let _etatMasque = null;
+function _etatLocal() { return _CLES_SUIVIES.map(k => localStorage.getItem(k) || ''); }
+function _donneesChangees() {
+  const avant = _etatMasque;
+  _etatMasque = null;
+  return !avant || _etatLocal().some((v, i) => v !== avant[i]);
+}
+window.addEventListener('visibilitychange', () => { if (document.hidden) _etatMasque = _etatLocal(); });
+
 function chargerData() {
+  if (typeof _validerEdition === 'function') _validerEdition();   // ne jamais relire par-dessus une frappe non enregistrée
   data = JSON.parse(localStorage.getItem(CLE_DATA) || '{}');
 }
 
 function sauverData() {
+  _editionEnAttente = null;    // tout « data » est écrit ci-dessous, frappe en cours comprise
   if (_estConstat()) return;   // constat : le prévisionnel enregistré n'est jamais modifié depuis cette page
   localStorage.setItem(CLE_DATA, JSON.stringify(data));
   // Déclencher la synchro serveur (si connecté à une licence)
@@ -1642,7 +1655,9 @@ function rendreChantiers() {
   liste.forEach(({ annee, mois: mi }) => injecterPlanifiesManquants(annee, mi));
   // Puis les chantiers ajoutés sur mobile, ni au devis ni au planning (surlignés en bleu)
   liste.forEach(({ annee, mois: mi }) => injecterMobileManquants(annee, mi));
-  if (_mobileModifie) { _mobileModifie = false; sauverData(); }
+  // Ajout automatique, sans action de l'utilisateur : jamais enregistré avant d'avoir reçu les données du
+  // serveur (sur un navigateur neuf, une copie locale vide partait à la place du planning).
+  if (_mobileModifie) { _mobileModifie = false; if (_donneesRecues) sauverData(); }
 
   // Calcul du nombre max de chantiers sur l'ensemble des mois affichés
   let maxChantiers = 0;
@@ -1730,7 +1745,7 @@ function rendreChantiers() {
             onchange="majChantierInput(this)" oninput="majChantierInput(this)" onkeydown="navEnTree(event,this)">
         </td>
         <td style="padding:1px 3px;border-bottom:1px solid #f1f5f9;text-align:center;white-space:nowrap;${(depuisPlan && !depuisMob && !perimee) ? 'cursor:help;' : ''}"${(depuisPlan && !depuisMob && !perimee) ? ' data-alerte-plan="1"' : ''}>
-          ${alertePlan}<button class="btn-copy-row" title="Renommer partout" style="color:#1d4ed8;" onclick="var tr=this.closest('tr');var inp=tr&&tr.querySelector('input[data-champ=client]');var nom=inp?inp.value.trim():'';if(nom)RenommerChantier.ouvrir(nom);else alert('Nommez le chantier avant de le renommer.');">✏️</button>
+          ${alertePlan}<button class="btn-copy-row" title="Renommer partout" style="color:#1d4ed8;" onclick="var tr=this.closest('tr');var inp=tr&&tr.querySelector('input[data-champ=client]');var nom=inp?inp.value.trim():'';if(nom){_validerEdition();RenommerChantier.ouvrir(nom,_apresRenommage,{surPlace:true});}else alert('Nommez le chantier avant de le renommer.');">✏️</button>
           <button class="btn-copy-row" onclick="ouvrirModaleCopie(${annee},${mi},${ci})" title="Déplacer vers un autre mois">⧉</button>
           ${depuisMob ? `<button class="btn-copy-row" onclick="declarerHorsCalcul(${annee},${mi},${ci})" title="Ce n'est pas un chantier : ajouter ce nom aux motifs hors calcul (heures non vendues)">⛔</button>` : ''}
           ${(depuisPlan && !depuisMob && !perimee) ? '' : `<button class="btn-del-row"  onclick="supprimerChantier(${annee},${mi},${ci})" title="Supprimer">✕</button>`}
@@ -1977,7 +1992,9 @@ function majChantierInput(input) {
   const mi    = parseInt(input.dataset.mi);
   const ci    = parseInt(input.dataset.ci);
   const champ = input.dataset.champ;
-  majChantier(annee, mi, ci, champ, input.value);
+  // Pendant la frappe : valeur gardée tout de suite, enregistrement et recalculs à la première pause.
+  // Champ validé (Entrée, sortie du champ) : tout de suite.
+  majChantier(annee, mi, ci, champ, input.value, !(window.event && window.event.type === 'change'));
 }
 
 /* Wrapper : ajouterDepuisVierge depuis onblur (lit data-attributes) */
@@ -2169,6 +2186,16 @@ function _memoriserIgnoreMobile(dm, ch) {
   if (dm.mobileIgnores.indexOf(n) === -1) dm.mobileIgnores.push(n);
 }
 
+/* Après « Renommer partout » : la page se met à jour sans se recharger (le serveur est relu,
+   les heures réalisées en mémoire sont renommées ici). false = relecture impossible → rechargement. */
+async function _apresRenommage(ancien, nouveau) {
+  Object.keys(_saisiesMois).forEach(m => _saisiesMois[m].forEach(s => (s.chantiers || []).forEach(c => {
+    if (String(c.nom || '').trim().toUpperCase() === ancien) c.nom = nouveau;
+  })));
+  window.dispatchEvent(new Event('chantier-renomme'));
+  return !!(typeof SYNC !== 'undefined' && SYNC.actualiser && await SYNC.actualiser());
+}
+
 function supprimerChantier(annee, mi, ci) {
   const dm = getDataMois(annee, mi);
   const c0 = dm.chantiers && dm.chantiers[ci];
@@ -2184,7 +2211,24 @@ function supprimerChantier(annee, mi, ci) {
   majLigne(`${annee}_${mi}`);
 }
 
-function majChantier(annee, mi, ci, champ, val) {
+let _editionEnAttente = null, _minuterieEdition = null;   // dernière ligne modifiée, pas encore enregistrée
+function _validerEdition() {
+  clearTimeout(_minuterieEdition);
+  const e = _editionEnAttente;
+  if (!e) return;
+  _editionEnAttente = null;
+  sauverData();
+  majDepassementsDevis();   // la modification des heures prévues ou du nom peut créer / lever un dépassement
+  majLigne(`${e.annee}_${e.mi}`);
+  const totH = _heuresMois(e.annee, e.mi).total;
+  const cellTot = document.getElementById(`tot-ch-${e.annee}_${e.mi}`);   // ligne Total (pied figé du mois)
+  if (cellTot) cellTot.textContent = totH > 0 ? totH.toFixed(1) + ' h' : '—';
+}
+// Avant de quitter ou masquer la page : passe AVANT l'envoi de sécurité de sync.js (phase de capture)
+window.addEventListener('pagehide', _validerEdition, true);
+window.addEventListener('visibilitychange', () => { if (document.hidden) _validerEdition(); }, true);
+
+function majChantier(annee, mi, ci, champ, val, differer) {
   const dm = getDataMois(annee, mi);
   dm.chantiers[ci][champ] = (champ === 'client' && typeof val === 'string') ? val.toUpperCase() : val;
   if (dm.chantiers[ci]) {                                            // édité → adopté dans le devis (fin du surlignage jaune / bleu)
@@ -2192,12 +2236,14 @@ function majChantier(annee, mi, ci, champ, val) {
     delete dm.chantiers[ci]._depuisMobile;
     delete dm.chantiers[ci]._mobileInfo;
   }
-  sauverData();
-  majDepassementsDevis();   // la modification des heures prévues ou du nom peut créer / lever un dépassement
-  majLigne(`${annee}_${mi}`);
-  const totH = _heuresMois(annee, mi).total;
-  const cellTot = document.getElementById(`tot-ch-${annee}_${mi}`);   // ligne Total (pied figé du mois)
-  if (cellTot) cellTot.textContent = totH > 0 ? totH.toFixed(1) + ' h' : '—';
+  const e = _editionEnAttente;
+  if (e && (e.annee !== annee || e.mi !== mi)) _validerEdition();   // autre mois : le précédent d'abord
+  _editionEnAttente = { annee, mi };
+  clearTimeout(_minuterieEdition);
+  if (!differer) return _validerEdition();
+  // Modification signalée dès la première touche : une relecture du serveur ne peut pas l'écraser
+  if (typeof SYNC !== 'undefined' && SYNC.declencherSauvegarde) SYNC.declencherSauvegarde();
+  _minuterieEdition = setTimeout(_validerEdition, 250);
 }
 
 /* ═══════════════════════════════
@@ -2622,37 +2668,32 @@ function navEnTree(event, input) {
   }
 
   /* ---- RÉALISÉ (serveur) ---- */
-  async function realiseMois(mois) {
-    if (_cacheReal[mois]) return _cacheReal[mois];
-    const e = { status: 'loading', parCh: {} };
-    _cacheReal[mois] = e;
-    const token = tokenSync();
-    if (!token) { e.status = 'error'; return e; }
-    try {
-      const r = await fetch(`/api/saisies/${mois}`, { headers: { 'Authorization': 'Bearer ' + token } });
-      const d = await r.json();
-      if (d && d.ok && Array.isArray(d.saisies)) {
-        d.saisies.forEach(s => (s.chantiers || []).forEach(c => {
-          const nom = (c.nom || '').trim().toUpperCase();
-          if (!nom) return;
-          e.parCh[nom] = (e.parCh[nom] || 0) + (parseFloat(c.dureeMin) || 0);
-        }));
-        e.status = 'done';
-      } else e.status = 'error';
-    } catch (_) { e.status = 'error'; }
-    return e;
+  /* Un seul appel pour tous les mois et tous les chantiers (minutes déjà additionnées par le serveur) */
+  let _chargement = null;
+  function chargerRealise() {
+    if (_chargement) return _chargement;
+    return _chargement = (async () => {
+      const token = tokenSync();
+      let mois = null;
+      try {
+        const r = token && await fetch('/api/saisies/heures-par-chantier', { headers: { 'Authorization': 'Bearer ' + token } });
+        const d = r && await r.json();
+        if (d && d.ok) mois = d.mois || {};
+      } catch (_) {}
+      if (!mois) { _moisListe = { status: 'error', mois: [] }; return; }
+      Object.keys(mois).forEach(m => { _cacheReal[m] = { status: 'done', parCh: mois[m] }; });
+      _moisListe = { status: 'done', mois: Object.keys(mois) };
+    })();
   }
-
+  window.addEventListener('chantier-renomme', () => { Object.keys(_cacheReal).forEach(k => delete _cacheReal[k]); _moisListe = null; _chargement = null; });
+  async function realiseMois(mois) {
+    await chargerRealise();
+    if (_moisListe && _moisListe.status !== 'done') return _cacheReal[mois] = { status: 'error', parCh: {} };
+    return _cacheReal[mois] || (_cacheReal[mois] = { status: 'done', parCh: {} });
+  }
   async function chargerMoisListe() {
-    if (_moisListe) return _moisListe;
-    const token = tokenSync();
-    if (!token) { _moisListe = { status: 'error', mois: [] }; return _moisListe; }
-    try {
-      const r = await fetch('/api/saisies/mois-list', { headers: { 'Authorization': 'Bearer ' + token } });
-      const d = await r.json();
-      _moisListe = { status: (d && d.ok) ? 'done' : 'error', mois: (d && d.mois) || [] };
-    } catch (e) { _moisListe = { status: 'error', mois: [] }; }
-    return _moisListe;
+    await chargerRealise();
+    return _moisListe || { status: 'error', mois: [] };
   }
 
   // Réalisé d'un chantier sur UN mois (depuis le cache).
@@ -2666,7 +2707,6 @@ function navEnTree(event, input) {
   async function realiseTotal(nomUp) {
     const ml = await chargerMoisListe();
     if (ml.status !== 'done') return { status: 'error', h: 0 };
-    await Promise.all(ml.mois.map(m => realiseMois(m)));
     let min = 0;
     ml.mois.forEach(m => { const c = _cacheReal[m]; if (c && c.status === 'done') min += (c.parCh[nomUp] || 0); });
     return { status: 'done', h: min / 60 };

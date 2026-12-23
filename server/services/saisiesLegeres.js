@@ -28,44 +28,63 @@ const _temps = d => { const t = d ? new Date(d).getTime() : 0; return isNaN(t) ?
 const _tri = (a, b) => String(a.date).localeCompare(String(b.date))
   || (String(a.salarieNom || "") < String(b.salarieNom || "") ? -1 : String(a.salarieNom || "") > String(b.salarieNom || "") ? 1 : 0);
 
-function _direct(clientId, mois) {
-  return Saisie.find({ clientId, date: { $regex: `^${mois}` } }).sort({ date: 1, salarieNom: 1 }).select("-chantiers.photos").lean();
+const _estMois = m => /^\d{4}-\d{2}$/.test(String(m || ""));
+
+function _direct(clientId, de, a) {
+  return Saisie.find({ clientId, date: { $gte: de + "-", $lt: a + "." } }).sort({ date: 1, salarieNom: 1 }).select("-chantiers.photos").lean();
 }
 
-/* Saisies d'un mois ("YYYY-MM"), sans les photos des notes, triées par date puis salarié */
-export async function lireMoisSansPhotos(clientId, mois) {
-  if (!/^\d{4}-\d{2}$/.test(String(mois || ""))) return _direct(clientId, mois);
+/* Saisies de plusieurs mois ("YYYY-MM" à "YYYY-MM" compris), sans les photos des notes, triées par
+   date puis salarié. Deux requêtes en tout, quel que soit le nombre de mois. */
+export async function lirePeriodeSansPhotos(clientId, de, a) {
   try {
-    const cle = clientId + "|" + mois;
-    const [index, copie] = await Promise.all([
+    const [index, copies] = await Promise.all([
       // Champs tous présents dans l'index { clientId, date, updatedAt, _id } : aucun document ouvert
-      Saisie.find({ clientId, date: { $gte: mois + "-", $lt: mois + "." } }, { _id: 1, date: 1, updatedAt: 1 }).lean(),
-      SaisieLegere.findById(cle).lean()
+      Saisie.find({ clientId, date: { $gte: de + "-", $lt: a + "." } }, { _id: 1, date: 1, updatedAt: 1 }).lean(),
+      SaisieLegere.find({ clientId, mois: { $gte: de, $lte: a } }).lean()
     ]);
-    const connues = new Map(((copie && copie.saisies) || []).map(s => [String(s._id), s]));
-    const garde = [], aRelire = [];
+    const parMois = new Map();             // mois → { connues, garde, relues }
+    const bloc = m => { if (!parMois.has(m)) parMois.set(m, { connues: new Map(), garde: [], relues: [], relire: false }); return parMois.get(m); };
+    copies.forEach(c => { const b = bloc(c.mois); (c.saisies || []).forEach(s => b.connues.set(String(s._id), s)); });
+    const aRelire = [];
     index.forEach(i => {
-      const s = connues.get(String(i._id));
-      if (s && s.date === i.date && _temps(s.updatedAt) === _temps(i.updatedAt)) garde.push(s);
-      else aRelire.push(i._id);
+      const b = bloc(String(i.date).slice(0, 7)), s = b.connues.get(String(i._id));
+      if (s && s.date === i.date && _temps(s.updatedAt) === _temps(i.updatedAt)) b.garde.push(s);
+      else { aRelire.push(i._id); b.relire = true; }
     });
-    if (!aRelire.length && garde.length === connues.size) return garde.sort(_tri);
-
-    const relues = aRelire.length
-      ? await Saisie.find({ _id: { $in: aRelire }, clientId }).select("-chantiers.photos").lean() : [];
-    const saisies = garde.concat(relues.filter(s => String(s.date || "").startsWith(mois))).sort(_tri);
-    // Enregistrement de la copie en arrière-plan : ne retarde pas la réponse, un échec est sans conséquence
-    SaisieLegere.updateOne({ _id: cle }, { $set: { clientId, mois, saisies, majLe: new Date() } }, { upsert: true })
-      .catch(e => console.error("[saisies légères]", cle, e.message));
-    return saisies;
+    if (aRelire.length) {
+      (await Saisie.find({ _id: { $in: aRelire }, clientId }).select("-chantiers.photos").lean())
+        .forEach(s => { const m = String(s.date || "").slice(0, 7); if (m >= de && m <= a) bloc(m).relues.push(s); });
+    }
+    const tout = [];
+    [...parMois.keys()].sort().forEach(m => {
+      const b = parMois.get(m), saisies = b.garde.concat(b.relues).sort(_tri);
+      tout.push(...saisies);
+      if (!b.relire && !b.relues.length && b.garde.length === b.connues.size) return;   // copie déjà à jour
+      // Enregistrement de la copie en arrière-plan : ne retarde pas la réponse, un échec est sans conséquence
+      const cle = clientId + "|" + m;
+      SaisieLegere.updateOne({ _id: cle }, { $set: { clientId, mois: m, saisies, majLe: new Date() } }, { upsert: true })
+        .catch(e => console.error("[saisies légères]", cle, e.message));
+    });
+    return tout;
   } catch (e) {
     console.error("[saisies légères] lecture directe :", e.message);
-    return _direct(clientId, mois);
+    return _direct(clientId, de, a);
   }
 }
 
-/* Saisies d'une année entière, sans photos */
+/* Saisies d'un mois ("YYYY-MM") */
+export async function lireMoisSansPhotos(clientId, mois) {
+  if (_estMois(mois)) return lirePeriodeSansPhotos(clientId, mois, mois);
+  return Saisie.find({ clientId, date: { $regex: `^${mois}` } }).sort({ date: 1, salarieNom: 1 }).select("-chantiers.photos").lean();
+}
+
+/* Saisies d'une année entière */
 export async function lireAnneeSansPhotos(clientId, annee) {
-  const mois = Array.from({ length: 12 }, (_, i) => annee + "-" + String(i + 1).padStart(2, "0"));
-  return (await Promise.all(mois.map(m => lireMoisSansPhotos(clientId, m)))).flat();
+  return lirePeriodeSansPhotos(clientId, annee + "-01", annee + "-12");
+}
+
+/* Toutes les saisies du client */
+export async function lireToutSansPhotos(clientId) {
+  return lirePeriodeSansPhotos(clientId, "0000-00", "9999-99");
 }

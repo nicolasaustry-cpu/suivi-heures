@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import dotenv from "dotenv";
 import cors from "cors";
 import path from "path";
+import zlib from "zlib";
 import { fileURLToPath } from "url";
 import authRoutes   from "./routes/auth.js";
 import dataRoutes   from "./routes/data.js";
@@ -36,6 +37,27 @@ const __dirname  = path.dirname(__filename);
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));   // notes avec photos compressées (3 max ≈ 1,5 Mo)
 app.use(express.static(path.join(__dirname, "../public")));
+
+/* Réponses de l'API compressées (gzip) : un planning d'un an ou un mois d'heures pèse 10 à 20 fois
+   moins lourd à télécharger. Petites réponses et très gros envois (photos) : inchangés. */
+app.use("/api", (req, res, next) => {
+  if (!/\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) return next();
+  const json = res.json.bind(res);
+  res.json = function (corps) {
+    const texte = JSON.stringify(corps);
+    if (typeof texte !== "string" || texte.length < 2048 || texte.length > 15e6) return json(corps);
+    zlib.gzip(Buffer.from(texte), { level: 5 }, (err, z) => {
+      if (res.headersSent) return;
+      if (err) return json(corps);
+      res.vary("Accept-Encoding");
+      if (!res.get("Content-Type")) res.set("Content-Type", "application/json; charset=utf-8");
+      res.set("Content-Encoding", "gzip");
+      res.send(z);
+    });
+    return res;
+  };
+  next();
+});
 
 app.use("/api/auth",    authRoutes);
 app.use("/api/data",    dataRoutes);

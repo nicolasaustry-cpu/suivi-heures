@@ -13,4 +13,7 @@ const donneesSchema = new mongoose.Schema({
   updatedAt:    { type: Date,   default: Date.now }
 });
 
+// Contrôle « code accès mobile déjà utilisé » et connexions mobiles : sans relire toutes les entreprises
+donneesSchema.index({ "entreprise.codeEmploye": 1 });
+
 export default mongoose.model("Donnees", donneesSchema);

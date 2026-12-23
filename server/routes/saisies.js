@@ -5,7 +5,7 @@ import OrdreMobile from "../models/ordremobile.js";
 import Licence from "../models/licence.js";
 import AgendaRdv from "../models/agenda.js";
 import Henrri from "../models/henrri.js";
-import { lireMoisSansPhotos, lireAnneeSansPhotos } from "../services/saisiesLegeres.js";
+import { lireMoisSansPhotos, lireAnneeSansPhotos, lirePeriodeSansPhotos, lireToutSansPhotos } from "../services/saisiesLegeres.js";
 import "../../public/assets/exclusions.js";   // règle des temps exclus, partagée avec les pages (globalThis.Exclusions)
 
 const router = express.Router();
@@ -1819,6 +1819,47 @@ router.get("/agrege/:annee", verifyToken, async (req, res) => {
       for (const n of Object.keys(mois[ym].realParChantier)) mois[ym].realParChantier[n] = r2(mois[ym].realParChantier[n]);
     }
     res.json({ ok: true, annee, mois });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err.message });
+  }
+});
+
+/* ── Heures réalisées de plusieurs mois, en un seul appel (Prévisionnel) ──
+   GET /api/saisies/heures?de=2025-11&a=2027-02
+   Seulement ce qui sert aux calculs : salarié, date, chantier, durées, exclusion. Ni photos, ni notes.
+   ⚠ Déclarée avant « /:mois », comme les routes ci-dessus. */
+router.get("/heures", verifyToken, async (req, res) => {
+  try {
+    const de = String(req.query.de || ""), a = String(req.query.a || "");
+    if (!/^\d{4}-\d{2}$/.test(de) || !/^\d{4}-\d{2}$/.test(a)) return res.status(400).json({ ok: false, message: "période invalide" });
+    const saisies = (await lirePeriodeSansPhotos(req.user.clientId, de, a)).map(s => ({
+      salarieId: s.salarieId, salarieNom: s.salarieNom, date: s.date,
+      chantiers: (s.chantiers || []).map(c => {
+        const x = { nom: c.nom, dureeMin: c.dureeMin };
+        if (c.deplacement) x.deplacement = c.deplacement;
+        if (c.isPrevisionnel === false) x.isPrevisionnel = false;
+        if (c.motifExclu) x.motifExclu = c.motifExclu;
+        return x;
+      })
+    }));
+    res.json({ ok: true, saisies });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err.message });
+  }
+});
+
+/* ── Minutes réalisées par mois et par chantier, tous mois confondus (infobulle du Prévisionnel) ──
+   → { ok, mois: { "2026-07": { "NOM CHANTIER": minutes } } } */
+router.get("/heures-par-chantier", verifyToken, async (req, res) => {
+  try {
+    const mois = {};
+    (await lireToutSansPhotos(req.user.clientId)).forEach(s => (s.chantiers || []).forEach(c => {
+      const nom = String(c.nom || "").trim().toUpperCase(), ym = String(s.date || "").slice(0, 7);
+      if (!nom || ym.length < 7) return;
+      const m = mois[ym] || (mois[ym] = {});
+      m[nom] = (m[nom] || 0) + (Number(c.dureeMin) || 0);
+    }));
+    res.json({ ok: true, mois });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }

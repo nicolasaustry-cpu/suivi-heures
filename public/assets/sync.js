@@ -14,7 +14,7 @@
 const SYNC = (() => {
 
   // Version visible (pour savoir ce qui tourne réellement en ligne)
-  const VERSION = 'v2026.12.05-sync13';
+  const VERSION = 'v2026.12.23-sync14';
 
   const API = '';
   let _token    = null;
@@ -344,6 +344,13 @@ const SYNC = (() => {
         } catch (e) {}
       }
 
+      // Navigateur neuf ou vidé, serveur rempli : la copie locale vide n'est jamais prioritaire
+      if (aDesDonneesServeur && !_modeAdmin && copieVide(construirePayload())) {
+        clearTimeout(_syncTimer); _syncTimer = null;
+        _pendingSave = false;
+        try { localStorage.removeItem('syncDirty'); } catch (e) {}
+      }
+
       // Cas 1 : une modification locale attend d'être poussée → on garde le local
       // (il est plus récent et sera envoyé au serveur). Pas d'écrasement.
       if (_pendingSave && !_modeAdmin) {
@@ -355,7 +362,7 @@ const SYNC = (() => {
       // Cas 2 : le local a des données, le serveur est vide, même client, hors admin
       // → première synchronisation : on pousse le local vers le serveur.
       if (aDesDonneesLocales && !aDesDonneesServeur && !_modeAdmin && localClientId === _clientId) {
-        await sauvegarderTout();
+        await sauvegarderTout(true);
         afficherNotif('✔ Données synchronisées', '#16a34a');
         window.dispatchEvent(new Event(evt));
         return;
@@ -397,6 +404,7 @@ const SYNC = (() => {
       ecrireLocalSansDeclencher('notesChantiersdata', JSON.stringify(serveur.notesChantiers || {}));
       ecrireLocalSansDeclencher('coordonneesChantiersdata', JSON.stringify(serveur.coordonneesChantiers || {}));
       window.dispatchEvent(new Event(evt));
+      return true;                               // données locales remplacées par celles du serveur
     } catch {
       console.warn('Impossible de charger les données du serveur');
     }
@@ -542,7 +550,7 @@ const SYNC = (() => {
       _cleOk(k);
       const b = base[k], l = local[k];
       if (!Object.prototype.hasOwnProperty.call(base, k)) out.set[prefixe + k] = l;
-      else if (_stable(b) === _stable(l)) return;
+      else if (b === l || JSON.stringify(b) === JSON.stringify(l) || _stable(b) === _stable(l)) return;
       else if (profondeur > 1 && _estObj(b) && _estObj(l)) diffObjet(b, l, profondeur - 1, prefixe + k + '.', out);
       else out.set[prefixe + k] = l;
     });
@@ -594,6 +602,7 @@ const SYNC = (() => {
     }
   }
 
+  /* Données locales complètes + modifications faites depuis la dernière version du serveur */
   function construirePayload() {
     const p = {
       // Client auquel APPARTIENNENT ces données (revérifié côté serveur).
@@ -608,9 +617,25 @@ const SYNC = (() => {
     if (fusion) p.fusion = fusion;
     return p;
   }
+  /* Copie locale sans aucun salarié ni aucune heure, et jamais comparée au serveur : navigateur neuf ou
+     vidé. Elle ne doit JAMAIS partir : elle remplacerait tout le planning par du vide. */
+  function copieVide(p) {
+    return !p.fusion && !(p.salaries || []).length && !Object.keys(p.heures || {}).length;
+  }
+  /* Ce qui part réellement : les seules cases modifiées (quelques octets au lieu de tout le planning,
+     1 à 3 Mo). Sans base de comparaison valide : envoi complet, comme avant. Si le serveur ne peut
+     pas appliquer l'envoi allégé, il réclame l'envoi complet (completRequis) et n'enregistre rien. */
+  function envoiAllege(p) {
+    if (!p.fusion) return p;
+    return { clientIdAttendu: p.clientIdAttendu, allege: true, codeEmploye: (p.entreprise && p.entreprise.codeEmploye) || '', fusion: p.fusion };
+  }
+  function fusionVide(f) {
+    const vide = x => !Object.keys(x.set).length && !x.unset.length;
+    return !!f && vide(f.entreprise) && vide(f.heures) && vide(f.previsionnel) && vide(f.salaries) && !f.chantiers.add.length && !f.chantiers.remove.length;
+  }
 
   /* Renvoie true si le serveur a confirmé l'enregistrement. */
-  async function sauvegarderTout() {
+  async function sauvegarderTout(complet) {      // complet === true : tout envoyer, même sans modification
     if (_modeAdmin) return false;          // admin = lecture seule
     if (!_token) return false;
     if (!identiteCoherente()) {      // anti-mélange : client changé dans un autre onglet
@@ -621,12 +646,19 @@ const SYNC = (() => {
     _syncTimer = null;
     try {
       const payload = construirePayload();
-      const res = await fetch(API + '/api/data', {
+      if (copieVide(payload) && !_versionServeur) return false;
+      const envoyer = corps => fetch(API + '/api/data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + _token },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(corps)
       });
-      if (res.ok) {
+      let ok = complet !== true && fusionVide(payload.fusion);          // rien n'a changé depuis le dernier envoi : aucun appel
+      if (!ok) {
+        let res = await envoyer(complet === true ? payload : envoiAllege(payload));
+        if (res.status === 422) res = await envoyer(payload);
+        ok = res.ok;
+      }
+      if (ok) {
         // Ce qui vient d'être envoyé devient la nouvelle base : le prochain envoi
         // ne contiendra que les modifications faites APRÈS celui-ci.
         memoriserBase(payload);
@@ -652,7 +684,9 @@ const SYNC = (() => {
     // le serveur accepte ce repli via req.body._token.
     if (navigator.sendBeacon) {
       try {
-        const corps = JSON.stringify(Object.assign({ _token: _token }, construirePayload()));
+        const p = construirePayload();
+        if (copieVide(p) && !_versionServeur) return;
+        const corps = JSON.stringify(Object.assign({ _token: _token }, envoiAllege(p)));
         const blob  = new Blob([corps], { type: 'application/json' });
         if (navigator.sendBeacon(API + '/api/data', blob)) { _pendingSave = false; return; }
       } catch (e) {}
@@ -662,7 +696,7 @@ const SYNC = (() => {
       fetch(API + '/api/data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + _token },
-        body: JSON.stringify(construirePayload()),
+        body: JSON.stringify(envoiAllege(construirePayload())),
         keepalive: true
       }).then(() => { _pendingSave = false; try { localStorage.removeItem('syncDirty'); } catch (e) {} }).catch(() => {});
     } catch {}
@@ -1467,6 +1501,8 @@ const SYNC = (() => {
     ouvrirModalConnexion, fermerModalConnexion, validerModalConnexion,
     rafraichirMenu: () => { construireMenuLateral(); },
     suivreServeur,
+    // Relit les données du serveur sans recharger la page (événement « donnees-actualisees ») ; true si relues
+    actualiser: () => chargerDonnees({ actualisation: true }),
     estConnecte: () => !!_token,
     aSauvegardeEnAttente: () => !!_pendingSave,
     estAdmin:    () => _modeAdmin,
