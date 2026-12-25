@@ -584,7 +584,10 @@ const COPIE_RAPPELS = (process.env.MAIL_COPIE_RAPPELS ?? "contact@volitis.net").
 // (menu Contrat › Tarifs › Commander), signature du contrat en ligne, virement.
 // La commande doit partir de l'espace connecté pour être rattachée au compte d'essai.
 // « Répondre » écrit à Volitis.
-export async function envoyerMailRappelFinEssai({ email, nomClient, code, dateExpiration, garage = false }) {
+// Si le client est rattaché à un prescripteur ayant un e-mail (prescripteurEmail),
+// celui-ci reçoit ensuite une copie dans un envoi SÉPARÉ : une adresse erronée
+// chez le prescripteur n'empêche jamais le rappel d'arriver au client.
+export async function envoyerMailRappelFinEssai({ email, nomClient, code, dateExpiration, garage = false, prescripteurNom = "", prescripteurEmail = "" }) {
   const appUrl = (process.env.APP_URL || "https://suivi-heures.volitis.net").replace(/\/+$/, "");
   const fin  = _fmtDate(dateExpiration);
   const nom  = (nomClient || "").trim();
@@ -641,13 +644,41 @@ export async function envoyerMailRappelFinEssai({ email, nomClient, code, dateEx
     `Une question sur les formules, le contrat ou le paramétrage ? Répondez simplement à ce message.\n\n` +
     `Merci de votre confiance, et à très bientôt.\n\nBien cordialement,\nNicolas Austry\nVolitis – Suiv'Heures`;
 
-  return _envoyerResend({
+  const sujet = `Votre essai Suiv'Heures se termine le ${fin} : comment confirmer votre abonnement`;
+  const ok = await _envoyerResend({
     to: email,
-    subject: `Votre essai Suiv'Heures se termine le ${fin} : comment confirmer votre abonnement`,
+    subject: sujet,
     html: _gabarit("Votre essai se termine le " + fin, corps),
     text,
     bcc: COPIE_RAPPELS
   });
+
+  // Copie au prescripteur rattaché (jamais bloquante pour le rappel du client)
+  const presEmail = (prescripteurEmail || "").trim();
+  if (ok && presEmail && presEmail.toLowerCase() !== (email || "").trim().toLowerCase()) {
+    const client  = nom || code;
+    const presNom = (prescripteurNom || "").trim();
+    const intro = `
+    <div style="background:#fff7e6;border:1px solid #f59e0b;border-radius:10px;padding:14px 16px;margin:0 0 20px;font-size:14px;line-height:1.6;color:#334155;">
+      Bonjour${presNom ? " " + _esc(presNom) : ""},<br>
+      L'essai Suiv'Heures de votre client <b>${_esc(client)}</b> se termine le <b>${_esc(fin)}</b>.
+      Voici, pour information, le mail que nous venons de lui envoyer. Un mot de votre part peut l'aider à se décider.
+    </div>`;
+    try {
+      await _envoyerResend({
+        to: presEmail,
+        subject: `Copie : l'essai Suiv'Heures de ${client} se termine le ${fin}`,
+        html: _gabarit("L'essai de votre client se termine le " + fin, intro + corps),
+        text: `Bonjour${presNom ? " " + presNom : ""},\n\n` +
+          `L'essai Suiv'Heures de votre client ${client} se termine le ${fin}.\n` +
+          `Voici, pour information, le mail que nous venons de lui envoyer. Un mot de votre part peut l'aider à se décider.\n\n` +
+          `----------------------------------------\n\n` + text
+      });
+    } catch (err) {
+      console.warn("Copie du rappel de fin d'essai au prescripteur non envoyée : " + err.message);
+    }
+  }
+  return ok;
 }
 
 // ════════════════ RAPPEL DE RENOUVELLEMENT (J-45) ════════════════

@@ -1,5 +1,6 @@
 import cron from "node-cron";
 import Licence from "../models/licence.js";
+import Prescripteur from "../models/prescripteur.js";
 import { envoyerMailRappelFinEssai } from "../services/mail.js";
 
 /* ───────────────────────────────────────────────────────────────
@@ -16,6 +17,9 @@ import { envoyerMailRappelFinEssai } from "../services/mail.js";
    reçoit donc pas de second rappel (vider le champ pour le relancer).
    Un essai déjà à moins de 15 jours au premier passage du job reçoit
    le rappel ce jour-là (rattrapage), sauf s'il expire dans moins de 2 jours.
+
+   Si le client est rattaché à un prescripteur actif dont l'e-mail est
+   renseigné dans l'admin, ce prescripteur reçoit une copie du rappel.
    ─────────────────────────────────────────────────────────────── */
 
 const JOURS_AVANT = 15;
@@ -23,6 +27,19 @@ const JOURS_MIN   = 2;    // trop tard pour un rappel utile en dessous
 const JOUR_MS     = 24 * 60 * 60 * 1000;
 
 let _enCours = false;
+
+// Prescripteur à mettre en copie, ou null. Une erreur ici ne bloque pas le rappel du client.
+async function prescripteurEnCopie(licence) {
+  const id = (licence.prescripteur || "").trim().toUpperCase();
+  if (!id) return null;
+  try {
+    const p = await Prescripteur.findOne({ identifiant: id, actif: true }).select("nom email");
+    return p && (p.email || "").trim() ? p : null;
+  } catch (err) {
+    console.warn("Prescripteur " + id + " non lu pour la copie du rappel : " + err.message);
+    return null;
+  }
+}
 
 export async function envoyerRappelsFinEssai() {
   if (_enCours) return { envoyes: 0, erreurs: 0 };
@@ -40,9 +57,11 @@ export async function envoyerRappelsFinEssai() {
     for (const l of licences) {
       try {
         const garage = !!(l.get("options") || {}).garage;
+        const presc  = await prescripteurEnCopie(l);
         const ok = await envoyerMailRappelFinEssai({
           email: l.email, nomClient: l.nomClient, code: l.codeClient,
-          dateExpiration: l.dateExpiration, garage
+          dateExpiration: l.dateExpiration, garage,
+          prescripteurNom: presc?.nom || "", prescripteurEmail: presc?.email || ""
         });
         if (ok) {
           await Licence.updateOne({ _id: l._id }, { $set: { rappelFinEssai: new Date() } });
