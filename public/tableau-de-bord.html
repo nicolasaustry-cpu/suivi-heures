@@ -469,10 +469,10 @@
       <span class="tdb-titre">Notes en cours</span>
       <a class="tdb-lien" href="notes.html">Notes →</a>
     </div>
-    <div class="tdb-val alerte" id="notes-nb">7</div>
-    <div class="tdb-lbl">non traitées sur <span id="notes-tot">23</span> créées</div>
-    <div class="tdb-barre"><i id="notes-barre" style="width:70%;background:#0f3a8a"></i></div>
-    <div class="tdb-second" id="notes-detail">3 avec photo · la plus ancienne, 9 jours</div>
+    <div class="tdb-val alerte" id="notes-nb">—</div>
+    <div class="tdb-lbl">non traitées sur <span id="notes-tot">—</span> créées</div>
+    <div class="tdb-barre"><i id="notes-barre" style="width:0;background:#0f3a8a"></i></div>
+    <div class="tdb-second" id="notes-detail"></div>
   </section>
 
   <!-- ────── Déplacements (licence Plus uniquement : nécessite la saisie mobile) ────── -->
@@ -482,9 +482,9 @@
       <span class="tdb-titre">Déplacements</span>
       <a class="tdb-lien" href="rapports.html">Rapports →</a>
     </div>
-    <div class="tdb-val" id="depl-ratio">1,41</div>
+    <div class="tdb-val" id="depl-ratio">—</div>
     <div class="tdb-lbl">trajets par chantier</div>
-    <div class="tdb-second" id="depl-temps">31 min par chantier</div>
+    <div class="tdb-second" id="depl-temps"></div>
     <div class="tdb-spark" id="depl-spark"></div>
     <div class="tdb-lbl">six derniers mois</div>
   </section>
@@ -1468,7 +1468,12 @@ function hVendablesMois(annee, mois){
    exclues » basculent donc sur les heures PLANIFIÉES (issues du
    Planning, disponible dès le Standard) : même lecture, autre source. */
 function tdbEstPlus() {
-  return !!(typeof SYNC !== 'undefined' && SYNC.estPlus && SYNC.estPlus());
+  /* Au chargement, la page se calcule AVANT que sync.js ait lu la licence :
+     getType() vaut encore null. On prend alors le type mémorisé dans le
+     navigateur, sinon un client Plus voit d'abord ses heures planifiées. */
+  const type = (typeof SYNC !== 'undefined' && SYNC.getType && SYNC.getType())
+            || localStorage.getItem('syncType');
+  return type === 'plus';
 }
 function tdbAdapterTextesLicence() {
   const plus = tdbEstPlus();
@@ -1568,7 +1573,9 @@ function tdbAnneeSurvol(evt, i) {
   );
 }
 
+let _tdbAnneeNo = 0;
 async function tdbChargerAnnee() {
+  const no = ++_tdbAnneeNo;
   const now = new Date(), an = now.getFullYear();
   const NOMS = ['janv.','févr.','mars','avril','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
   const plus = tdbEstPlus();
@@ -1576,6 +1583,7 @@ async function tdbChargerAnnee() {
      Standard : pas de saisie mobile → planifié lu en local (Planning),
      même source que les vignettes Charge hebdomadaire / Semaine. */
   const mois = plus ? await tdbAgregeAnnee(an) : null;
+  if (no !== _tdbAnneeNo) return;   // un calcul plus récent est lancé
   const planifieSur = plus ? null : tdbPlanifie();
 
   const serie = [];
@@ -1783,7 +1791,9 @@ function tdbVqSurvol(evt, i) {
 }
 function tdbVqCacher() { tdbTooltipCacher(); }
 
+let _tdbVqNo = 0;
 async function tdbChargerVenteQualite() {
+  const no = ++_tdbVqNo;
   const now = new Date(), an = now.getFullYear();
   const NOMS = ['janv.','févr.','mars','avril','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
   const exclusions = tdbExclusionsAnnee(an);
@@ -1792,6 +1802,7 @@ async function tdbChargerVenteQualite() {
      Standard : pas de réalisé → « vendu » devient le planifié (Planning),
      net des mêmes exclusions (déjà lues en local, indépendant de la licence). */
   const mois = plus ? await tdbAgregeAnnee(an) : null;   // même cache que la vignette Année : aucun appel supplémentaire
+  if (no !== _tdbVqNo) return;   // un calcul plus récent est lancé
   const planifieSur = plus ? null : tdbPlanifie();
 
   const serie = [];
@@ -1866,15 +1877,19 @@ async function tdbChargerVenteQualite() {
                                         deplacementMin, parChantier } } } */
 const _tdbAgrege = {};
 function tdbAgregeAnnee(an) {
-  if (_tdbAgrege[an]) return _tdbAgrege[an];
   const token = (typeof SYNC !== 'undefined' && SYNC.getToken && SYNC.getToken())
              || localStorage.getItem('syncToken');
-  _tdbAgrege[an] = (!token ? Promise.resolve({}) :
+  if (!token) return Promise.resolve({});
+  /* Cache propre à la session (jeton) ; un échec n'est jamais conservé. */
+  const cle = an + '|' + token;
+  if (_tdbAgrege[cle]) return _tdbAgrege[cle];
+  const echec = function () { delete _tdbAgrege[cle]; return {}; };
+  _tdbAgrege[cle] =
     fetch('/api/saisies/agrege/' + an, { headers: { 'Authorization': 'Bearer ' + token } })
       .then(function (r) { return r.json(); })
-      .then(function (j) { return (j && j.ok) ? (j.mois || {}) : {}; })
-      .catch(function () { return {}; }));
-  return _tdbAgrege[an];
+      .then(function (j) { return (j && j.ok) ? (j.mois || {}) : echec(); })
+      .catch(echec);
+  return _tdbAgrege[cle];
 }
 /* Agrégat d'un mois, quelle que soit son année. */
 function tdbMoisVide() { return { heures: 0, interventions: 0, trajets: 0, deplacementMin: 0, parChantier: {} }; }
@@ -2192,24 +2207,8 @@ function tdbDonneesExemple() {
     { nom:'Client 12', devis:40, real:53.6, pct:134, m1:false }, { nom:'Terrassement nord', devis:120, real:141.6, pct:118, m1:true },
     { nom:'Client 27', devis:25, real:26, pct:104, m1:false } ]});
   tdbVignetteHnv({ heures:22, creneaux:9, heuresMois:908 });
-  tdbGraphVenteQualite({ mois: [
-    { cle:'janv.', vend:800, vendu:740, exclu:60, motifsMois:{ 'SAV':40, 'Temps non affecté':20 } },
-    { cle:'févr.', vend:760, vendu:705, exclu:45, motifsMois:{ 'SAV':30, 'Fournisseur':15 } },
-    { cle:'mars',  vend:840, vendu:790, exclu:38, motifsMois:{ 'SAV':25, 'Temps non affecté':13 } },
-    { cle:'avril', vend:820, vendu:760, exclu:70, motifsMois:{ 'SAV':45, 'Visite client':15, 'Temps non affecté':10 } },
-    { cle:'mai',   vend:790, vendu:735, exclu:55, motifsMois:{ 'SAV':35, 'Fournisseur':20 } },
-    { cle:'juin',  vend:810, vendu:0,   exclu:0,  motifsMois:{} },
-    { cle:'juil.', vend:600, vendu:0,   exclu:0,  motifsMois:{} },
-    { cle:'août',  vend:400, vendu:0,   exclu:0,  motifsMois:{} },
-    { cle:'sept.', vend:820, vendu:0,   exclu:0,  motifsMois:{} },
-    { cle:'oct.',  vend:830, vendu:0,   exclu:0,  motifsMois:{} },
-    { cle:'nov.',  vend:800, vendu:0,   exclu:0,  motifsMois:{} },
-    { cle:'déc.',  vend:700, vendu:0,   exclu:0,  motifsMois:{} }
-  ]});
-  if (tdbEstPlus()) {
-    tdbVignetteNotes({ enCours:7, total:23, detail:'3 avec photo · la plus ancienne, 9 jours' });
-    tdbVignetteDeplacements({ parChantier:1.41, minutesParChantier:31, historique:[26,28,25,29,27,31] });
-  }
+  /* Vendables/vendues/exclues, Notes et Déplacements : pas d'exemple, ils
+     resteraient visibles pendant l'attente du serveur. */
 }
 
 /* ── Rafraîchissement après la synchronisation ────────────────────────
