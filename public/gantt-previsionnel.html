@@ -127,7 +127,8 @@
     <span><span class="sw" style="background:#16a34a;"></span>≤ 90 %</span>
     <span><span class="sw" style="background:#f59e0b;"></span>90–100 %</span>
     <span><span class="sw" style="background:#dc2626;"></span>&gt; 100 %</span>
-    <span style="margin-left:8px;">Barres = valeur / prévu par chantier · ligne du bas = charge du mois / heures vendables</span>
+    <span><span class="sw" style="background:#64748b;"></span>Mois sans heures prévues</span>
+    <span style="margin-left:8px;">Barres = valeur / prévu par chantier · ligne du bas = charge du mois des chantiers affichés / heures vendables</span>
   </div>
 
   <div class="gantt-scroll">
@@ -164,6 +165,7 @@
 
   function token() { return localStorage.getItem('syncToken') || ''; }
 
+  var HORS_PREVU = '#64748b';   // heures sur un mois où le chantier n'a pas d'heures prévues
   function coulRatio(ratio) {
     if (ratio > 1.0) return '#dc2626';
     if (ratio > 0.9) return '#f59e0b';
@@ -174,11 +176,21 @@
     return Object.keys(data).map(Number).filter(function (a) { return !isNaN(a); }).sort(function (a, b) { return a - b; });
   }
 
-  function prevuMois(nomUp, y, m) {
+  /* Seules comptent les lignes saisies au prévisionnel (ou importées des devis).
+     Les lignes remontées du planning (jaunes) ou du mobile (bleues) sont ignorées.
+     Client garagiste : son prévisionnel vient entièrement du planning, on garde tout. */
+  var estGarage = false;
+  try { estGarage = !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).garage; } catch (e) {}
+  function lignesPrev(y, m) {
     var dm = data[y] && data[y][m];
-    if (!dm || !dm.chantiers) return 0;
+    if (!dm || !Array.isArray(dm.chantiers)) return [];
+    return dm.chantiers.filter(function (ch) {
+      return ch && (estGarage || (!ch._depuisPlanning && !ch._depuisMobile));
+    });
+  }
+  function prevuMois(nomUp, y, m) {
     var tot = 0;
-    dm.chantiers.forEach(function (ch) { if (up(ch.client) === nomUp) tot += parseFloat(ch.hPrevues) || 0; });
+    lignesPrev(y, m).forEach(function (ch) { if (up(ch.client) === nomUp) tot += parseFloat(ch.hPrevues) || 0; });
     return tot;
   }
   function planifMois(nomUp, y, m) {
@@ -263,13 +275,18 @@
   }
 
   function chantiersPourCols(cols) {
-    var set = {};
+    /* Chantiers saisis au prévisionnel, quel que soit le mois : un chantier prévu en
+       septembre et encore planifié en décembre reste affiché en décembre. */
+    var saisis = {}, set = {};
+    anneesPresentes().forEach(function (y) {
+      for (var m = 0; m < 12; m++) lignesPrev(y, m).forEach(function (ch) { saisis[up(ch.client)] = true; });
+    });
     cols.forEach(function (c) {
       var dm = data[c.y] && data[c.y][c.m];
-      if (!dm || !dm.chantiers) return;
+      if (!dm || !Array.isArray(dm.chantiers)) return;
       dm.chantiers.forEach(function (ch) {
-        var nom = up(ch.client);
-        if (nom && nom !== 'ABSENCE') set[nom] = true;
+        var nom = up(ch && ch.client);
+        if (nom && nom !== 'ABSENCE' && saisis[nom]) set[nom] = true;
       });
     });
     return Object.keys(set).sort();
@@ -286,10 +303,7 @@
         if (key < borneDu || key > borneAu) continue;
         var actif = vendablesMois(y, m) > 0 || planifMoisTous(y, m);
         if (!actif) {
-          var dm = data[y] && data[y][m];
-          if (dm && dm.chantiers) {
-            actif = dm.chantiers.some(function (ch) { return (parseFloat(ch.hPrevues) || 0) > 0; });
-          }
+          actif = lignesPrev(y, m).some(function (ch) { return (parseFloat(ch.hPrevues) || 0) > 0; });
         }
         if (actif) cols.push({ y: y, m: m });
       }
@@ -311,6 +325,7 @@
     var fill, w, coulTxt, num;
     if (loading) { fill = '#e2e6ec'; w = 0; coulTxt = '#94a3b8'; num = '…'; }
     else if (v <= 0) { fill = '#cbd2dc'; w = 0; coulTxt = '#94a3b8'; num = '0h'; }
+    else if (!(prevu > 0)) { fill = HORS_PREVU; w = 100; coulTxt = '#475569'; num = r(v) + 'h'; }
     else { fill = coulRatio(ratio); w = Math.min(ratio, 1) * 100; coulTxt = '#475569'; num = r(v) + 'h'; }
     var dn = (up(nomUp) || '').replace(/"/g, '&quot;');
     return '<td class="col-mois ' + classe + '" data-nom="' + dn + '" data-y="' + y + '" data-m="' + m + '">'
@@ -320,7 +335,7 @@
 
   function celluleTotal(sp, sv, svConnu, mNom) {
     var ratio = sp > 0 ? sv / sp : (sv > 0 ? 2 : 0);
-    var fill = sv > 0 ? coulRatio(ratio) : '#cbd2dc';
+    var fill = sv > 0 ? (sp > 0 ? coulRatio(ratio) : HORS_PREVU) : '#cbd2dc';
     var w = sv > 0 ? Math.min(ratio, 1) * 100 : 0;
     var pct = sp > 0 && svConnu ? r(ratio * 100) + '%' : '—';
     var num = svConnu ? r(sv) + 'h' : '…';
