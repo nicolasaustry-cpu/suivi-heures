@@ -271,15 +271,18 @@
     var mois = y + '-' + pad2(m + 1);
     var c = _cacheReal[mois];
     if (c && c.status === 'done') return (c.parCh[nomUp] || 0) / 60;
-    return null;
+    return _realTous ? 0 : null;   // mois sans aucune saisie
   }
 
   function chantiersPourCols(cols) {
-    /* Chantiers saisis au prévisionnel, quel que soit le mois : un chantier prévu en
+    /* Chantiers ayant des heures au prévisionnel, quel que soit le mois (une ligne sans
+       heures n'a rien à comparer : elle n'est pas affichée) : un chantier prévu en
        septembre et encore planifié en décembre reste affiché en décembre. */
     var saisis = {}, set = {};
     anneesPresentes().forEach(function (y) {
-      for (var m = 0; m < 12; m++) lignesPrev(y, m).forEach(function (ch) { saisis[up(ch.client)] = true; });
+      for (var m = 0; m < 12; m++) lignesPrev(y, m).forEach(function (ch) {
+        if (estGarage || (parseFloat(ch.hPrevues) || 0) > 0) saisis[up(ch.client)] = true;
+      });
     });
     cols.forEach(function (c) {
       var dm = data[c.y] && data[c.y][c.m];
@@ -412,32 +415,25 @@
     g.innerHTML = h;
   }
 
+  /* Un seul appel : minutes réalisées par mois et par chantier, tous mois confondus. */
+  var _realTous = false, _realEnCours = null;
   function chargerReal() {
+    if (_realTous || _realEnCours) return;
     var tk = token();
-    var cols = colonnesActives();
-    var moisSet = {};
-    cols.forEach(function (c) { moisSet[c.y + '-' + pad2(c.m + 1)] = true; });
-    var moisList = Object.keys(moisSet);
-    if (!tk) { moisList.forEach(function (mo) { _cacheReal[mo] = { status: 'error', parCh: {} }; }); render(); return; }
-    Promise.all(moisList.map(function (mois) {
-      if (_cacheReal[mois]) return Promise.resolve();
-      var e = { status: 'loading', parCh: {} };
-      _cacheReal[mois] = e;
-      return fetch('/api/saisies/' + mois + '?sansPhotos=1', { headers: { 'Authorization': 'Bearer ' + tk } })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          if (d && d.ok && Array.isArray(d.saisies)) {
-            d.saisies.forEach(function (s) {
-              (s.chantiers || []).forEach(function (c) {
-                var nom = up(c.nom); if (!nom) return;
-                e.parCh[nom] = (e.parCh[nom] || 0) + (parseFloat(c.dureeMin) || 0);
-              });
-            });
-            e.status = 'done';
-          } else e.status = 'error';
-        })
-        .catch(function () { e.status = 'error'; });
-    })).then(function () { render(); });
+    if (!tk) return;
+    _realEnCours = fetch('/api/saisies/heures-par-chantier', { headers: { 'Authorization': 'Bearer ' + tk } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) return;
+        Object.keys(d.mois || {}).forEach(function (mois) {
+          var parCh = {};
+          Object.keys(d.mois[mois]).forEach(function (n) { var c = up(n); parCh[c] = (parCh[c] || 0) + (parseFloat(d.mois[mois][n]) || 0); });
+          _cacheReal[mois] = { status: 'done', parCh: parCh };
+        });
+        _realTous = true;
+      })
+      .catch(function () {})
+      .then(function () { _realEnCours = null; render(); });
   }
 
   var inpDu = document.getElementById('periode-debut');
@@ -533,17 +529,17 @@
       txt + '</div>';
   }
   function gtipHTML(nomUp, y, m) {
-    var cols = colonnesActives();
     var estPlanif = (metrique === 'planif');
-    var devisTot = 0, planTot = 0, realTot = 0, realConnu = true;
-    cols.forEach(function (c) {
-      devisTot += prevuMois(nomUp, c.y, c.m);
-      planTot  += planifMois(nomUp, c.y, c.m);
-      if (!estPlanif) {
-        var rr = realMois(nomUp, c.y, c.m);
-        if (rr === null) realConnu = false; else realTot += rr;
-      }
+    /* « Totalité du chantier » : tous les mois, y compris hors de la période affichée. */
+    var devisTot = 0, planTot = 0, realTot = 0, realConnu = _realTous;
+    anneesPresentes().forEach(function (a) {
+      for (var k = 0; k < 12; k++) devisTot += prevuMois(nomUp, a, k);
     });
+    for (var cle in heures) {
+      var hv = heures[cle];
+      if (hv && hv.chantier && up(hv.chantier) === nomUp) planTot += parseFloat(hv.heures) || 0;
+    }
+    for (var mo in _cacheReal) realTot += ((_cacheReal[mo].parCh || {})[nomUp] || 0) / 60;
     var hh = function (x) { return r(x) + ' h'; };
     var html = '<div style="font-weight:600;margin-bottom:2px;">' + nomUp + ' — ' + MOIS[m] + ' ' + y + '</div>';
     html += gtipTitre('Mois en cours') +
