@@ -9,6 +9,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.0/dist/jspdf.plugin.autotable.min.js"></script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&display=swap">
   <style>
 
   /* ══ BARRE FIXE ══ */
@@ -33,117 +34,113 @@
 
   /* ══ FILTRES ══ */
   .zone-filtres {
-    background:#fff; border-top:1px solid #e5e7eb; border-bottom:2px solid #e5e7eb;
-    padding:0.7rem 1rem; display:flex; gap:1rem; align-items:flex-end;
-    flex-wrap:wrap; justify-content:center;
+    background:#fff; border-bottom:1px solid #dbe4ef;
+    padding:12px 18px 14px; display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;
   }
-  .filtre-item label { display:block; font-size:0.75rem; font-weight:700; color:#6b7280; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:3px; }
-  .filtre-item input[type="month"], .filtre-item select { padding:5px 8px; border:1px solid #d1d5db; border-radius:6px; font-size:0.85rem; background:#f9fafb; min-width:120px; }
-  .filtre-btn { padding:5px 10px; border:1px solid #d1d5db; border-radius:6px; background:#f9fafb; cursor:pointer; font-size:0.85rem; user-select:none; min-width:130px; text-align:left; }
-  .filtre-btn:hover { border-color:#2563eb; background:#fff; }
-  .filtre-btn.actif { border-color:#2563eb; color:#2563eb; background:#eff6ff; font-weight:600; }
+  .filtre-item label { display:block; font-size:13px; font-weight:400; color:#55647a; text-transform:none; letter-spacing:0; margin-bottom:5px; }
+  .filtre-item input[type="date"] { width:132px; }
+  .filtre-item input[type="date"], .filtre-btn {
+    height:40px; box-sizing:border-box; padding:0 10px; border:1px solid #c6d1e0; border-radius:10px;
+    background:#fff; color:#0f172a; font-size:14px; font-family:inherit;
+  }
+  .filtre-btn { display:flex; align-items:center; max-width:240px; min-width:96px; cursor:pointer; user-select:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; transition:border-color .15s, background .15s; }
+  .filtre-btn:hover { border-color:#0f3a8a; background:#f5f8fe; }
+  .filtre-btn.actif, .filtre-btn.fexc-active { border-color:#0f3a8a !important; color:#0f3a8a !important; background:#e9f0fc; font-weight:400 !important; box-shadow:none; }
+  .filtre-btn.bascule.actif { background:#0f3a8a; color:#fff !important; }
+  .actions-rapport { display:flex; flex-wrap:wrap; gap:6px; }
+  .btn-act { height:40px; display:flex; align-items:center; gap:5px; padding:0 9px; border:1px solid transparent; border-radius:10px; font-size:14px; font-weight:600; font-family:inherit; cursor:pointer; white-space:nowrap; }
+  .btn-act svg { flex:none; }
+  .btn-act.maj   { background:#e6eefd; color:#1d4ed8; }  .btn-act.maj:hover   { background:#d5e2fb; color:#1d4ed8; border-color:#1d4ed8; }
+  .btn-act.excel { background:#e2f5e8; color:#166534; }  .btn-act.excel:hover { background:#cfeed9; color:#166534; border-color:#166534; }
+  .btn-act.pdf   { background:#fde8e8; color:#b91c1c; }  .btn-act.pdf:hover   { background:#fbd5d5; color:#b91c1c; border-color:#b91c1c; }
+  .btn-act.fiche { background:#f0e9fd; color:#6d28d9; }  .btn-act.fiche:hover { background:#e4d8fb; color:#6d28d9; border-color:#6d28d9; }
 
   /* ══ CONTENU DÉFILANT ══ */
-  #contenu-detail { overflow-y:auto; padding:0.8rem; }
+  #contenu-detail { overflow-y:auto; box-sizing:border-box; padding:18px; background:#eef3f9; }
+
+  /* ══ PAVÉS D'INFO ══ */
+  .paves { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; margin-bottom:18px; }
+  .pave { box-sizing:border-box; min-width:0; background:#fff; border-radius:16px; padding:14px 16px; display:flex; align-items:flex-start; gap:12px; box-shadow:0 1px 2px rgba(15,40,90,.06), 0 6px 20px rgba(15,40,90,.06); }
+  .pave-ico { width:42px; height:42px; flex:none; border-radius:12px; display:flex; align-items:center; justify-content:center; }
+  .pave-txt { min-width:0; }
+  .pave-lib { font-size:14px; color:#475569; }
+  .pave-val { font-family:'Barlow Condensed','Segoe UI',sans-serif; font-weight:600; font-size:36px; line-height:40px; white-space:nowrap; color:#0f172a; }
+  .pave-sous { font-size:13px; line-height:17px; color:#55647a; }
+  .pave.devis .pave-ico { background:#e4ebf8; color:#0f3a8a; }
+  .pave.plan  .pave-ico { background:#e6eefd; color:#1d4ed8; }  .pave.plan .pave-val { color:#1d4ed8; }
+  .pave.real  .pave-ico { background:#e2f5e8; color:#15803d; }  .pave.real .pave-val { color:#15803d; }
+  .pave.depl  .pave-ico { background:#fdf0d5; color:#92400e; }
+  .pave.ecart .pave-ico { background:#eef2f7; color:#475569; }
+  .pave.ecart.vert   { background:#e2f5e8; }  .pave.ecart.vert .pave-val,   .pave.ecart.vert .pave-ico   { color:#166534; }
+  .pave.ecart.orange { background:#ffedd5; }  .pave.ecart.orange .pave-val, .pave.ecart.orange .pave-ico { color:#9a3412; }
+  .pave.ecart.rouge  { background:#fdecec; }  .pave.ecart.rouge .pave-val,  .pave.ecart.rouge .pave-ico  { color:#b91c1c; }
+  .pave.ecart.vert .pave-ico, .pave.ecart.orange .pave-ico, .pave.ecart.rouge .pave-ico { background:#fff; }
+  .pave.ecart.vert .pave-sous, .pave.ecart.orange .pave-sous, .pave.ecart.rouge .pave-sous,
+  .pave.ecart.vert .pave-lib,  .pave.ecart.orange .pave-lib,  .pave.ecart.rouge .pave-lib { color:#334155; }
 
   /* ══ GRILLE 2 COLONNES ══ */
-  .grille-rapport {
-    display:grid;
-    grid-template-columns:1fr 1fr;
-    gap:0.8rem;
-    margin-bottom:0.8rem;
-  }
+  .grille-rapport { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; margin-bottom:18px; }
 
   /* ══ CARTE TABLEAU ══ */
-  .rapport-card {
-    background:#fff; border:1px solid #e5e7eb; border-radius:10px;
-    overflow:hidden; box-shadow:0 1px 4px rgba(0,0,0,0.06);
-  }
-  .rapport-card-header {
-    display:flex; align-items:center; justify-content:space-between;
-    padding:0.6rem 1rem;
-    border-bottom:1px solid #e5e7eb;
-  }
-  .rapport-card-header.prevu  { background:#eff6ff; }
-  .rapport-card-header.realise { background:#f0fdf4; }
-  .rapport-card-header h3 { margin:0; font-size:0.88rem; font-weight:700; }
+  .rapport-card { background:#fff; border-radius:16px; padding:16px 18px 18px; overflow:hidden; box-shadow:0 1px 2px rgba(15,40,90,.06), 0 6px 20px rgba(15,40,90,.06); }
+  .rapport-card-header { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; margin-bottom:12px; }
+  .rapport-card-header h3 { margin:0; font-size:17px; font-weight:600; color:#3730a3; }
   .rapport-card-header.prevu  h3 { color:#1d4ed8; }
   .rapport-card-header.realise h3 { color:#15803d; }
-  .badge-nb { border-radius:999px; font-size:0.72rem; font-weight:700; padding:2px 8px; }
-  .badge-nb.prevu  { background:#dbeafe; color:#1d4ed8; }
-  .badge-nb.realise { background:#dcfce7; color:#15803d; }
+  .rapport-card-header.atelier h3 { color:#b45309; }
+  .carte-ico { width:36px; height:36px; flex:none; border-radius:10px; display:flex; align-items:center; justify-content:center; background:#e8eafc; color:#3730a3; }
+  .prevu   > .carte-ico { background:#e6eefd; color:#1d4ed8; }
+  .realise > .carte-ico { background:#e2f5e8; color:#15803d; }
+  .atelier > .carte-ico { background:#fef3c7; color:#92400e; }
+  .badge-nb { margin-left:auto; border-radius:999px; font-size:13px; font-weight:400; padding:4px 12px; white-space:nowrap; background:#e8eafc; color:#3730a3; }
+  .badge-nb.prevu   { background:#e6eefd; color:#1d4ed8; }
+  .badge-nb.realise { background:#e2f5e8; color:#15803d; }
+  .badge-nb.atelier { background:#fef3c7; color:#92400e; }
+  .synth-titre { font-size:14px; font-weight:400; color:#55647a; min-width:0; }
 
-  /* ══ SYNTHÈSE ══ */
-  .synth-titre { font-size:0.82rem; font-weight:800; padding:6px 10px 3px; text-align:center; }
-  .synth-titre.prevu  { color:#1d4ed8; }
-  .synth-titre.realise { color:#15803d; }
-
-  .synth-table { width:auto; max-width:100%; margin:0 auto; border-collapse:collapse; font-size:0.82rem; table-layout:fixed; }
-  .synth-table col.col-sal-synth { width:180px; }
-  .synth-table col.col-h-synth   { width:90px; }
-  /* Rappel du planifié côté réalisé (gris) */
-  .col-planif { color:#64748b !important; font-weight:400 !important; text-align:right; }
-  th.col-planif { color:#fff !important; font-weight:700 !important; opacity:.85; }
-  .synth-table th { padding:5px 10px; font-weight:700; text-align:left; }
-  .synth-table th:last-child { text-align:right; }
-  /* Forcer le fond opaque sur les <th> car certains contextes (sticky, parents flex) 
-     font disparaître le fond du <thead> et rendent les en-têtes blancs illisibles */
-  .synth-table.prevu  thead th { background:#2563eb; color:#fff; }
-  .synth-table.realise thead th { background:#16a34a; color:#fff; }
-  .synth-table.prevu  tbody tr { background:#f0f7ff; }
-  .synth-table.realise tbody tr { background:#f0fdf4; }
-  .synth-table.prevu  tbody tr:nth-child(even) { background:#dbeafe; }
-  .synth-table.realise tbody tr:nth-child(even) { background:#dcfce7; }
-  .synth-table td { padding:4px 10px; border-bottom:1px solid rgba(0,0,0,0.05); }
-  .synth-table td:last-child { text-align:right; font-weight:600; }
-  .synth-table.prevu  tfoot { background:#dbeafe; }
-  .synth-table.realise tfoot { background:#dcfce7; }
-  .synth-table tfoot td { font-weight:800; padding:5px 10px; border-top:2px solid; }
-  .synth-table tfoot tr.synth-depl td { font-weight:500; font-size:0.76rem; color:#15803d; border-top:1px dashed rgba(0,0,0,0.18); padding-top:3px; padding-bottom:4px; }
-  .synth-table.prevu  tfoot td { color:#1d4ed8; border-color:#2563eb; }
-  .synth-table.realise tfoot td { color:#15803d; border-color:#16a34a; }
-  .synth-table tfoot td:last-child { text-align:right; }
-
-  /* ══ DÉTAIL ══ */
-  .detail-table { width:auto; max-width:100%; margin:0 auto; border-collapse:collapse; font-size:0.82rem; table-layout:fixed; }
-  .detail-table th {
-    padding:6px 10px; font-weight:700; text-align:left;
-    position:sticky; top:0; z-index:1; cursor:pointer; white-space:nowrap; user-select:none;
+  /* ══ TABLEAUX (synthèse, détail, chantiers, atelier) : habillage commun ══ */
+  .synth-table, .detail-table, .sc-table, .pa-table {
+    width:100%; margin:0; border-collapse:separate; border-spacing:0; font-size:14px; font-variant-numeric:tabular-nums;
   }
-  /* Largeurs identiques entre Prévu et Réalisé (mêmes 4 colonnes : Date, Salarié, Chantier, Heures) */
-  .detail-table col.col-date     { width:85px; }
-  .detail-table col.col-salarie  { width:140px; }
-  .detail-table col.col-chantier { width:160px; }
-  .detail-table col.col-heures   { width:75px; }
-  .detail-table.prevu  th { background:#2563eb; color:#fff; border-bottom:2px solid #1d4ed8; }
-  .detail-table.realise th { background:#16a34a; color:#fff; border-bottom:2px solid #15803d; }
-  .detail-table.prevu  th:hover { background:#1d4ed8; }
-  .detail-table.realise th:hover { background:#15803d; }
-  .detail-table td { padding:5px 10px; border-bottom:1px solid #f1f5f9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .detail-table.prevu  tbody tr:nth-child(even) td { background:#f0f7ff; }
-  .detail-table.realise tbody tr:nth-child(even) td { background:#f0fdf4; }
-  .detail-table.prevu  tbody tr:hover td { background:#dbeafe; }
-  .detail-table.realise tbody tr:hover td { background:#dcfce7; }
-  .detail-table tfoot td { padding:6px 10px; font-weight:700; border-top:2px solid; }
-  .detail-table.prevu  tfoot td { background:#dbeafe; color:#1d4ed8; border-color:#2563eb; }
-  .detail-table.realise tfoot td { background:#dcfce7; color:#15803d; border-color:#16a34a; }
-  .tri-icone { font-size:0.7rem; margin-left:3px; opacity:0.6; }
+  .synth-table, .detail-table { table-layout:fixed; }
+  .synth-table th, .detail-table th, .sc-table th, .pa-table th {
+    background:#fff; color:#55647a; font-size:13px; font-weight:400; letter-spacing:0; text-align:left;
+    padding:4px 12px 9px; border:0; border-bottom:1px solid #dbe4ef; white-space:nowrap;
+  }
+  .synth-table td, .detail-table td, .sc-table td, .pa-table td {
+    background:transparent; padding:9px 12px; text-align:left; font-weight:400; border:0; border-bottom:1px solid #e8edf4;
+  }
+  .synth-table tbody tr:hover td, .detail-table tbody tr:hover td, .sc-table tbody tr:hover td, .pa-table tbody tr:hover td { background:#f7f9fd; }
+  .synth-table th:not(:first-child), .synth-table td:not(:first-child) { text-align:right; white-space:nowrap; }
+  .synth-table col.col-h-synth { width:27%; }
+  .synth-table.prevu col.col-h-synth { width:35%; }
+  /* Rappel du planifié côté réalisé (gris) : information seulement */
+  td.col-planif { color:#64748b; }
+  .detail-table th { cursor:pointer; user-select:none; }
+  .detail-table td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .detail-table th, .detail-table td { padding-left:9px; padding-right:9px; }
+  .detail-table td:first-child { text-overflow:clip; }
+  .detail-table td:nth-child(2), .detail-table td:nth-child(3) { white-space:normal; overflow-wrap:anywhere; }
+  .detail-table col.col-date     { width:100px; }
+  .detail-table col.col-salarie  { width:20%; }
+  .detail-table col.col-heures   { width:80px; }
+  .detail-table.par-chantier { table-layout:auto; }
+  .tri-icone { font-size:12px; margin-left:3px; opacity:.75; }
+  tr.ligne-exclue td { background:#fef4f4; }
 
-  /* ══ LIGNE TOTAL mise en avant (planifié : bleu, réalisé : vert) ══ */
-  .synth-table tfoot tr:first-child td,
-  .detail-table tfoot tr:first-child td {
-    color:#fff !important; font-weight:400 !important; font-size:0.98rem;
-    padding-top:7px; padding-bottom:7px; white-space:nowrap; font-variant-numeric:tabular-nums;
+  /* ══ LIGNE TOTAL (planifié : bleu, réalisé : vert, chantiers : violet, atelier : ambre) ══ */
+  .synth-table tfoot tr:first-child td, .detail-table tfoot tr:first-child td,
+  .sc-table tfoot tr.sc-total td, .pa-table tfoot td {
+    border-bottom:0; font-size:15px; font-weight:400; white-space:nowrap;
     -webkit-print-color-adjust:exact; print-color-adjust:exact;
   }
-  .synth-table.prevu   tfoot tr:first-child td,
-  .detail-table.prevu   tfoot tr:first-child td { background:#1d4ed8; border-color:#1d4ed8; }
-  .synth-table.realise tfoot tr:first-child td,
-  .detail-table.realise tfoot tr:first-child td { background:#15803d; border-color:#15803d; }
-  /* Synthèse réalisée : le total reste visible quand la liste des salariés défile */
-  .synth-realise-tableau .synth-table tfoot { position:sticky; bottom:0; z-index:2; }
-  .synth-realise-tableau .synth-table tfoot tr:first-child td { box-shadow:0 3px 0 #15803d; }
-  .synth-realise-tableau .synth-table tfoot tr.synth-depl td { background:#dcfce7; }
+  .synth-table tfoot tr:first-child td:first-child, .detail-table tfoot tr:first-child td:first-child,
+  .sc-table tfoot tr.sc-total td:first-child, .pa-table tfoot td:first-child { border-radius:10px 0 0 10px; }
+  .synth-table tfoot tr:first-child td:last-child, .detail-table tfoot tr:first-child td:last-child,
+  .sc-table tfoot tr.sc-total td:last-child, .pa-table tfoot td:last-child { border-radius:0 10px 10px 0; }
+  .synth-table.prevu tfoot tr:first-child td, .detail-table.prevu tfoot tr:first-child td { background:#e6eefd; color:#1d4ed8; }
+  .synth-table.realise tfoot tr:first-child td, .detail-table.realise tfoot tr:first-child td { background:#e2f5e8; color:#15803d; }
+  .synth-table tfoot tr.synth-depl td { background:#fff; border-bottom:0; font-size:13px; color:#55647a; padding-top:7px; padding-bottom:2px; }
 
   /* ══ DROPDOWN FILTRE ══ */
   .col-filtre-dropdown { display:none; position:fixed; background:#fff; border:1px solid #d1d5db; min-width:230px; max-height:300px; z-index:3000; box-shadow:0 8px 24px rgba(0,0,0,0.15); border-radius:8px; flex-direction:column; }
@@ -165,103 +162,60 @@
   @media print { .top-bar { position:static; } #contenu-detail { height:auto !important; overflow:visible; } }
   @media (max-width: 900px) { .grille-rapport { grid-template-columns:1fr; } }
 
-  /* Layout Synthèse réalisée + encart Heures prévues côte à côte */
-  .synth-realise-flex {
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 0.4rem;
-  }
-  .synth-realise-tableau {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: 360px;
-    display: flex;
-    flex-direction: column;
-  }
-  /* Wrapper scrollable autour du tableau Synthèse réalisée : limite à ~4 lignes */
-  .synth-realise-tableau .synth-scroll {
-    max-height: calc(4 * 2.1rem + 4.2rem);   /* 4 lignes + en-tête + total */
-    overflow-y: auto;
-  }
-  /* Conserver le sticky pour thead pendant le scroll, avec fond opaque qui correspond à la couleur de fond du thead */
-  .synth-realise-tableau .synth-table.realise thead th {
-    position: sticky;
-    top: 0;
-    background: #16a34a !important;
-    color: #fff !important;
-    z-index: 2;
-  }
-  .synth-prevu-encart {
-    flex: 0 0 200px;
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    border-radius: 8px;
-    padding: 0.6rem 0.7rem;
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    gap: 0.25rem;
-  }
-  .synth-prevu-encart .encart-titre {
-    font-size: 0.72rem;
-    color: #1d4ed8;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    white-space: nowrap;
-  }
-  .synth-prevu-encart .encart-valeur {
-    font-size: 1.4rem;
-    font-weight: 800;
-    color: #1d4ed8;
-    font-variant-numeric: tabular-nums;
-  }
-  .synth-prevu-encart .encart-sous {
-    font-size: 0.68rem;
-    color: #64748b;
-    line-height: 1.2;
-  }
-  /* ══ SYNTHÈSE PAR CHANTIER ══ */
-  .sc-table { width:auto; margin:0 auto; border-collapse:collapse; font-size:0.82rem; }
-  .sc-table th { background:#4f46e5; color:#fff; padding:6px 12px; font-weight:700; text-align:right; white-space:nowrap; position:sticky; top:0; z-index:1; }
-  .sc-table th.sc-ch, .sc-table td.sc-ch { text-align:left; min-width:220px; }
-  .sc-table td { padding:5px 12px; border-bottom:1px solid #eef2f7; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  .sc-table tbody tr.sc-ligne td { font-weight:600; }
-  .sc-table tbody tr.sc-ligne:nth-of-type(odd) td { background:#fafbff; }
-  .sc-table tfoot tr.sc-titre-exclu td { background:#fff; color:#dc2626; font-weight:700; font-size:0.76rem; border-top:none; padding-top:12px; text-transform:uppercase; letter-spacing:0.03em; }
-  .sc-table tfoot tr.sc-exclu td { background:#fef2f2; color:#6b7280; font-weight:600; font-size:0.8rem; border-top:none; border-bottom:1px solid #fde2e2; }
-  .sc-table tfoot tr.sc-exclu td.sc-ch { padding-left:20px; }
-  .sc-table td.sc-ecart { font-weight:700; border-radius:0; }
-  .sc-table tfoot td { font-weight:800; background:#e0e7ff; color:#3730a3; border-top:2px solid #4f46e5; }
-  .sc-table tfoot tr.sc-tot-exclu td { font-weight:500; font-size:0.76rem; font-style:italic; background:#f8fafc; color:#64748b; border-top:1px dashed #cbd5e1; }
-  .badge-op { font-size:0.68rem; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fcd34d; border-radius:999px; padding:0 7px; white-space:nowrap; }
-  .sc-badge-exclu { font-size:0.68rem; font-weight:700; color:#dc2626; background:#fee2e2; border-radius:999px; padding:1px 7px; font-style:normal; }
-  .sc-legende { display:flex; flex-wrap:wrap; gap:1rem; justify-content:center; font-size:0.74rem; padding:0.6rem 0 0.2rem; }
-  .sc-legende i { display:inline-block; width:12px; height:12px; border:1px solid; border-radius:3px; vertical-align:-2px; margin-right:4px; }
-  @media print { .sc-table th { position:static; } }
-  /* ══ PRODUCTIVITÉ ATELIER (client garagiste) ══ */
-  .pa-table { width:auto; margin:0 auto; border-collapse:collapse; font-size:0.82rem; }
-  .pa-table th { background:#b45309; color:#fff; padding:6px 12px; font-weight:700; text-align:right; white-space:nowrap; position:sticky; top:0; z-index:1; }
-  .pa-table th.pa-nom, .pa-table td.pa-nom { text-align:left; min-width:180px; }
-  .pa-table td { padding:5px 12px; border-bottom:1px solid #f3ead8; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  .pa-table tbody tr:nth-of-type(odd) td { background:#fffdf7; }
-  .pa-table tfoot td { font-weight:800; background:#fef3c7; color:#92400e; border-top:2px solid #b45309; }
-  .pa-table th.pa-taux { background:#92400e; text-align:center; line-height:1.15; }
-  .pa-table th.pa-taux small { display:block; font-weight:500; font-size:0.68rem; opacity:.85; }
-  .pa-table td.pa-taux { text-align:center; min-width:64px; }
-  .pa-table td.pa-taux .pa-barre { display:block; height:4px; border-radius:2px; background:#f59e0b; margin:2px auto 0; }
-  .pa-table td.pa-taux small { display:block; font-size:0.68rem; color:#64748b; }
-  .pa-pct { display:inline-block; min-width:52px; text-align:center; border-radius:5px; padding:0 6px; font-weight:800; border:1px solid; }
-  .pa-note { font-size:0.74rem; color:#64748b; text-align:center; padding:0.5rem 1rem 0.2rem; line-height:1.45; }
-  @media print { .pa-table th { position:static; } }
+  @media (max-width: 1240px) { .paves { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+  @media (max-width: 1240px) { #grille-details { grid-template-columns:minmax(0,1fr); } }
+  @media (max-width: 900px)  { .grille-rapport { grid-template-columns:minmax(0,1fr); } }
+  @media (max-width: 700px)  { .paves { grid-template-columns:minmax(0,1fr); } }
 
-  @media (max-width: 600px) {
-    .synth-realise-flex { flex-direction: column; }
-    .synth-prevu-encart { flex: 0 0 auto; }
+  /* Synthèse réalisée + encart Heures prévues côte à côte */
+  .synth-realise-flex { display:flex; align-items:flex-start; gap:18px; }
+  .synth-realise-tableau { flex:1 1 auto; min-width:0; }
+  /* Tableau limité à ~5 lignes : la liste défile, en-tête et total restent visibles */
+  .synth-realise-tableau .synth-scroll { max-height:300px; overflow-y:auto; }
+  .synth-realise-tableau .synth-table thead th { position:sticky; top:0; z-index:2; }
+  .synth-realise-tableau .synth-table tfoot { position:sticky; bottom:0; z-index:2; background:#fff; }
+  .synth-prevu-encart { flex:0 0 205px; box-sizing:border-box; border-radius:12px; padding:14px 16px; background:#eef2f7; color:#334155; display:flex; flex-direction:column; gap:3px; }
+  .synth-prevu-encart .encart-titre { font-size:13px; line-height:17px; }
+  .synth-prevu-encart .encart-valeur { font-family:'Barlow Condensed','Segoe UI',sans-serif; font-size:36px; line-height:40px; font-weight:600; }
+  .synth-prevu-encart .encart-sous { font-size:13px; line-height:18px; overflow-wrap:anywhere; }
+
+  /* ══ SYNTHÈSE PAR CHANTIER ══ */
+  .sc-table th { text-align:right; }
+  .sc-table td { text-align:right; white-space:nowrap; }
+  .sc-table th.sc-ch, .sc-table td.sc-ch { text-align:left; min-width:220px; white-space:normal; }
+  .sc-table .sc-plan { color:#64748b; }
+  .sc-table .sc-real { color:#15803d; }
+  .sc-table tfoot tr.sc-total td { background:#e8eafc; color:#3730a3; }
+  .sc-pill { display:inline-block; min-width:64px; box-sizing:border-box; padding:3px 10px; border-radius:999px; text-align:center; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .sc-marq { font-size:13px; color:#55647a; margin-right:8px; }
+  .sc-table tfoot tr.sc-titre-exclu td { color:#b91c1c; font-size:13px; padding-top:20px; border-bottom-color:#dbe4ef; }
+  .sc-table tfoot tr.sc-tot-exclu td { color:#55647a; font-size:13px; border-bottom:0; }
+  .badge-op { font-size:12px; color:#92400e; background:#fef3c7; border-radius:999px; padding:1px 8px; white-space:nowrap; }
+  .sc-badge-exclu { font-size:12px; color:#b91c1c; background:#fee2e2; border-radius:999px; padding:1px 8px; white-space:nowrap; }
+  .sc-legende { display:flex; flex-wrap:wrap; gap:8px 22px; font-size:13px; color:#475569; padding-top:16px; }
+  .sc-legende i { display:inline-block; width:13px; height:13px; border-radius:50%; vertical-align:-2px; margin-right:6px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .sc-legende .sc-regle { margin-left:auto; }
+
+  /* ══ PRODUCTIVITÉ ATELIER (client garagiste) ══ */
+  .pa-table th, .pa-table td { text-align:right; white-space:nowrap; }
+  .pa-table th.pa-nom, .pa-table td.pa-nom { text-align:left; min-width:160px; }
+  .pa-table tfoot td { background:#fef3c7; color:#92400e; }
+  .pa-table th.pa-taux { text-align:center; line-height:1.15; vertical-align:bottom; }
+  .pa-table th.pa-taux small { display:block; font-size:11px; }
+  .pa-table td.pa-taux { text-align:center; min-width:64px; }
+  .pa-table td.pa-taux b { font-weight:400; }
+  .pa-table td.pa-taux .pa-barre { display:block; height:4px; border-radius:2px; background:#f59e0b; margin:2px auto 0; }
+  .pa-table td.pa-taux small { display:block; font-size:12px; color:#64748b; }
+  .pa-pct { display:inline-block; min-width:60px; box-sizing:border-box; text-align:center; border-radius:999px; padding:3px 10px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .pa-note { font-size:13px; color:#55647a; padding-top:10px; line-height:1.45; }
+
+  @media (max-width: 1240px) { .synth-realise-flex { flex-direction:column; } .synth-realise-tableau { width:100%; } .synth-prevu-encart { flex:0 0 auto; width:100%; } }
+  @media print {
+    body { overflow:visible !important; }
+    #contenu-detail { margin-top:0 !important; }
+    .actions-rapport { display:none; }
+    .pave, .pave-ico, .carte-ico, .badge-nb, .synth-prevu-encart { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .synth-realise-tableau .synth-scroll { max-height:none; overflow:visible; }
   }
   </style>
   <link rel="stylesheet" href="assets/theme-volitis.css">
@@ -300,11 +254,11 @@
   <div class="zone-filtres">
     <div class="filtre-item">
       <label>Du</label>
-      <input type="date" id="periode-debut" onchange="changerPeriode()" style="padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.85rem;">
+      <input type="date" id="periode-debut" onchange="changerPeriode()">
     </div>
     <div class="filtre-item">
       <label>Au</label>
-      <input type="date" id="periode-fin" onchange="changerPeriode()" style="padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.85rem;">
+      <input type="date" id="periode-fin" onchange="changerPeriode()">
     </div>
     <div class="filtre-item">
       <label>Salarié(s)</label>
@@ -320,26 +274,22 @@
     </div>
     <div class="filtre-item">
       <label>Affichage</label>
-      <div class="filtre-btn" id="btn-vue-chantier" onclick="toggleVueChantier()" title="Situation par chantier : heures planifiées et réalisées regroupées par chantier">Situation par chantier</div>
+      <div class="filtre-btn bascule" id="btn-vue-chantier" onclick="toggleVueChantier()" title="Situation par chantier : heures planifiées et réalisées regroupées par chantier">Situation par chantier</div>
     </div>
     <div class="filtre-item">
       <label>&nbsp;</label>
-      <div class="filtre-btn" id="btn-synth-ch" onclick="toggleSynthChantiers()" title="Tableau de synthèse par chantier : devis, planifié, réalisé et écart sur la période sélectionnée">📋 Synthèse chantiers</div>
+      <div class="filtre-btn bascule" id="btn-synth-ch" onclick="toggleSynthChantiers()" title="Tableau de synthèse par chantier : devis, planifié, réalisé et écart sur la période sélectionnée">Synthèse chantiers</div>
     </div>
     <div class="filtre-item" id="filtre-item-prod" style="display:none;">
       <label>&nbsp;</label>
-      <div class="filtre-btn" id="btn-prod" onclick="toggleProductivite()" title="Productivité et efficience de chaque technicien sur la période">🔧 Productivité atelier</div>
+      <div class="filtre-btn bascule" id="btn-prod" onclick="toggleProductivite()" title="Productivité et efficience de chaque technicien sur la période">Productivité atelier</div>
     </div>
     <div class="filtre-item" style="margin-left:auto;">
-      <label>&nbsp;</label>
-      <div style="display:flex;gap:0.4rem;">
-        <button onclick="location.reload()" title="Recharger les données du serveur"
-          style="background:#3b82f6;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:0.85rem;">↻ Rafraîchir</button>
-        <button onclick="exporterExcel()" title="Exporter au format Excel"
-          style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:0.85rem;">📊 Excel</button>
-        <button onclick="exporterPDF()" title="Exporter au format PDF"
-          style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:0.85rem;">📄 PDF</button>
-        <button onclick="ouvrirFicheChantier()" id="btn-fiche-chantier" title="Fiche récapitulative imprimable du chantier sélectionné" style="display:none;background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:0.85rem;">🖨 Fiche chantier</button>
+      <div class="actions-rapport">
+        <button onclick="location.reload()" title="Recharger les données du serveur" class="btn-act maj"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.5 6M20 5v6h-6"/></svg>Rafraîchir</button>
+        <button onclick="exporterExcel()" title="Exporter au format Excel" class="btn-act excel"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Excel</button>
+        <button onclick="exporterPDF()" title="Exporter au format PDF" class="btn-act pdf"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>PDF</button>
+        <button onclick="ouvrirFicheChantier()" id="btn-fiche-chantier" class="btn-act fiche" title="Fiche récapitulative imprimable du chantier sélectionné" style="display:none;"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z"/></svg>Fiche chantier</button>
       </div>
     </div>
   </div>
@@ -349,16 +299,41 @@
 <!-- Contenu défilant -->
 <div id="contenu-detail">
 
+  <!-- PAVÉS D'INFO (remplis par majPaves) -->
+  <div class="paves" id="paves">
+    <div class="pave devis" id="pave-devis">
+      <span class="pave-ico"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></svg></span>
+      <div class="pave-txt"><div class="pave-lib" id="pave-devis-lib">Heures devis</div><div class="pave-val" id="pave-devis-val">—</div><div class="pave-sous" id="pave-devis-sous"></div></div>
+    </div>
+    <div class="pave plan" id="pave-plan">
+      <span class="pave-ico"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg></span>
+      <div class="pave-txt"><div class="pave-lib" id="pave-plan-lib">Heures planifiées</div><div class="pave-val" id="pave-plan-val">—</div><div class="pave-sous" id="pave-plan-sous"></div></div>
+    </div>
+    <div class="pave real" id="pave-real">
+      <span class="pave-ico"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg></span>
+      <div class="pave-txt"><div class="pave-lib" id="pave-real-lib">Réalisé</div><div class="pave-val" id="pave-real-val">—</div><div class="pave-sous" id="pave-real-sous"></div></div>
+    </div>
+    <div class="pave ecart" id="pave-ecart">
+      <span class="pave-ico"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 16V9M12 16V5M17 16v-4"/></svg></span>
+      <div class="pave-txt"><div class="pave-lib" id="pave-ecart-lib">Écart / devis</div><div class="pave-val" id="pave-ecart-val">—</div><div class="pave-sous" id="pave-ecart-sous"></div></div>
+    </div>
+    <div class="pave depl" id="pave-depl">
+      <span class="pave-ico"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16V8h11v8M14 11h4l3 3v2h-7M7 18.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3M17 18.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3"/></svg></span>
+      <div class="pave-txt"><div class="pave-lib" id="pave-depl-lib">Déplacement</div><div class="pave-val" id="pave-depl-val">—</div><div class="pave-sous" id="pave-depl-sous"></div></div>
+    </div>
+  </div>
+
   <!-- LIGNE 1 : Synthèses côte à côte -->
   <div class="grille-rapport">
 
     <!-- Synthèse PRÉVUE -->
     <div class="rapport-card">
       <div class="rapport-card-header prevu">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg></span>
         <h3>Synthèse Heures Planifiées</h3>
+        <span class="synth-titre" id="synth-titre-prev">Tous les chantiers</span>
         <span class="badge-nb prevu" id="badge-synth-prev">0 h</span>
       </div>
-      <div class="synth-titre prevu" id="synth-titre-prev">Tous les chantiers</div>
       <table class="synth-table prevu">
         <colgroup>
           <col class="col-sal-synth">
@@ -374,10 +349,11 @@
     <!-- Synthèse RÉALISÉE -->
     <div class="rapport-card">
       <div class="rapport-card-header realise">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg></span>
         <h3>Synthèse Heures Réalisées</h3>
+        <span class="synth-titre" id="synth-titre-real">Tous les chantiers</span>
         <span class="badge-nb realise" id="badge-synth-real">0 h</span>
       </div>
-      <div class="synth-titre realise" id="synth-titre-real">Tous les chantiers</div>
       <div class="synth-realise-flex">
         <div class="synth-realise-tableau">
           <div class="synth-scroll">
@@ -413,6 +389,7 @@
     <!-- Détail PRÉVU -->
     <div class="rapport-card">
       <div class="rapport-card-header prevu">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span>
         <h3>Détail Heures Planifiées</h3>
         <span class="badge-nb prevu" id="badge-det-prev">0 ligne</span>
       </div>
@@ -432,7 +409,7 @@
           </tr>
         </thead>
         <tbody id="tbody-det-prev"></tbody>
-        <tfoot><tr><td colspan="3" style="text-align:right;">Total</td><td id="total-det-prev" style="text-align:right;">0 h</td></tr></tfoot>
+        <tfoot><tr><td colspan="3">Total</td><td id="total-det-prev" style="text-align:right;">0 h</td></tr></tfoot>
       </table>
       <p class="msg-vide" id="vide-det-prev" style="display:none;">Aucune donnée</p>
     </div>
@@ -440,6 +417,7 @@
     <!-- Détail RÉALISÉ -->
     <div class="rapport-card">
       <div class="rapport-card-header realise">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span>
         <h3>Détail Heures Réalisées</h3>
         <span class="badge-nb realise" id="badge-det-real">0 ligne</span>
       </div>
@@ -461,7 +439,7 @@
           </tr>
         </thead>
         <tbody id="tbody-det-real"></tbody>
-        <tfoot><tr><td colspan="3" style="text-align:right;">Total</td><td class="col-planif" id="total-det-real-plan" style="text-align:right;">0 h</td><td id="total-det-real" style="text-align:right;">0 h</td></tr></tfoot>
+        <tfoot><tr><td colspan="3">Total</td><td class="col-planif" id="total-det-real-plan" style="text-align:right;">0 h</td><td id="total-det-real" style="text-align:right;">0 h</td></tr></tfoot>
       </table>
       <p class="msg-vide" id="vide-det-real" style="display:none;">Aucune donnée</p>
     </div>
@@ -472,10 +450,11 @@
     <!-- Planifié par chantier (bleu) -->
     <div class="rapport-card">
       <div class="rapport-card-header prevu">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span>
         <h3>Heures planifiées par chantier</h3>
         <span class="badge-nb prevu" id="badge-regroupe-prev">0 chantier</span>
       </div>
-      <table class="detail-table prevu" style="table-layout:auto;min-width:360px;">
+      <table class="detail-table par-chantier prevu">
         <thead><tr><th>Chantier</th><th style="text-align:right;">Heures planifiées</th></tr></thead>
         <tbody id="tbody-regroupe-prev"></tbody>
         <tfoot><tr><td>Total</td><td id="total-regroupe-prev" style="text-align:right;">0 h</td></tr></tfoot>
@@ -485,10 +464,11 @@
     <!-- Réalisé par chantier (vert) -->
     <div class="rapport-card">
       <div class="rapport-card-header realise">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span>
         <h3>Heures réalisées par chantier</h3>
         <span class="badge-nb realise" id="badge-regroupe-real">0 chantier</span>
       </div>
-      <table class="detail-table realise" style="table-layout:auto;min-width:360px;">
+      <table class="detail-table par-chantier realise">
         <thead><tr><th>Chantier</th><th class="col-planif" style="text-align:right;">Planifié</th><th style="text-align:right;">Heures réalisées</th></tr></thead>
         <tbody id="tbody-regroupe-real"></tbody>
         <tfoot><tr><td>Total</td><td class="col-planif" id="total-regroupe-real-plan" style="text-align:right;">0 h</td><td id="total-regroupe-real" style="text-align:right;">0 h</td></tr></tfoot>
@@ -498,13 +478,15 @@
   </div>
 
   <!-- Productivité atelier (option « Client garagiste ») : présence, pointé, vendu par technicien -->
-  <div id="bloc-prod" style="display:none;margin-bottom:0.8rem;">
+  <div id="bloc-prod" style="display:none;margin-bottom:18px;">
     <div class="rapport-card">
-      <div class="rapport-card-header" style="background:#fffbeb;">
-        <h3 style="color:#b45309;">Productivité atelier <span id="prod-periode" style="font-weight:500;font-size:0.78rem;color:#64748b;"></span></h3>
-        <span class="badge-nb" id="badge-prod" style="background:#fef3c7;color:#92400e;">0 technicien</span>
+      <div class="rapport-card-header atelier">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 16V9M12 16V5M17 16v-4"/></svg></span>
+        <h3>Productivité atelier</h3>
+        <span class="synth-titre" id="prod-periode"></span>
+        <span class="badge-nb atelier" id="badge-prod">0 technicien</span>
       </div>
-      <div style="overflow-x:auto;padding:0.4rem;">
+      <div style="overflow-x:auto;">
         <table class="pa-table">
           <thead><tr>
             <th class="pa-nom">Technicien</th>
@@ -524,14 +506,14 @@
         </table>
         <p class="msg-vide" id="vide-prod" style="display:none;">Aucune heure de présence sur la période</p>
         <div class="sc-legende">
-          <span><b>Productivité</b> :</span>
-          <span><i style="background:#dcfce7;border-color:#15803d;"></i>≥ 85 %</span>
-          <span><i style="background:#ffedd5;border-color:#c2410c;"></i>70 à 85 %</span>
-          <span><i style="background:#fee2e2;border-color:#dc2626;"></i>&lt; 70 %</span>
-          <span style="margin-left:1rem;"><b>Efficience</b> :</span>
-          <span><i style="background:#dcfce7;border-color:#15803d;"></i>≥ 100 %</span>
-          <span><i style="background:#ffedd5;border-color:#c2410c;"></i>85 à 100 %</span>
-          <span><i style="background:#fee2e2;border-color:#dc2626;"></i>&lt; 85 %</span>
+          <span>Productivité :</span>
+          <span><i style="background:#16803c;"></i>≥ 85 %</span>
+          <span><i style="background:#ea7a1a;"></i>70 à 85 %</span>
+          <span><i style="background:#dc2626;"></i>&lt; 70 %</span>
+          <span style="margin-left:1rem;">Efficience :</span>
+          <span><i style="background:#16803c;"></i>≥ 100 %</span>
+          <span><i style="background:#ea7a1a;"></i>85 à 100 %</span>
+          <span><i style="background:#dc2626;"></i>&lt; 85 %</span>
         </div>
         <div class="pa-note" id="prod-note"></div>
       </div>
@@ -539,13 +521,15 @@
   </div>
 
   <!-- LIGNE 2ter : Synthèse par chantier (devis / planifié / réalisé / écart) -->
-  <div id="bloc-synth-ch" style="display:none;margin-bottom:0.8rem;">
+  <div id="bloc-synth-ch" style="display:none;margin-bottom:18px;">
     <div class="rapport-card">
-      <div class="rapport-card-header" style="background:#eef2ff;">
-        <h3 style="color:#3730a3;">Synthèse par chantier <span id="synth-ch-periode" style="font-weight:500;font-size:0.78rem;color:#64748b;"></span></h3>
-        <span class="badge-nb" id="badge-synth-ch" style="background:#e0e7ff;color:#3730a3;">0 chantier</span>
+      <div class="rapport-card-header">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 16V9M12 16V5M17 16v-4"/></svg></span>
+        <h3>Synthèse par chantier</h3>
+        <span class="synth-titre" id="synth-ch-periode"></span>
+        <span class="badge-nb" id="badge-synth-ch">0 chantier</span>
       </div>
-      <div style="overflow-x:auto;padding:0.4rem;">
+      <div style="overflow-x:auto;">
         <table class="sc-table">
           <thead><tr>
             <th class="sc-ch">Chantier</th>
@@ -553,17 +537,17 @@
             <th>Temps planifié</th>
             <th>Temps réalisé</th>
             <th>Écart / devis</th>
-            <th>% réalisé / devis</th>
+            <th>% du devis</th>
           </tr></thead>
           <tbody id="tbody-synth-ch"></tbody>
           <tfoot id="tfoot-synth-ch"></tfoot>
         </table>
         <p class="msg-vide" id="vide-synth-ch" style="display:none;">Aucun chantier sur la période</p>
         <div class="sc-legende">
-          <span><i style="background:#dcfce7;border-color:#15803d;"></i>&lt; 90 % du devis</span>
-          <span><i style="background:#ffedd5;border-color:#c2410c;"></i>90 à 100 %</span>
-          <span><i style="background:#fee2e2;border-color:#dc2626;"></i>&gt; 100 %</span>
-          <span style="color:#64748b;">Temps exclus : une ligne par motif, non comptés dans le réalisé ni dans l'écart</span>
+          <span><i style="background:#16803c;"></i>&lt; 90 % du devis</span>
+          <span><i style="background:#ea7a1a;"></i>90 à 100 %</span>
+          <span><i style="background:#dc2626;"></i>&gt; 100 %</span>
+          <span class="sc-regle">Écart et % : réalisé / devis. Si aucun réalisé : planifié / devis. Le total additionne les écarts des chantiers ayant un devis.</span>
         </div>
       </div>
     </div>
@@ -662,11 +646,13 @@ window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('resize', ajusterHauteur);
 });
 
+let _hBarre = 0;
 function ajusterHauteur() {
   const topBar = document.getElementById('top-bar');
   const detail = document.getElementById('contenu-detail');
   if (!topBar || !detail) return;
   const h = topBar.offsetHeight;
+  if (h !== _hBarre) { _hBarre = h; window.dispatchEvent(new Event('resize')); }   // barre passée sur 1 ou 2 lignes : le menu latéral se recale
   detail.style.marginTop = h + 'px';
   detail.style.height    = (window.innerHeight - h) + 'px';
 }
@@ -732,7 +718,7 @@ function changerPeriode() {
 /* ═══════════════════════════
    EXTRACTION PRÉVUES (planning localStorage)
 ═══════════════════════════ */
-function extrairePrev() {
+function extrairePrev(toutesDates) {   // toutesDates : ignore la période Du / Au
   const salaries = JSON.parse(localStorage.getItem('salariesdata') || '[]');
   const heures   = JSON.parse(localStorage.getItem('heuresdata')   || '{}');
   const indexSal = {};
@@ -752,7 +738,7 @@ function extrairePrev() {
     const dateStr = m[2].replace(/_/g, '-');
     const d = new Date(dateStr);
     if (isNaN(d)) continue;
-    if (!_dansPeriode(dateStr)) continue;
+    if (!toutesDates && !_dansPeriode(dateStr)) continue;
     const nomSal = indexSal[m[1]];
     if (!nomSal) continue;
     // Temps Non Affecté : traité comme un motif, au même titre que les exclusions (SAV, etc.)
@@ -866,8 +852,9 @@ function _indexerPlanifie(prev) {
   });
   return ix;
 }
-function _txtPlan(h) { return h > 0 ? h.toFixed(2) + ' h' : '—'; }
-function _txtReel(h) { return h.toFixed(2) + ' h'; }
+function _nbH(h) { return (Math.round((h || 0) * 100) / 100).toString().replace('.', ','); }
+function _txtPlan(h) { return h > 0 ? _nbH(h) + ' h' : '—'; }
+function _txtReel(h) { return _nbH(h) + ' h'; }
 
 function appliquerEtAfficher() {
   prevVisible = filtrer(lignesPrev);
@@ -886,6 +873,77 @@ function appliquerEtAfficher() {
   setTimeout(ajusterHauteur, 50);
 }
 
+/* ── Règle de l'écart au devis (pavés, encart et synthèse par chantier) ──
+   Chantier par chantier : réalisé / devis ; si AUCUN réalisé : planifié / devis.
+   Le total additionne ces bases sur les seuls chantiers ayant un devis : il est donc
+   toujours égal à la somme des écarts affichés.
+   liste : [{ devis, prev, real }] → { devis, prev, real, base, mode }
+   mode : 'reel' | 'plan' | 'mixte' (certains chantiers comptés au planifié) | '' (pas de devis). */
+function _bilanDevis(liste) {
+  const b = { devis: 0, prev: 0, real: 0, base: 0, mode: '' };
+  let nReel = 0, nPlan = 0;
+  (liste || []).forEach(e => {
+    b.prev += e.prev; b.real += e.real;
+    if (!(e.devis > 0)) return;
+    b.devis += e.devis;
+    if (e.real > 0)      { b.base += e.real; nReel++; }
+    else if (e.prev > 0) { b.base += e.prev; nPlan++; }
+  });
+  if (b.devis > 0) b.mode = (nReel && nPlan) ? 'mixte' : (nPlan ? 'plan' : 'reel');
+  return b;
+}
+function _teinteDevis(base, devis) {
+  if (!(devis > 0)) return '';
+  const p = base / devis * 100;
+  return p < 90 ? 'vert' : p <= 100 ? 'orange' : 'rouge';
+}
+
+/* ── Pavés d'info en haut du rapport ──
+   Sans filtre chantier : mêmes chiffres que la « Synthèse par chantier » de la période.
+   Avec filtre chantier : mêmes chiffres que l'encart du devis (devis total, réalisé cumulé). */
+function _poserPave(k, val, sous, lib) {
+  document.getElementById('pave-' + k + '-val').textContent = val;
+  document.getElementById('pave-' + k + '-sous').textContent = sous || '';
+  if (lib) document.getElementById('pave-' + k + '-lib').textContent = lib;
+}
+function majPaves(cumul) {
+  const pl = (n, mot) => n + ' ' + mot + (n > 1 ? 's' : '');
+  const synth = calculerSynthChantiers();
+  const somme = (l, c) => l.reduce((t, x) => t + x[c], 0);
+  const exPrev = somme(synth.exclus, 'prev'), exReal = somme(synth.exclus, 'real');
+  const seulExclus = !(filtresActifs.chantier && filtresActifs.chantier.size) && !!(filtresActifs.motif && filtresActifs.motif.size);
+  const liste = cumul || synth.chantiers;
+  const b = _bilanDevis(liste);
+
+  _poserPave('devis', b.devis > 0 ? _txtReel(b.devis) : '—',
+    b.devis > 0 ? pl(liste.filter(e => e.devis > 0).length, 'chantier') + (cumul ? ', devis total' : '') : 'aucun devis');
+
+  const vuPrev = somme(synth.chantiers, 'prev'), vuReal = somme(synth.chantiers, 'real');
+  const differe = (a, c) => Math.abs(a - c) >= 0.05;
+  if (seulExclus) {
+    _poserPave('plan', _txtReel(exPrev), 'temps exclus');
+    _poserPave('real', _txtReel(exReal), 'temps exclus');
+  } else {
+    _poserPave('plan', _txtReel(b.prev), 'pour info' + (cumul && differe(b.prev, vuPrev) ? ', dont ' + _txtReel(vuPrev) + ' affichées' : ''));
+    const nSal = new Set(realVisible.filter(l => l.motif == null).map(l => l.salarie)).size;
+    _poserPave('real', _txtReel(b.real),
+      !(b.real > 0) ? 'aucune heure saisie'
+      : (cumul && differe(b.real, vuReal)) ? 'cumul, dont ' + _txtReel(vuReal) + ' affichées'
+      : exReal > 0 ? 'hors ' + _txtReel(exReal) + ' de temps exclus'
+      : pl(nSal, 'salarié'));
+  }
+
+  const ecart = b.base - b.devis, pct = b.devis > 0 ? Math.round(b.base / b.devis * 100) + ' %' : '';
+  const signe = Math.abs(ecart) < 0.005 ? '' : (ecart > 0 ? '+ ' : '− ');
+  _poserPave('ecart', b.mode ? signe + _txtReel(Math.abs(ecart)) : '—',
+    !b.mode ? 'aucun devis à comparer' : b.mode === 'mixte' ? pct + ', réalisé sinon planifié' : pct + ' du devis',
+    b.mode === 'plan' ? 'Écart planifié / devis' : b.mode === 'reel' ? 'Écart réalisé / devis' : 'Écart / devis');
+  document.getElementById('pave-ecart').className = 'pave ecart ' + _teinteDevis(b.base, b.devis);
+
+  const depl = realVisible.reduce((t, l) => t + (l.deplMin || 0), 0) / 60;
+  _poserPave('depl', _txtReel(depl), cumul ? 'sur les heures affichées' : 'compris dans le réalisé');
+}
+
 /* Encart "Heures prévues dans le devis" à droite de la Synthèse réalisée.
    N'apparaît QUE si un filtre chantier est appliqué (filtresActifs.chantier ≠ null).
    Même lecture que « Chantiers > 100 % » du tableau de bord :
@@ -893,7 +951,8 @@ function appliquerEtAfficher() {
                  (ni jaunes = remontées du planning, ni bleues = ajoutées sur mobile) ;
      · réalisé = CUMUL du chantier, tous salariés, jusqu'à la fin du mois de la période
                  affichée — et non les seules heures de la période, qui masquaient un
-                 dépassement commencé les mois précédents. */
+                 dépassement commencé les mois précédents ;
+     · aucun réalisé sur un chantier : c'est son planifié (toutes dates) qui est comparé au devis. */
 const _agregeAnnee = {};   // cache par année, vidé à chaque génération du rapport
 function _chargerAgrege(an) {
   if (_agregeAnnee[an]) return _agregeAnnee[an];
@@ -912,6 +971,7 @@ async function majEncartPrevus() {
   if (!encart) return;
   if (!f || f.size === 0) {
     encart.style.display = 'none';
+    majPaves();
     return;
   }
   // Structure réelle (cf. chantiers.html) :
@@ -943,7 +1003,9 @@ async function majEncartPrevus() {
 
   const lots = await Promise.all([...annees].map(_chargerAgrege));
   if (seq !== _encartSeq) return;          // filtre changé entre-temps
-  const dispo = lots.every(l => l);
+  // Licence Standard : pas de saisies réalisées, l'absence de réponse n'est pas une panne
+  const standard = typeof SYNC !== 'undefined' && typeof SYNC.estPlus === 'function' && !SYNC.estPlus();
+  const dispo = standard || lots.every(l => l);
   lots.forEach(mois => Object.keys(mois || {}).forEach(ym => {
     if (ym > fin) return;
     const pc = mois[ym].realParChantier || mois[ym].parChantier || {};
@@ -953,34 +1015,39 @@ async function majEncartPrevus() {
     });
   }));
 
-  const somme = o => Object.values(o).reduce((a, b) => a + b, 0);
-  const fmt = h => (Math.round(h * 10) / 10).toString().replace('.', ',') + ' h';
-  const totalH = somme(devis), totalReal = somme(real);
-  const detail = (d, r) => fmt(r) + (d > 0 ? ' · ' + Math.round(r / d * 100) + ' % du devis' : ' · sans devis');
-  document.getElementById('encart-prevu-total').textContent = fmt(totalH);
-  const lignes = [f.size === 1 ? '1 chantier' : f.size + ' chantiers',
-                  dispo ? 'Réalisé cumulé : ' + detail(totalH, totalReal) : 'Réalisé cumulé indisponible'];
-  if (dispo && f.size > 1 && f.size <= 4) [...fNorm].forEach(k =>
-    lignes.push(`${k} : ${fmt(real[k] || 0)} / ` + (devis[k] > 0 ? fmt(devis[k]) : 'sans devis')));
+  // Planifié de ces chantiers, toutes dates confondues et hors temps exclus
+  const prev = {};
+  extrairePrev(true).forEach(l => {
+    if (l.motif != null) return;
+    const k = _clefCh(l.chantier);
+    if (fNorm.has(k)) prev[k] = (prev[k] || 0) + l.heures;
+  });
+
+  const fmt = _txtReel;
+  const liste = [...fNorm].map(k => ({ nom: k, devis: devis[k] || 0, prev: prev[k] || 0, real: real[k] || 0 }));
+  const b = _bilanDevis(liste);
+  majPaves(dispo ? liste : null);
+  document.getElementById('encart-prevu-total').textContent = b.devis > 0 ? fmt(b.devis) : '—';
+  const lignes = [];
+  if (liste.length > 1) lignes.push(liste.length + ' chantiers');
+  if (!dispo) lignes.push('Réalisé cumulé indisponible');
+  else {
+    if (b.real > 0 || !(b.prev > 0)) lignes.push('Réalisé cumulé : ' + fmt(b.real));
+    else lignes.push('Planifié : ' + fmt(b.prev));
+    lignes.push(!b.mode ? 'sans devis'
+      : (b.mode === 'mixte' ? 'Réalisé, sinon planifié : ' : '') + Math.round(b.base / b.devis * 100) + ' % du devis');
+    if (liste.length > 1 && liste.length <= 4) liste.forEach(e =>
+      lignes.push(`${e.nom} : ` + (!(e.real > 0) && e.prev > 0 ? 'planifié ' + fmt(e.prev) : fmt(e.real)) + ' / ' + (e.devis > 0 ? fmt(e.devis) : 'sans devis')));
+  }
   const sous = document.getElementById('encart-prevu-sous');
   sous.innerHTML = lignes.map(l => '<div>' + escapeHtmlRapport(l) + '</div>').join('');
   encart.title = 'Devis total du chantier, comparé à toutes ses heures réalisées (déplacement compris, hors SAV et autres exclusions) jusqu\'à fin '
-    + libelleMoisCourt(fin) + ', quels que soient le salarié et la date de début choisis.';
+    + libelleMoisCourt(fin) + ', quels que soient le salarié et la date de début choisis. Sans aucun réalisé, c\'est le temps planifié du chantier qui est comparé au devis.';
 
-  // Couleur du pavé selon le ratio réalisé cumulé / devis :
-  //   < 90 % → vert, 90–100 % → orange, > 100 % → rouge
-  let bg = '', fg = '';
-  if (dispo && totalH > 0) {
-    const ratio = (totalReal / totalH) * 100;
-    if (ratio < 90)        { bg = '#dcfce7'; fg = '#15803d'; }
-    else if (ratio <= 100) { bg = '#ffedd5'; fg = '#c2410c'; }
-    else                   { bg = '#fee2e2'; fg = '#dc2626'; }
-  }
-  encart.style.background = bg;
-  const tit = encart.querySelector('.encart-titre');
-  if (tit) tit.style.color = fg;
-  document.getElementById('encart-prevu-total').style.color = fg;
-  sous.style.color = fg;
+  // Couleur de l'encart : < 90 % → vert, 90–100 % → orange, > 100 % → rouge
+  const coul = { vert: ['#e2f5e8', '#166534'], orange: ['#ffedd5', '#9a3412'], rouge: ['#fdecec', '#b91c1c'] }[dispo ? _teinteDevis(b.base, b.devis) : ''] || ['', ''];
+  encart.style.background = coul[0];
+  encart.style.color = coul[1];
   encart.style.display = 'flex';
 }
 
@@ -1010,7 +1077,8 @@ function majBoutons() {
             + (col === 'chantier' && filtresActifs.motif ? filtresActifs.motif.size : 0);
     btn.textContent = !n ? 'Tous ▼'
       : (col === 'chantier' && filtresActifs.chUniquement && filtresActifs.chantier && !filtresActifs.motif) ? 'Chantiers uniquement ▼'
-      : n + ' sélectionné' + (n > 1 ? 's' : '') + ' ▼';
+      : n === 1 ? [...((filtresActifs[col] && filtresActifs[col].size) ? filtresActifs[col] : filtresActifs.motif)][0] + ' ▼'
+      : n + ' sélectionnés ▼';
     btn.classList.toggle('actif', !!n);
   });
 }
@@ -1029,9 +1097,11 @@ function afficherSynthese(type, lignes) {
   titreEl.textContent = !(chActifs && chActifs.size) ? 'Tous les chantiers'
     : chActifs.size === 1 ? [...chActifs][0] : chActifs.size + ' chantiers sélectionnés';
 
-  if (!lignes.length) {
+  const planSeul = type === 'real' && Object.keys(_planIdx.sal).length > 0;   // planifié sans réalisé : lignes à 0 h
+  if (!lignes.length && !planSeul) {
     tbody.innerHTML = '';
     total.textContent = '0 h';
+    if (type === 'real') document.getElementById('total-synth-real-plan').textContent = '—';
     badge.textContent = '0 h';
     const deplVide = document.getElementById('depl-synth-' + type);
     if (deplVide) deplVide.textContent = '0 h';
@@ -1057,17 +1127,17 @@ function afficherSynthese(type, lignes) {
     if (tp) tp.textContent = _txtPlan(totPlan);
   } else {
     tbody.innerHTML = sals.map(s =>
-      `<tr><td>${s}</td><td>${parSalarie[s].toFixed(2)} h</td></tr>`
+      `<tr><td>${s}</td><td>${_txtReel(parSalarie[s])}</td></tr>`
     ).join('');
   }
   total.textContent = _txtReel(grand);
-  badge.textContent = grand.toFixed(1) + ' h';
+  badge.textContent = _txtReel(grand);
 
   // Ligne « dont temps de déplacement » (synthèse réalisée uniquement)
   const deplEl = document.getElementById('depl-synth-' + type);
   if (deplEl) {
     const deplMinTot = lignes.reduce((s, l) => s + (l.deplMin || 0), 0);
-    deplEl.textContent = (deplMinTot / 60).toFixed(2) + ' h';
+    deplEl.textContent = _txtReel(deplMinTot / 60);
   }
 }
 
@@ -1101,15 +1171,15 @@ function afficherDetail(type, lignes) {
       if (!vusPlan.has(kl)) { vusPlan.add(kl); sumPlan += pl; }
       celPlan = `<td class="col-planif" style="text-align:right;">${_txtPlan(pl)}</td>`;
     }
-    return `<tr${l.motif ? ' style="background:#fef2f2;"' : ''}>
+    return `<tr${l.motif ? ' class="ligne-exclue"' : ''}>
       <td>${l.dateStr}</td>
       <td>${l.salarie}</td>
-      <td>${l.chantier}${l.motif ? ' <span style="font-size:0.68rem;font-weight:700;color:#dc2626;background:#fee2e2;border-radius:999px;padding:1px 7px;">' + escapeHtmlRapport(l.motif) + '</span>' : ''}${_badgeOpHTML(l.operation)}</td>
-      ${celPlan}<td style="text-align:right;font-weight:600;">${_txtReel(l.heures)}</td>
+      <td>${l.chantier}${l.motif ? ' <span class="sc-badge-exclu">' + escapeHtmlRapport(l.motif) + '</span>' : ''}${_badgeOpHTML(l.operation)}</td>
+      ${celPlan}<td style="text-align:right;">${_txtReel(l.heures)}</td>
     </tr>`;
   }).join('');
 
-  total.textContent = sum.toFixed(2) + ' h';
+  total.textContent = _txtReel(sum);
   if (estReal) {
     const tp = document.getElementById('total-det-real-plan');
     if (tp) tp.textContent = _txtPlan(sumPlan);
@@ -1177,12 +1247,12 @@ function afficherRegroupeChantier(type, lignes) {
           ${celPlan(plOp)}<td style="text-align:right;color:#64748b;font-size:0.82rem;">${_txtReel(parOp[n][op])}</td></tr>`;
       }).join('');
       const pl = _planIdx.ch[_cleNom(n)] || 0;
-      return `<tr><td>${n}</td>${celPlan(pl)}<td style="text-align:right;font-weight:600;">${_txtReel(parChantier[n])}</td></tr>` + detail;
+      return `<tr><td>${n}</td>${celPlan(pl)}<td style="text-align:right;">${_txtReel(parChantier[n])}</td></tr>` + detail;
     }).join('');
   } else {
     tbody.innerHTML = noms.map(n => {
       const pl = _planIdx.ch[_cleNom(n)] || 0;
-      return `<tr><td>${n}</td>${celPlan(pl)}<td style="text-align:right;font-weight:600;">${_txtReel(parChantier[n])}</td></tr>`;
+      return `<tr><td>${n}</td>${celPlan(pl)}<td style="text-align:right;">${_txtReel(parChantier[n])}</td></tr>`;
     }).join('');
   }
   total.textContent = _txtReel(grand);
@@ -1294,7 +1364,7 @@ function _paPct(num, den, vert, orange) {
   if (!(den > 0)) return '<span style="color:#9ca3af;">—</span>';
   const pct = Math.round(num / den * 100);
   const c = pct >= vert ? { bg: '#dcfce7', fg: '#15803d' } : pct >= orange ? { bg: '#ffedd5', fg: '#c2410c' } : { bg: '#fee2e2', fg: '#dc2626' };
-  return `<span class="pa-pct" style="background:${c.bg};color:${c.fg};border-color:${c.fg};">${pct} %</span>`;
+  return `<span class="pa-pct" style="background:${c.bg};color:${c.fg};">${pct} %</span>`;
 }
 
 function calculerProductivite() {
@@ -1409,7 +1479,7 @@ function afficherProductivite() {
   if (!tbody || !window.OpsGarage) return;
   const res = calculerProductivite();
   const per = document.getElementById('prod-periode');
-  if (per) per.textContent = '— ' + libellePeriodeRapport() + (res.fin < _periodeFin ? ' (jours écoulés)' : '');
+  if (per) per.textContent = libellePeriodeRapport() + (res.fin < _periodeFin ? ' (jours écoulés)' : '');
   const badge = document.getElementById('badge-prod');
   if (badge) badge.textContent = res.lignes.length + ' technicien' + (res.lignes.length > 1 ? 's' : '');
   document.getElementById('vide-prod').style.display = res.lignes.length ? 'none' : '';
@@ -1450,13 +1520,17 @@ function _fmtEcartSynthCh(h) {
 function _couleurSynthCh(real, devis) {
   if (!(devis > 0)) return { bg: '', fg: '#9ca3af' };
   const ratio = (real / devis) * 100;
-  if (ratio < 90)   return { bg: '#dcfce7', fg: '#15803d' };
-  if (ratio <= 100) return { bg: '#ffedd5', fg: '#c2410c' };
-  return { bg: '#fee2e2', fg: '#dc2626' };
+  if (ratio < 90)   return { bg: '#e2f5e8', fg: '#166534' };
+  if (ratio <= 100) return { bg: '#ffedd5', fg: '#9a3412' };
+  return { bg: '#fde4e4', fg: '#b91c1c' };
 }
 
 // Marque affichée quand l'écart est calculé sur le planifié (aucun temps réalisé)
-const _MARQ_PLAN_SYNTH = ' <span title="Aucun temps réalisé : écart calculé sur le temps planifié" style="font-size:10px;font-weight:600;opacity:.8;">(planif.)</span>';
+const _MARQ_PLAN_SYNTH = '<span class="sc-marq" title="Aucun temps réalisé : écart calculé sur le temps planifié">planifié</span>';
+function _pillSynth(txt, base, devis) {
+  const c = _couleurSynthCh(base, devis);
+  return `<span class="sc-pill" style="background:${c.bg};color:${c.fg};">${txt}</span>`;
+}
 
 function calculerSynthChantiers() {
   const fCh   = filtresActifs.chantier;
@@ -1524,7 +1598,7 @@ function afficherSynthChantiers() {
   const per   = document.getElementById('synth-ch-periode');
   if (!tbody) return;
 
-  if (per) per.textContent = '— ' + libellePeriodeRapport();
+  if (per) per.textContent = libellePeriodeRapport();
 
   const res = calculerSynthChantiers();
   const lignes = res.chantiers;
@@ -1536,41 +1610,33 @@ function afficherSynthChantiers() {
   }
   vide.style.display = 'none';
 
-  let totDevis = 0, totPrev = 0, totReal = 0, totExPrev = 0, totExReal = 0;
-  let html = '';
-  lignes.forEach(e => {
-    totDevis += e.devis; totPrev += e.prev; totReal += e.real;
+  let totExPrev = 0, totExReal = 0;
+  tbody.innerHTML = lignes.map(e => {
     // Pas encore de réalisé : l'écart et le % se calculent sur le temps planifié
     const surPlan = !(e.real > 0) && e.prev > 0;
     const base  = surPlan ? e.prev : e.real;
-    const coul  = _couleurSynthCh(base, e.devis);
-    const ecart = e.devis > 0 ? _fmtEcartSynthCh(base - e.devis) + (surPlan ? _MARQ_PLAN_SYNTH : '') : '—';
-    const pct   = e.devis > 0 ? Math.round((base / e.devis) * 100) + ' %' + (surPlan ? _MARQ_PLAN_SYNTH : '') : '—';
-    const style = `background:${coul.bg};color:${coul.fg};`;
-    html += `<tr class="sc-ligne">
+    const marq  = surPlan ? _MARQ_PLAN_SYNTH : '';
+    const ecart = e.devis > 0 ? marq + _pillSynth(_fmtEcartSynthCh(base - e.devis), base, e.devis) : '—';
+    const pct   = e.devis > 0 ? marq + _pillSynth(Math.round((base / e.devis) * 100) + ' %', base, e.devis) : '—';
+    return `<tr class="sc-ligne">
       <td class="sc-ch">${escapeHtmlRapport(e.nom)}</td>
       <td>${_fmtHSynthCh(e.devis)}</td>
-      <td style="color:#1d4ed8;">${_fmtHSynthCh(e.prev)}</td>
-      <td style="color:#15803d;">${_fmtHSynthCh(e.real)}</td>
-      <td class="sc-ecart" style="${style}">${ecart}</td>
-      <td class="sc-ecart" style="${style}">${pct}</td>
+      <td class="sc-plan">${_fmtHSynthCh(e.prev)}</td>
+      <td class="sc-real">${_fmtHSynthCh(e.real)}</td>
+      <td>${ecart}</td>
+      <td>${pct}</td>
     </tr>`;
-  });
-  tbody.innerHTML = html;
+  }).join('');
 
-  const surPlanT = !(totReal > 0) && totPrev > 0;
-  const baseT  = surPlanT ? totPrev : totReal;
-  const coulT  = _couleurSynthCh(baseT, totDevis);
-  const ecartT = totDevis > 0 ? _fmtEcartSynthCh(baseT - totDevis) + (surPlanT ? _MARQ_PLAN_SYNTH : '') : '—';
-  const pctT   = totDevis > 0 ? Math.round((baseT / totDevis) * 100) + ' %' + (surPlanT ? _MARQ_PLAN_SYNTH : '') : '—';
-  const styleT = coulT.bg ? `background:${coulT.bg};color:${coulT.fg};` : '';
-  tfoot.innerHTML = `<tr>
+  const b = _bilanDevis(lignes);
+  const marqT = b.mode === 'plan' ? _MARQ_PLAN_SYNTH : '';
+  tfoot.innerHTML = `<tr class="sc-total">
       <td class="sc-ch">Total</td>
-      <td>${_fmtHSynthCh(totDevis)}</td>
-      <td>${_fmtHSynthCh(totPrev)}</td>
-      <td>${_fmtHSynthCh(totReal)}</td>
-      <td style="${styleT}">${ecartT}</td>
-      <td style="${styleT}">${pctT}</td>
+      <td>${_fmtHSynthCh(b.devis)}</td>
+      <td>${_fmtHSynthCh(b.prev)}</td>
+      <td>${_fmtHSynthCh(b.real)}</td>
+      <td>${b.mode ? marqT + _pillSynth(_fmtEcartSynthCh(b.base - b.devis), b.base, b.devis) : '—'}</td>
+      <td>${b.mode ? marqT + _pillSynth(Math.round((b.base / b.devis) * 100) + ' %', b.base, b.devis) : '—'}</td>
     </tr>`
     + (res.exclus.length ? `<tr class="sc-titre-exclu"><td class="sc-ch" colspan="6">Temps exclus du calcul (hors total)</td></tr>`
       + res.exclus.map(x => {
