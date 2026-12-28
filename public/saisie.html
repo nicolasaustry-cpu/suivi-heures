@@ -2411,6 +2411,38 @@ function trierChantiersParRdv(list){
   positions.forEach((pos, j) => { list[pos] = avec[j].c; });
 }
 
+/* Un même passage (nom + rang) ne doit avoir qu'UNE carte. Client garagiste : un véhicule
+   ajouté sur le mobile crée sa case au planning ; à la relecture de la journée il revenait
+   donc aussi parmi les chantiers prévus, en double.
+   - case créée par l'ajout mobile : on garde la carte « ajoutée » (travaux, suppression) ;
+   - case posée au bureau : on garde la carte prévue, qui reprend la saisie déjà faite. */
+function _dedoublonnerAjouts() {
+  const completer = (cible, source) => {
+    if (cible.envoye || cible.dejaEnvoye) return;          // déjà finalisé : le serveur fait foi
+    Object.keys(source || {}).forEach(k => {
+      const v = cible[k];
+      if (v == null || v === '' || v === 0 || v === false || (Array.isArray(v) && !v.length)) cible[k] = source[k];
+    });
+  };
+  _chantiersP = _chantiersP.filter(p => {
+    const i = _chantiersA.findIndex(a => a.nom === p.nom && (a.occ || 1) === (p.occ || 1));
+    if (i < 0) return true;
+    const a = _chantiersA[i], s = _saisiesPrev[p.cle];
+    if (p.ajoutMobile) {
+      if (_aDesDonnees(s)) completer(a, s);
+      delete _saisiesPrev[p.cle];
+      return false;
+    }
+    if (_aDesDonnees(a)) {
+      const cible = s || (_saisiesPrev[p.cle] = {});
+      completer(cible, a);
+      cible.nom = p.nom; cible.occurrence = p.occ || 1;
+    }
+    _chantiersA.splice(i, 1);
+    return true;
+  });
+}
+
 async function chargerChantiersPrev() {
   majAccesGerant();
   const date = document.getElementById('date-saisie').value;
@@ -2455,7 +2487,7 @@ async function chargerChantiersPrev() {
     // le passage précédent du même chantier.
     const cle = occ === 1 ? nomChantier : (nomChantier + '__occ' + occ);
     const h = parseFloat(entry?.heures) || 0;
-    chantiersTrouves.push({ nom: nomChantier, hPrevues: h, occ, cle });
+    chantiersTrouves.push({ nom: nomChantier, hPrevues: h, occ, cle, ajoutMobile: !!entry?.ajoutMobile });
     // Note saisie dans le planning (première non vide rencontrée pour ce chantier, tous passages confondus)
     // Note « pour cette journée » : toutes les notes distinctes des passages du jour, cumulées.
     const noteP = (entry?.note || '').trim();
@@ -2479,7 +2511,7 @@ async function chargerChantiersPrev() {
     }
   }
 
-  _chantiersP = chantiersTrouves.map(c => ({ nom: c.nom, hPrevues: c.hPrevues, occ: c.occ, cle: c.cle }));
+  _chantiersP = chantiersTrouves.map(c => ({ nom: c.nom, hPrevues: c.hPrevues, occ: c.occ, cle: c.cle, ajoutMobile: c.ajoutMobile }));
 
   // Proposer l'heure actuelle comme heure d'arrivée, SANS la valider :
   // le salarié doit activer lui-même la bascule (process voulu).
@@ -2564,7 +2596,8 @@ async function chargerChantiersPrev() {
           const occ = parseInt(c.occurrence, 10) || 1;
           const cle = occ === 1 ? nom : (nom + '__occ' + occ);
           // Trouver si CE passage précis (nom + occurrence) est dans le planning ou pas
-          const estPlanifie = _chantiersP.some(p => p.cle === cle);
+          // (une case créée par l'ajout mobile lui-même reste un chantier AJOUTÉ)
+          const estPlanifie = _chantiersP.some(p => p.cle === cle && !p.ajoutMobile);
           const _locP = estPlanifie ? _saisiesPrev[cle] : null;
           if (estPlanifie && _localPrime(_locP)) {
             // Saisie du téléphone plus récente : on la garde, complétée par le serveur.
@@ -2630,6 +2663,7 @@ async function chargerChantiersPrev() {
   } catch (_) {
     // Hors ligne : on garde l'état local existant
   }
+  _dedoublonnerAjouts();
 
   // Ordre mobile fixé par le gérant (s'il existe) : on réordonne prévus ET ajoutés.
   // L'ordre mémorisé est désormais une liste de clés (nom + numéro de passage, cf.
