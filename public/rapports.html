@@ -179,6 +179,18 @@
   .synth-prevu-encart .encart-valeur { font-family:'Barlow Condensed','Segoe UI',sans-serif; font-size:36px; line-height:40px; font-weight:600; }
   .synth-prevu-encart .encart-sous { font-size:13px; line-height:18px; overflow-wrap:anywhere; }
 
+  /* ══ PIÈCES AJOUTÉES (mobile, Scan'Pièces) ══ */
+  .colonne-realise { min-width:0; display:flex; flex-direction:column; gap:18px; }
+  .colonne-realise > .rapport-card:last-child { flex:1 1 auto; }
+  .pieces-scroll { max-height:340px; overflow-y:auto; }
+  .table-pieces th { cursor:default; }
+  .table-pieces thead th { position:sticky; top:0; z-index:2; }
+  .table-pieces tfoot { position:sticky; bottom:0; z-index:2; background:#fff; }
+  .table-pieces td { vertical-align:top; }
+  .table-pieces col.col-vehicule { width:32%; }
+  .table-pieces col.col-qte { width:58px; }
+  .table-pieces small { display:block; font-size:12px; color:#64748b; }
+
   /* ══ SYNTHÈSE PAR CHANTIER ══ */
   .sc-table th { text-align:right; }
   .sc-table td { text-align:right; white-space:nowrap; }
@@ -215,7 +227,7 @@
     #contenu-detail { margin-top:0 !important; }
     .actions-rapport { display:none; }
     .pave, .pave-ico, .carte-ico, .badge-nb, .synth-prevu-encart { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-    .synth-realise-tableau .synth-scroll { max-height:none; overflow:visible; }
+    .synth-realise-tableau .synth-scroll, .pieces-scroll { max-height:none; overflow:visible; }
   }
   </style>
   <link rel="stylesheet" href="assets/theme-volitis.css">
@@ -346,6 +358,8 @@
       <p class="msg-vide" id="vide-synth-prev" style="display:none;">Aucune donnée</p>
     </div>
 
+    <!-- Côté RÉALISÉ : synthèse des heures, puis pièces ajoutées -->
+    <div class="colonne-realise">
     <!-- Synthèse RÉALISÉE -->
     <div class="rapport-card">
       <div class="rapport-card-header realise">
@@ -380,6 +394,25 @@
           <div class="encart-sous" id="encart-prevu-sous"></div>
         </div>
       </div>
+    </div>
+
+    <!-- Pièces ajoutées sur le mobile (option Scan'Pièces) -->
+    <div class="rapport-card" id="carte-pieces" style="display:none;">
+      <div class="rapport-card-header realise">
+        <span class="carte-ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span>
+        <h3>Pièces ajoutées</h3>
+        <span class="badge-nb realise" id="badge-pieces">0 pièce</span>
+      </div>
+      <div class="pieces-scroll">
+        <table class="detail-table realise table-pieces">
+          <colgroup><col class="col-date"><col class="col-vehicule"><col><col class="col-qte"></colgroup>
+          <thead><tr><th>Date</th><th>Chantier</th><th>Pièce</th><th style="text-align:right;">Qté</th></tr></thead>
+          <tbody id="tbody-pieces"></tbody>
+          <tfoot><tr><td colspan="3">Total</td><td id="total-pieces" style="text-align:right;">0</td></tr></tfoot>
+        </table>
+      </div>
+      <p class="msg-vide" id="vide-pieces" style="display:none;">Aucune pièce ajoutée sur la période</p>
+    </div>
     </div>
   </div>
 
@@ -566,6 +599,7 @@ let lignesPrev  = []; // heures planning (prévues)
 let lignesReal  = []; // saisies salariés (réalisées)
 
 let prevVisible = [], realVisible = [];
+let lignesPieces = [], piecesVisible = [];   // pièces ajoutées sur le mobile (une ligne par pièce)
 
 // Échappement minimal pour l'affichage d'un motif d'exclusion (texte libre saisi par l'utilisateur).
 function escapeHtmlRapport(s) {
@@ -774,6 +808,7 @@ async function extraireReal() {
       if (!operations.has(cleJour)) operations.set(cleJour, String(e.operation).trim());
     });
     const lignes = [];
+    lignes.pieces = [];   // pièces : relevées aussi sur un passage encore en cours (sans durée)
     // Boucle sur chaque mois sélectionné, l'API ne renvoie qu'un mois à la fois
     for (const mois of _moisSelection) {
       const r = await fetch(`/api/saisies/${mois}`, {
@@ -784,11 +819,22 @@ async function extraireReal() {
       d.saisies.forEach(s => {
         if (!_dansPeriode(s.date)) return;
         (s.chantiers || []).forEach(c => {
-          if (!c.dureeMin && !c.deplacement) return;
+          const pieces = Array.isArray(c.pieces) ? c.pieces : [];
+          if (!c.dureeMin && !c.deplacement && !pieces.length) return;
           const dt = new Date(s.date + 'T00:00:00');
           const cleCr = `${String(s.salarieId)}|${s.date}|${String(c.nom || '').trim().toUpperCase()}`;
           const motif = regleExclu.realise(s.salarieId, s.date, c.nom, c);
           const operation = operations.get(cleCr) || operations.get(`${s.date}|${String(c.nom || '').trim().toUpperCase()}`) || _opPrevRapport(c.nom, dt);
+          pieces.forEach(p => {
+            if (!p || !(p.designation || p.reference || p.ean)) return;
+            lignes.pieces.push({
+              date: dt, dateStr: dt.toLocaleDateString('fr-FR'), salarie: s.salarieNom, salarieId: String(s.salarieId),
+              chantier: c.nom, motif, operation,
+              designation: p.designation || '', reference: p.reference || '', marque: p.marque || '',
+              ean: String(p.ean || ''), qte: parseInt(p.qte, 10) > 0 ? parseInt(p.qte, 10) : 1
+            });
+          });
+          if (!c.dureeMin && !c.deplacement) return;
           lignes.push({
             date:      dt,
             dateStr:   dt.toLocaleDateString('fr-FR'),
@@ -816,6 +862,7 @@ async function genererRapport() {
   Object.keys(_agregeAnnee).forEach(a => delete _agregeAnnee[a]);   // heures réalisées relues sur le serveur
   lignesPrev = extrairePrev();
   lignesReal = await extraireReal();
+  lignesPieces = lignesReal.pieces || [];
 
   // Les sélections Salarié(s) / Chantier(s) sont CONSERVÉES au changement de mois.
   // « Chantiers uniquement » suit les données : tous les chantiers de la nouvelle période.
@@ -859,12 +906,15 @@ function _txtReel(h) { return _nbH(h) + ' h'; }
 function appliquerEtAfficher() {
   prevVisible = filtrer(lignesPrev);
   realVisible = filtrer(lignesReal);
+  piecesVisible = filtrer(lignesPieces).sort((a, b) => a.date - b.date
+    || String(a.chantier).localeCompare(String(b.chantier), 'fr') || String(a.salarie).localeCompare(String(b.salarie), 'fr'));
   _planIdx = _indexerPlanifie(prevVisible);
 
   afficherSynthese('prev', prevVisible);
   afficherSynthese('real', realVisible);
   afficherDetail('prev', prevVisible);
   afficherDetail('real', realVisible);
+  afficherPieces();
   if (_vueChantier) rafraichirRegroupe();
   if (_synthCh) afficherSynthChantiers();
   if (_prodVisible) afficherProductivite();
@@ -1186,6 +1236,39 @@ function afficherDetail(type, lignes) {
   }
   badge.textContent = triees.length + ' ligne' + (triees.length > 1 ? 's' : '');
   vide.style.display = triees.length ? 'none' : '';
+}
+
+/* ═══════════════════════════
+   PIÈCES AJOUTÉES (mobile, option Scan'Pièces)
+   Mêmes filtres que le réalisé. Carte affichée si l'option est active, ou si des pièces
+   existent déjà sur la période (option arrêtée entre-temps).
+═══════════════════════════ */
+function _optionPiecesRapport() {
+  try {
+    return (window.SYNC && typeof SYNC.optionActive === 'function')
+      ? SYNC.optionActive('scanPieces')
+      : !!(JSON.parse(localStorage.getItem('syncOptions') || '{}') || {}).scanPieces;
+  } catch (_) { return false; }
+}
+function _totalPieces(liste) { return liste.reduce((t, p) => t + p.qte, 0); }
+function _refPiece(p) { return [p.marque, p.reference ? 'réf. ' + p.reference : (p.ean ? 'EAN ' + p.ean : '')].filter(Boolean).join(' · '); }
+function _nomPiece(p) { return p.designation || p.reference || p.ean; }
+function afficherPieces() {
+  const carte = document.getElementById('carte-pieces');
+  if (!carte) return;
+  carte.style.display = (_optionPiecesRapport() || lignesPieces.length) ? '' : 'none';
+  const n = _totalPieces(piecesVisible);
+  document.getElementById('tbody-pieces').innerHTML = piecesVisible.map(p => {
+    const ref = _refPiece(p);
+    return `<tr><td>${p.dateStr}</td>
+      <td>${escapeHtmlRapport(p.chantier)}<small>${escapeHtmlRapport(p.salarie)}</small></td>
+      <td style="white-space:normal;overflow-wrap:anywhere;">${escapeHtmlRapport(_nomPiece(p))}${ref ? '<small>' + escapeHtmlRapport(ref) + '</small>' : ''}</td>
+      <td style="text-align:right;">${p.qte}</td></tr>`;
+  }).join('');
+  document.getElementById('total-pieces').textContent = n;
+  document.getElementById('badge-pieces').textContent = n + ' pièce' + (n > 1 ? 's' : '');
+  document.querySelector('.pieces-scroll').style.display = piecesVisible.length ? '' : 'none';
+  document.getElementById('vide-pieces').style.display = piecesVisible.length ? 'none' : '';
 }
 
 /* ═══════════════════════════
@@ -2107,6 +2190,17 @@ function construireFicheHTML(nomChantier, noms, coord, estPlus, interventions, c
     sectionSecondaire = '<div class="fc-section"><h2>Documents joints</h2>' + blocDocs + '</div>';
   }
 
+  // ── Pièces ajoutées sur le mobile (déjà filtrées à l'écran, comme les interventions) ──
+  const pcs = estPlus ? piecesVisible : [];
+  const sectionPieces = pcs.length
+    ? '<div class="fc-section"><h2>Pièces ajoutées</h2><table class="fc-pieces"><thead><tr><th>Date</th>'
+      + (noms.length > 1 ? '<th>Chantier</th>' : '') + '<th>Salarié</th><th>Pièce</th><th>Marque</th><th>Référence</th><th>Qté</th></tr></thead><tbody>'
+      + pcs.map(p => '<tr><td>' + escapeHtmlRapport(p.dateStr) + '</td>' + (noms.length > 1 ? '<td>' + escapeHtmlRapport(p.chantier) + '</td>' : '')
+          + '<td>' + escapeHtmlRapport(p.salarie) + '</td><td>' + escapeHtmlRapport(_nomPiece(p)) + '</td><td>' + escapeHtmlRapport(p.marque)
+          + '</td><td>' + escapeHtmlRapport(p.reference || (p.ean ? 'EAN ' + p.ean : '')) + '</td><td>' + p.qte + '</td></tr>').join('')
+      + '</tbody><tfoot><tr><td colspan="' + (noms.length > 1 ? 6 : 5) + '">Total</td><td>' + _totalPieces(pcs) + '</td></tr></tfoot></table></div>'
+    : '';
+
   // ── Bons d'intervention (licence Plus, option activée) : récapitulatif + pages des bons et annexes ──
   let sectionBons = '';
   if (bonsInfo && bonsInfo.actif) {
@@ -2178,6 +2272,7 @@ function construireFicheHTML(nomChantier, noms, coord, estPlus, interventions, c
     + '<div class="fc-periode">Période : ' + escapeHtmlRapport(libellePeriode) + '</div>'
     + '<div class="fc-section"><h2>Coordonnées</h2>' + blocCoord + '</div>'
     + sectionPrincipale
+    + sectionPieces
     + sectionSecondaire
     + '<div class="fc-section"><h2>Carnet de chantier</h2>' + blocCarnet + '</div>'
     + sectionBons
@@ -2239,6 +2334,18 @@ function exporterExcel() {
   const wsR = XLSX.utils.aoa_to_sheet(detailRealRows);
   wsR['!cols'] = colsDet;
   XLSX.utils.book_append_sheet(wb, wsR, 'Détail Heures Réalisées');
+
+  // Feuille « Pièces ajoutées » (mobile), si la période en contient
+  if (piecesVisible.length) {
+    const entete = ['Date', 'Salarié', 'Chantier'].concat(garage ? ["Type d'opération"] : [], ['Désignation', 'Marque', 'Référence', 'Code EAN', 'Quantité']);
+    const rowsPc = [entete];
+    piecesVisible.forEach(p => rowsPc.push([_isoJour(p.date), p.salarie, p.chantier].concat(garage ? [p.operation || ''] : [],
+      [p.designation, p.marque, p.reference, p.ean, p.qte])));
+    rowsPc.push(['TOTAL'].concat(Array(entete.length - 2).fill(''), [_totalPieces(piecesVisible)]));
+    const wsPc = XLSX.utils.aoa_to_sheet(rowsPc);
+    wsPc['!cols'] = [{wch:12},{wch:22},{wch:20}].concat(garage ? [{wch:24}] : [], [{wch:36},{wch:18},{wch:20},{wch:16},{wch:10}]);
+    XLSX.utils.book_append_sheet(wb, wsPc, 'Pièces ajoutées');
+  }
 
   const nomFichier = `Rapport_${libelle.replace(/[^a-zA-Z0-9_\-]/g,'_')}.xlsx`;
   // Client garagiste : feuille « Productivité atelier »
@@ -2342,6 +2449,28 @@ function exporterPDF() {
     headStyles: { fillColor: [21, 128, 61] },
     styles: { fontSize: 9 }
   });
+
+  // Pièces ajoutées sur le mobile, si la période en contient
+  if (piecesVisible.length) {
+    doc.addPage();
+    doc.setFont('helvetica','bold'); doc.setFontSize(13);
+    doc.text('Pièces ajoutées', 14, 16);
+    doc.autoTable({
+      startY: 22,
+      head: [['Date', 'Salarié', 'Chantier', 'Pièce', 'Marque', 'Référence', 'Qté']],
+      body: piecesVisible.map(p => [p.dateStr, p.salarie, p.chantier, _nomPiece(p), p.marque, p.reference || (p.ean ? 'EAN ' + p.ean : ''), String(p.qte)])
+        .concat([['TOTAL', '', '', '', '', '', String(_totalPieces(piecesVisible))]]),
+      headStyles: { fillColor: [21, 128, 61] },
+      styles: { fontSize: 9 },
+      columnStyles: { 0: { cellWidth: 21 }, 6: { cellWidth: 12, halign: 'right' } },
+      didParseCell: data => {
+        if (data.section === 'body' && data.row.index === piecesVisible.length) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [220, 252, 231];
+        }
+      }
+    });
+  }
 
   // Pied : pagination
   const pages = doc.internal.getNumberOfPages();
