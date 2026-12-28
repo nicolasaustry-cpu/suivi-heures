@@ -564,13 +564,14 @@ function assainirTarif(t) {
    - une case posée au bureau (sans ajoutMobile) n'est JAMAIS modifiée ;
    - écriture CIBLÉE ($set heures.<clé>) : le reste du planning n'est jamais réécrit. */
 const _TNA = "TEMPS NON AFFECTE";
+const _immat = x => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 function _clesJour(salarieId, date) {
   const pre = String(salarieId) + String(date).replace(/-/g, "_") + "ch";
   return Array.from({ length: NB_SLOTS }, (_, i) => pre + (i + 1));
 }
-async function planifierAjoutGarage(Donnees, doc, salarieId, date, c) {
+async function planifierAjoutGarage(Donnees, doc, salarieId, date, c, repriseDe) {
   const nom = String((c && c.nom) || "").trim();
-  if (!nom || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || (parseInt(c.occurrence, 10) || 1) !== 1) return null;
+  if (!nom || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return null;
   if (nom.toUpperCase() === _TNA || nom.toLowerCase() === "absence") return null;
   const heures = doc.heures || {};
   const cles = _clesJour(salarieId, date);
@@ -587,13 +588,21 @@ async function planifierAjoutGarage(Donnees, doc, salarieId, date, c) {
     if (Object.keys($set).length > 1) await Donnees.updateOne({ _id: doc._id }, { $set });
     return existante;
   }
+  if ((parseInt(c.occurrence, 10) || 1) !== 1) return null; // 2e période du jour : jamais de nouvelle case
   const libre = cles.find(k => {
     const n = String((heures[k] && heures[k].chantier) || "").trim();
     return !n || n.toUpperCase() === _TNA;
   });
   if (!libre) return null;                                 // journée pleine : la saisie reste valable
   const entree = { chantier: nom.toUpperCase(), heures: prevu, ajoutMobile: true };
-  if (operation) entree.operation = operation;
+  // Véhicule repris un autre jour (ou par un autre technicien) : la case du jour continue
+  // l'OR d'origine (n° d'OR, client, véhicule, opération). La clé reçue est contrôlée.
+  const origine = /^\d+_\d{2}_\d{2}ch\d+$/.test(String(repriseDe || "")) ? heures[repriseDe] : null;
+  if (origine && _immat(origine.chantier) === _immat(nom)) {
+    ["orNum", "clientNom", "vehMarque", "vehKm", "vehVin", "operation"].forEach(x => { if (origine[x]) entree[x] = origine[x]; });
+    entree.reprise = true;                                 // n° d'OR hérité : la case reste supprimable
+  }
+  if (operation && !entree.operation) entree.operation = operation;
   await Donnees.updateOne({ _id: doc._id }, { $set: { ["heures." + libre]: entree, updatedAt: new Date() } });
   return libre;
 }
@@ -682,7 +691,9 @@ router.post("/envoyer", async (req, res) => {
     const doc = _r.doc;
 
     let optsEnvoi = {};
+    const repriseDe = chantier ? chantier.repriseDe : null;   // case d'origine d'un véhicule repris (non stockée)
     if (chantier) {
+      delete chantier.repriseDe;
       const sal = (doc.salaries || []).find(s => String(s.id) === String(salarieId));
       const maxPhotos = (sal && sal.gerant) ? 8 : 3;
       chantier.photos = assainirPhotos(chantier.photos, maxPhotos);
@@ -787,7 +798,11 @@ router.post("/envoyer", async (req, res) => {
     if (chantier && !chantier.isPrevisionnel && optsEnvoi.garage) {
       const c = saisie.chantiers.find(x => (x.nom || "").trim() === (chantier.nom || "").trim()
                                          && (parseInt(x.occurrence, 10) || 1) === chantier.occurrence);
-      try { casePlanning = await planifierAjoutGarage(Donnees, doc, salarieId, date, c || chantier); }
+      // Prévu de la case = temps de TOUTES les périodes du véhicule ce jour-là (arrêt puis reprise)
+      const src = c || chantier;
+      const dureeMin = _passagesVehicule(saisie, src.nom).reduce((t, x) => t + (x.dureeMin || 0), 0);
+      const infos = { nom: src.nom, occurrence: src.occurrence, motifs: src.motifs, dureeMin };
+      try { casePlanning = await planifierAjoutGarage(Donnees, doc, salarieId, date, infos, repriseDe); }
       catch (e) { console.error("[planning garage]", e.message); }   // la saisie est enregistrée quoi qu'il arrive
     }
     // Temps passés et pièces prises en stock → recopiés sur la case du planning, pour l'OR
@@ -863,18 +878,22 @@ router.post("/supprimer-chantier", async (req, res) => {
     if (!saisie) return res.json({ ok: true, supprimee: false });
 
     const cible = (nom || "").trim();
+    // Rang envoyé : seul CE passage est retiré (les autres périodes du véhicule restent).
+    // Absent (ancienne version de l'appli) : comportement d'origine.
+    const rang = parseInt(req.body.occurrence, 10) || 0;
     const avant = saisie.chantiers.length;
     // On ne retire que le chantier AJOUTÉ (non prévisionnel) portant ce nom
     saisie.chantiers = saisie.chantiers.filter(
-      c => !((c.nom || "").trim() === cible && !c.isPrevisionnel)
+      c => !((c.nom || "").trim() === cible && !c.isPrevisionnel && (!rang || (parseInt(c.occurrence, 10) || 1) === rang))
     );
     if (saisie.chantiers.length === avant) return res.json({ ok: true, supprimee: false });
 
     // Case créée au planning par ce même ajout mobile (client garagiste) : retirée aussi,
-    // sauf si un n° d'OR lui a déjà été attribué (OR imprimé : on ne fait rien disparaître).
+    // sauf si un n° d'OR lui a déjà été attribué (OR imprimé : on ne fait rien disparaître),
+    // ou s'il reste une autre période de travail sur ce véhicule ce jour-là.
     {
       const heures = doc.heures || {};
-      const k = _clesJour(salarieId, date).find(x => heures[x] && heures[x].ajoutMobile && !heures[x].orNum
+      const k = !_passagesVehicule(saisie, cible).length && _clesJour(salarieId, date).find(x => heures[x] && heures[x].ajoutMobile && (!heures[x].orNum || heures[x].reprise)
         && String(heures[x].chantier || "").trim().toUpperCase() === cible.toUpperCase());
       if (k) await Donnees.updateOne({ _id: doc._id }, { $unset: { ["heures." + k]: "" }, $set: { updatedAt: new Date() } });
       var _caseRetiree = !!k;

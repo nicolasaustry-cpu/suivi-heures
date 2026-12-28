@@ -1369,6 +1369,14 @@
   .pc-sugg .suggestion-item mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0; }
   #pc-designation { background-image: linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%);
     background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 28px; }
+  /* Reprendre un véhicule arrêté (client garagiste) */
+  .btn-reprendre { display: block; width: 100%; box-sizing: border-box; min-height: 48px; margin-top: 10px; padding: 10px; border: 2px solid #0f3a8a; border-radius: 11px; background: #fff; color: #0f3a8a; font-size: 0.95rem; font-weight: 700; cursor: pointer; }
+  .btn-reprendre-rech { display: none; margin: 0 0 10px; }
+  body.mode-garage .btn-reprendre-rech { display: block; }
+  .rep-liste { max-height: 46vh; overflow-y: auto; margin-bottom: 10px; }
+  .rep-item { display: block; width: 100%; box-sizing: border-box; text-align: left; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #0f172a; padding: 10px 12px; margin-bottom: 7px; cursor: pointer; }
+  .rep-item b { display: block; font-size: 1.02rem; letter-spacing: 0.03em; color: #0f3a8a; overflow-wrap: anywhere; }
+  .rep-item span { display: block; font-size: 0.78rem; color: #475569; line-height: 1.4; overflow-wrap: anywhere; }
   .aj-scan { border-top: 1px solid #e2e8f0; margin: 4px 0 12px; padding-top: 10px; }
   .aj-scan .pc-btn { width: 100%; min-height: 48px; }
   #aj-plaque-msg { margin-top: 6px; }
@@ -1649,6 +1657,7 @@
       Chantiers ajoutés <span class="badge-plus" id="nb-ajout">0</span>
     </div>
     <div id="liste-ajout"></div>
+    <button type="button" class="btn-reprendre btn-reprendre-rech" onclick="ouvrirModalReprise()">🔎 Reprendre un véhicule arrêté</button>
     <button class="btn-add" onclick="ouvrirModalAjout()">+ Ajouter un chantier</button>
   </div>
 
@@ -1688,6 +1697,19 @@
     <button class="btn-pause-ok" onclick="validerPauseJour()">✔ Valider la pause</button>
     <button class="btn-pause-suppr" id="btn-pause-suppr" onclick="supprimerPauseJour()" style="display:none;">Supprimer la pause</button>
     <button class="btn-modal-cancel" onclick="fermerModalPause()">Annuler</button>
+  </div>
+</div>
+
+<!-- ── MODAL REPRENDRE UN VÉHICULE (client garagiste) ── -->
+<div class="modal-overlay" id="modal-reprise">
+  <div class="modal-box">
+    <div class="modal-title">Reprendre un véhicule arrêté</div>
+    <input type="text" class="input-libre" id="rep-plaque" placeholder="Plaque d'immatriculation…" autocomplete="off" autocapitalize="characters" spellcheck="false" oninput="_repRendre()">
+    <button type="button" class="pc-btn pc-photo" id="rep-photo" style="display:none;width:100%;min-height:48px;margin-bottom:8px;" onclick="document.getElementById('rep-plaque-input').click()">📷 Photo de la plaque</button>
+    <input type="file" id="rep-plaque-input" accept="image/*" capture="environment" style="display:none;" onchange="_repPlaqueChoisie(this)">
+    <div id="rep-msg" class="pc-msg" style="display:none;margin-bottom:8px;"></div>
+    <div id="rep-liste" class="rep-liste"></div>
+    <button class="btn-modal-cancel" onclick="fermerModalReprise()">Annuler</button>
   </div>
 </div>
 
@@ -2426,7 +2448,10 @@ function _dedoublonnerAjouts() {
   };
   _chantiersP = _chantiersP.filter(p => {
     const i = _chantiersA.findIndex(a => a.nom === p.nom && (a.occ || 1) === (p.occ || 1));
-    if (i < 0) return true;
+    if (i < 0) {
+      // 1re période supprimée mais reprise conservée : la case du planning n'est pas un travail de plus
+      return !(p.ajoutMobile && !_aDesDonnees(_saisiesPrev[p.cle]) && _chantiersA.some(a => a.nom === p.nom));
+    }
     const a = _chantiersA[i], s = _saisiesPrev[p.cle];
     if (p.ajoutMobile) {
       if (_aDesDonnees(s)) completer(a, s);
@@ -3480,6 +3505,7 @@ function rendrePrev() {
       barre.appendChild(env);
       { const _rs = _scanResume(s); if (_rs) div.appendChild(_rs); }
       div.appendChild(barre);
+      { const _br = _boutonReprendre(ch.nom, ch.occ); if (_br) div.appendChild(_br); }
     } else {
       const barre = document.createElement('div');
       barre.className = 'barre-actions-v2';
@@ -3784,6 +3810,7 @@ function rendreAjout() {
       barre.appendChild(env);
       { const _rs = _scanResume(ch); if (_rs) div.appendChild(_rs); }
       div.appendChild(barre);
+      { const _br = _boutonReprendre(ch.nom, ch.occ); if (_br) div.appendChild(_br); }
     } else {
       const barre = document.createElement('div');
       barre.className = 'barre-actions-v2';
@@ -3856,7 +3883,8 @@ async function supprimerAjout(i) {
           codeEmploye: localStorage.getItem('saisie_codeEmploye'),
           salarieId:   _salarie?.id,
           date:        document.getElementById('date-saisie').value,
-          nom
+          nom,
+          occurrence:  ch.occ || 1      // ce passage seulement, pas les autres périodes du même véhicule
         })
       });
     } catch (_) {}
@@ -4500,9 +4528,7 @@ function validerAjout() {
   // le curseur reste gris, l'employé confirme (ou ajuste) lui-même puis valide.
   // Rang du passage sur ce chantier CE JOUR-LÀ (prévu + déjà ajoutés confondus), pour
   // que le serveur distingue bien ce nouveau passage d'un précédent homonyme.
-  const occExistantes = _chantiersP.filter(c => c.nom === nom).length
-                      + _chantiersA.filter(c => c.nom === nom).length;
-  _chantiersA.push(Object.assign({ nom, occ: occExistantes + 1, arrivee: '', arriveePropose: hhA + ':' + mmA, depart: '', depl: 0, motifExclu: _ajNvValeur(nom) },
+  _chantiersA.push(Object.assign({ nom, occ: _rangSuivant(nom), arrivee: '', arriveePropose: hhA + ':' + mmA, depart: '', depl: 0, motifExclu: _ajNvValeur(nom) },
                                   (typeof _ajScanValeurs === 'function') ? _ajScanValeurs() : {}));   // Scan'Pièces : motifs + taux
   rendreAjout();
   majTotal();
@@ -5400,6 +5426,10 @@ function _nonVenduLocal(chantier) {
 
 async function _envoyerChantier(chantier, date) {
   _nonVenduLocal(chantier);
+  if (chantier && !chantier.isPrevisionnel) {   // véhicule repris un autre jour : case d'origine (n° d'OR, client, opération)
+    const _o = _chantiersA.find(x => x.nom === chantier.nom && (x.occ || 1) === (chantier.occurrence || 1));
+    if (_o && _o.repriseDe) chantier.repriseDe = _o.repriseDe;
+  }
   if (chantier) _horoLocal(chantier);
   if (optionRepasPause() && chantier && chantier.repas === undefined) chantier.repas = _repasLocal(chantier);
   if (typeof optionScanPieces === 'function' && optionScanPieces() && chantier && chantier.pieces === undefined) Object.assign(chantier, _scanLocal(chantier));
@@ -7545,6 +7575,175 @@ function _montrerCarte(inputId) {
   setTimeout(() => { carte.style.boxShadow = ''; }, 2500);
 }
 
+/* ═══ REPRENDRE UN VÉHICULE ARRÊTÉ (client garagiste) ═══
+   Une reprise = un NOUVEAU passage (nom + rang suivant) : la période déjà terminée n'est
+   jamais modifiée. Deux accès : le bouton « ▶ Reprendre » d'une carte terminée, et la
+   recherche par plaque parmi les véhicules des 30 derniers jours, tous techniciens
+   (30 jours = durée de regroupement d'un même OR, cf. assets/or-garage.js). */
+const _REP_JOURS = 30;
+function _rangSuivant(nom) {
+  const n = _normImmat(nom);
+  return _chantiersP.concat(_chantiersA).reduce((m, c) => _normImmat(c.nom) === n ? Math.max(m, c.occ || 1) : m, 0) + 1;
+}
+/* Passages du véhicule sur la journée affichée : { type, i, occ, s } */
+function _passagesDuJour(nom) {
+  const n = _normImmat(nom);
+  const res = [];
+  _chantiersP.forEach((c, i) => { if (_normImmat(c.nom) === n) res.push({ type: 'prev', i, occ: c.occ || 1, s: _saisiesPrev[c.cle] || {} }); });
+  _chantiersA.forEach((c, i) => { if (_normImmat(c.nom) === n) res.push({ type: 'ajout', i, occ: c.occ || 1, s: c }); });
+  return res;
+}
+const _passageFini = p => !!(p.s.envoye || p.s.dejaEnvoye || p.s.depart);
+function _boutonReprendre(nom, occ) {
+  if (!modeGarageMobile()) return null;
+  const pass = _passagesDuJour(nom);
+  // Une période est encore ouverte ou à faire, ou cette carte n'est pas la dernière : pas de bouton
+  if (pass.some(p => !_passageFini(p)) || pass.some(p => p.occ > (occ || 1))) return null;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn-reprendre';
+  b.textContent = '▶ Reprendre ce véhicule';
+  b.onclick = function () { reprendreVehicule(nom); };
+  return b;
+}
+/* Véhicules connus du planning (case la plus récente de chacun), du plus récent au plus ancien */
+function _vehiculesRecents() {
+  let heures = {}, sals = [];
+  try { heures = JSON.parse(localStorage.getItem('heuresdata') || '{}') || {}; } catch (_) {}
+  try { sals = JSON.parse(localStorage.getItem('salariesdata') || '[]') || []; } catch (_) {}
+  const lim = new Date(); lim.setDate(lim.getDate() - _REP_JOURS);
+  const min = lim.getFullYear() + '-' + String(lim.getMonth() + 1).padStart(2, '0') + '-' + String(lim.getDate()).padStart(2, '0');
+  const max = _isoAujourdhui();
+  const par = {};
+  Object.keys(heures).forEach(k => {
+    const m = k.match(/^(.+?)(\d{4})_(\d{2})_(\d{2})ch\d+$/), e = heures[k];
+    const nom = String((e && e.chantier) || '').trim();
+    if (!m || !nom || /^(absence|temps non affecte)$/i.test(nom)) return;
+    const date = m[2] + '-' + m[3] + '-' + m[4];
+    if (date < min || date > max) return;
+    const id = _normImmat(nom);
+    const v = par[id] || (par[id] = { id, nom, date: '', cle: '', client: '', operation: '', techs: [], fait: false, orDate: '' });
+    const real = Array.isArray(e.realise) ? e.realise : [];
+    if (real.length) v.fait = true;
+    const s = sals.find(x => String(x.id) === m[1]);
+    const tech = s ? (s.prenom || s.nom || '') : '';
+    if (tech && real.length && !v.techs.includes(tech)) v.techs.push(tech);
+    // Case d'origine : la plus récente, de préférence déjà rattachée à un OR
+    if (e.orNum ? date >= v.orDate : (!v.orDate && date >= v.date)) { v.cle = k; if (e.orNum) v.orDate = date; }
+    if (date >= v.date) { v.date = date; v.nom = nom; }
+    if (e.clientNom) v.client = e.clientNom;
+    if (e.operation) v.operation = e.operation;
+  });
+  // Journée affichée : pas encore redescendue du serveur si le véhicule vient d'être arrêté
+  const jour = document.getElementById('date-saisie').value;
+  _chantiersP.concat(_chantiersA).forEach(c => {
+    const id = _normImmat(c.nom);
+    if (!id || /^(absence|temps non affecte)$/i.test(c.nom) || !_passagesDuJour(c.nom).some(p => p.s.arrivee)) return;
+    const v = par[id] || (par[id] = { id, nom: c.nom, date: jour, cle: '', client: '', operation: '', techs: [], fait: true });
+    v.fait = true;
+    if (jour > v.date) v.date = jour;
+  });
+  return Object.values(par).sort((a, b) => b.date.localeCompare(a.date) || a.nom.localeCompare(b.nom));
+}
+function _origineReprise(nom) {
+  const v = _vehiculesRecents().find(x => x.id === _normImmat(nom));
+  return v && v.cle ? { repriseDe: v.cle } : {};
+}
+
+function ouvrirModalReprise() {
+  document.getElementById('rep-plaque').value = '';
+  document.getElementById('rep-msg').style.display = 'none';
+  document.getElementById('rep-photo').style.display = optionScanPieces() ? '' : 'none';
+  document.getElementById('modal-reprise').classList.add('open');
+  _repRendre();
+  // Travail des collègues depuis la connexion : relu en fond
+  rafraichirDonneesServeur().then(() => { if (document.getElementById('modal-reprise').classList.contains('open')) _repRendre(); });
+}
+function fermerModalReprise() { document.getElementById('modal-reprise').classList.remove('open'); }
+function _repRendre() {
+  const cont = document.getElementById('rep-liste');
+  const q = _normImmat(document.getElementById('rep-plaque').value);
+  cont.innerHTML = '';
+  // Sans recherche : véhicules déjà travaillés. Avec une plaque : tout véhicule connu, même pas commencé.
+  const liste = _vehiculesRecents().filter(v => q ? v.id.includes(q) : v.fait).slice(0, 20);
+  if (!liste.length) {
+    const p = document.createElement('div');
+    p.className = 'pc-vide';
+    p.textContent = q ? 'Aucun véhicule trouvé avec cette plaque sur les ' + _REP_JOURS + ' derniers jours. Utilisez « + Ajouter un chantier ».'
+                      : 'Aucun véhicule arrêté sur les ' + _REP_JOURS + ' derniers jours.';
+    cont.appendChild(p);
+    return;
+  }
+  liste.forEach(v => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'rep-item';
+    const t = document.createElement('b'); t.textContent = v.nom; b.appendChild(t);
+    const ligne = txt => { if (txt) { const s = document.createElement('span'); s.textContent = txt; b.appendChild(s); } };
+    ligne([v.client, v.operation].filter(Boolean).join(' · '));
+    const enCours = _passagesDuJour(v.nom).some(p => p.s.arrivee && !_passageFini(p));
+    ligne((enCours ? 'En cours' : v.fait ? 'Dernier travail' : 'Prévu, pas commencé') + ' le ' + v.date.split('-').reverse().join('/')
+      + (v.techs.length ? ' · ' + v.techs.join(', ') : ''));
+    b.onclick = function () { fermerModalReprise(); reprendreVehicule(v.nom); };
+    cont.appendChild(b);
+  });
+}
+function _repPlaqueChoisie(input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  const msg = document.getElementById('rep-msg');
+  const dire = (t, g) => { msg.textContent = t; msg.className = 'pc-msg' + (g ? ' ' + g : ''); msg.style.display = ''; };
+  if (navigator.onLine === false) { dire('Hors connexion : tapez la plaque à la main.', 'att'); return; }
+  _pcCompresser(f, 1280, 0.8, async function (img) {
+    if (!img) { dire('Impossible de lire cette photo.', 'att'); return; }
+    dire('⏳ Lecture de la plaque…', 'att');
+    let d = null;
+    try { d = await _scanPost('plaque', { image: img }); } catch (_) {}
+    if (!d || !d.ok) { dire((d && d.message) || 'Lecture impossible : tapez la plaque à la main.', 'att'); return; }
+    if (!d.lisible || !d.plaque) { dire('Plaque illisible : reprenez la photo ou tapez-la.', 'att'); return; }
+    document.getElementById('rep-plaque').value = d.plaque;
+    dire((d.incertain ? '⚠ Vérifiez la plaque : ' : '✔ Plaque lue : ') + d.plaque, d.incertain ? 'att' : 'ok');
+    _repRendre();
+  });
+}
+
+let _repriseEnCours = false;   // anti double appui
+async function reprendreVehicule(nom) {
+  if (_repriseEnCours) return;
+  _repriseEnCours = true;
+  try {
+    const auj = document.getElementById('date-saisie').value === _isoAujourdhui();
+    const pass = _passagesDuJour(nom).sort((a, b) => a.occ - b.occ);
+    const idArr = p => (p.type === 'prev' ? 'arr-prev_' : 'arr-ajout-') + p.i;
+    // Période déjà ouverte : on la montre, on n'en crée pas une deuxième
+    const ouvert = pass.find(p => p.s.arrivee && !_passageFini(p));
+    if (ouvert) { _montrerCarte(idArr(ouvert)); _toastMobile('🔧 ' + nom + ' est déjà en cours'); return; }
+    // Prévu ou ajouté mais pas commencé : on démarre cette carte. Sinon, nouvelle période.
+    let id;
+    const libre = pass.find(p => !_passageFini(p));
+    if (libre) id = idArr(libre);
+    else {
+      const der = pass.length ? pass[pass.length - 1] : null;
+      const ch = { nom: der ? (der.type === 'prev' ? _chantiersP : _chantiersA)[der.i].nom : nom, occ: _rangSuivant(nom),
+                   arrivee: '', arriveePropose: _hhmmMaintenant(), depart: '', depl: 0 };
+      if (der) {                                   // même travail : mêmes petits travaux et même taux
+        if (der.s.motifs && der.s.motifs.length) ch.motifs = der.s.motifs.slice();
+        if (der.s.tarifMO) ch.tarifMO = der.s.tarifMO;
+      } else Object.assign(ch, _origineReprise(nom));
+      _chantiersA.push(ch);
+      rendrePrev();                                // retire « Reprendre » de la carte précédente
+      rendreAjout();
+      majTotal();
+      id = 'arr-ajout-' + (_chantiersA.length - 1);
+    }
+    if (!auj) { _montrerCarte(id); _toastMobile('🔧 ' + nom + ' : indiquez l\'heure de début'); return; }
+    if (!(await _validerHeureCarte(id, 'arrivee'))) { _montrerCarte(id); return; }
+    _montrerCarte(id);
+    _toastMobile('▶ ' + nom + ' repris à ' + _hhmmMaintenant());
+  } finally { _repriseEnCours = false; }
+}
+
 async function _pointerVehicule(immatBrut) {
   const cible = _normImmat(immatBrut);
   if (!cible) return;
@@ -7588,8 +7787,7 @@ async function _pointerVehicule(immatBrut) {
   }
   // 3. Véhicule absent de la journée → nouveau passage hors planning
   const nom = String(immatBrut).trim().toUpperCase();
-  const occ = _chantiersP.filter(c => c.nom === nom).length + _chantiersA.filter(c => c.nom === nom).length;
-  _chantiersA.push({ nom, occ: occ + 1, arrivee: '', arriveePropose: heure, depart: '', depl: 0 });
+  _chantiersA.push(Object.assign({ nom, occ: _rangSuivant(nom), arrivee: '', arriveePropose: heure, depart: '', depl: 0 }, _origineReprise(nom)));
   rendreAjout();
   majTotal();
   const i = _chantiersA.length - 1;
