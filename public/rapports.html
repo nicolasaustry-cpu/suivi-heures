@@ -60,6 +60,8 @@
 
   /* ══ PAVÉS D'INFO ══ */
   .paves { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; margin-bottom:18px; }
+  .paves-periode { display:none; align-items:center; flex-wrap:wrap; gap:4px 14px; margin-bottom:12px; padding:10px 16px; border-radius:12px; background:#fff7e6; border:1px solid #f59e0b; font-size:14px; line-height:20px; color:#475569; }
+  .paves-periode b { color:#0f172a; }
   .pave { box-sizing:border-box; min-width:0; background:#fff; border-radius:16px; padding:14px 16px; display:flex; align-items:flex-start; gap:12px; box-shadow:0 1px 2px rgba(15,40,90,.06), 0 6px 20px rgba(15,40,90,.06); }
   .pave-ico { width:42px; height:42px; flex:none; border-radius:12px; display:flex; align-items:center; justify-content:center; }
   .pave-txt { min-width:0; }
@@ -312,6 +314,8 @@
 <div id="contenu-detail">
 
   <!-- PAVÉS D'INFO (remplis par majPaves) -->
+  <!-- Période des pavés quand un ou plusieurs chantiers sont sélectionnés (rempli par majPeriodePaves) -->
+  <div class="paves-periode" id="paves-periode"></div>
   <div class="paves" id="paves">
     <div class="pave devis" id="pave-devis">
       <span class="pave-ico"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></svg></span>
@@ -949,8 +953,37 @@ function _teinteDevis(base, devis) {
 }
 
 /* ── Pavés d'info en haut du rapport ──
-   Sans filtre chantier : mêmes chiffres que la « Synthèse par chantier » de la période.
-   Avec filtre chantier : mêmes chiffres que l'encart du devis (devis total, réalisé cumulé). */
+   Tous les chantiers ou « Chantiers uniquement » : mêmes chiffres que la « Synthèse par chantier »
+   de la période Du / Au.
+   Un ou plusieurs chantiers choisis : mêmes chiffres que l'encart du devis (devis total, réalisé
+   cumulé) ; la période prise en compte est écrite au-dessus des pavés. */
+/* « Chantiers uniquement » = tous les chantiers de la période, sans exclusion */
+function _tousChantiersActif() {
+  return !!(filtresActifs.chUniquement && filtresActifs.chantier && filtresActifs.chantier.size && !(filtresActifs.motif && filtresActifs.motif.size));
+}
+function _moisLong(ym) {
+  const [a, m] = ym.split('-').map(Number);
+  return new Date(a, m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+}
+/* « de septembre 2026 à décembre 2026 », ou « décembre 2026 » si un seul mois */
+function _libelleCumul(deb, fin) {
+  if (deb === fin) return _moisLong(fin);
+  const d = _moisLong(deb);
+  return (/^[aeiouâéè]/i.test(d) ? "d'" : 'de ') + d + ' à ' + _moisLong(fin);
+}
+/* p : { n (chantiers choisis), deb, fin ('AAAA-MM', deb vide si aucun réalisé), dispo } ; null = bandeau masqué */
+function majPeriodePaves(p) {
+  const el = document.getElementById('paves-periode');
+  if (!el) return;
+  el.style.display = p ? 'flex' : 'none';
+  if (!p) { el.innerHTML = ''; return; }
+  const quoi = p.n > 1 ? 'les ' + p.n + ' chantiers sélectionnés' : 'le chantier sélectionné';
+  const per = libellePeriodeRapport();
+  el.innerHTML = !p.dispo
+    ? `<span>Période prise en compte pour ${quoi} : <b>${per}</b> (heures des autres mois indisponibles)</span>`
+    : `<span>Période prise en compte pour ${quoi} : <b>${p.deb ? 'depuis le début, ' + _libelleCumul(p.deb, p.fin) : 'aucune heure réalisée jusqu\'à fin ' + _moisLong(p.fin)}</b></span>`
+      + `<span>Tableaux ci-dessous : <b>${per}</b></span>`;
+}
 function _poserPave(k, val, sous, lib) {
   document.getElementById('pave-' + k + '-val').textContent = val;
   document.getElementById('pave-' + k + '-sous').textContent = sous || '';
@@ -974,11 +1007,11 @@ function majPaves(cumul) {
     _poserPave('plan', _txtReel(exPrev), 'temps exclus');
     _poserPave('real', _txtReel(exReal), 'temps exclus');
   } else {
-    _poserPave('plan', _txtReel(b.prev), 'pour info' + (cumul && differe(b.prev, vuPrev) ? ', dont ' + _txtReel(vuPrev) + ' affichées' : ''));
+    _poserPave('plan', _txtReel(b.prev), cumul && differe(b.prev, vuPrev) ? 'toutes dates, dont ' + _txtReel(vuPrev) + ' ' + libellePeriodeRapport() : 'pour info');
     const nSal = new Set(realVisible.filter(l => l.motif == null).map(l => l.salarie)).size;
     _poserPave('real', _txtReel(b.real),
       !(b.real > 0) ? 'aucune heure saisie'
-      : (cumul && differe(b.real, vuReal)) ? 'cumul, dont ' + _txtReel(vuReal) + ' affichées'
+      : (cumul && differe(b.real, vuReal)) ? 'depuis le début, dont ' + _txtReel(vuReal) + ' ' + libellePeriodeRapport()
       : exReal > 0 ? 'hors ' + _txtReel(exReal) + ' de temps exclus'
       : pl(nSal, 'salarié'));
   }
@@ -991,7 +1024,7 @@ function majPaves(cumul) {
   document.getElementById('pave-ecart').className = 'pave ecart ' + _teinteDevis(b.base, b.devis);
 
   const depl = realVisible.reduce((t, l) => t + (l.deplMin || 0), 0) / 60;
-  _poserPave('depl', _txtReel(depl), cumul ? 'sur les heures affichées' : 'compris dans le réalisé');
+  _poserPave('depl', _txtReel(depl), cumul ? libellePeriodeRapport() : 'compris dans le réalisé');
 }
 
 /* Encart "Heures prévues dans le devis" à droite de la Synthèse réalisée.
@@ -1019,8 +1052,9 @@ async function majEncartPrevus() {
   const f = filtresActifs.chantier;
   if (btnFiche) btnFiche.style.display = (f && f.size >= 1 && _memePrefixeFiche([...f])) ? '' : 'none';
   if (!encart) return;
-  if (!f || f.size === 0) {
+  if (!f || f.size === 0 || _tousChantiersActif()) {   // tous les chantiers : chiffres de la période Du / Au
     encart.style.display = 'none';
+    majPeriodePaves(null);
     majPaves();
     return;
   }
@@ -1056,12 +1090,16 @@ async function majEncartPrevus() {
   // Licence Standard : pas de saisies réalisées, l'absence de réponse n'est pas une panne
   const standard = typeof SYNC !== 'undefined' && typeof SYNC.estPlus === 'function' && !SYNC.estPlus();
   const dispo = standard || lots.every(l => l);
+  let debReel = '';   // premier mois ayant du réalisé sur les chantiers choisis
   lots.forEach(mois => Object.keys(mois || {}).forEach(ym => {
     if (ym > fin) return;
     const pc = mois[ym].realParChantier || mois[ym].parChantier || {};
     Object.keys(pc).forEach(n => {
       const k = _clefCh(n);
-      if (fNorm.has(k)) real[k] = (real[k] || 0) + (parseFloat(pc[n]) || 0);
+      if (!fNorm.has(k)) return;
+      const h = parseFloat(pc[n]) || 0;
+      real[k] = (real[k] || 0) + h;
+      if (h > 0 && (!debReel || ym < debReel)) debReel = ym;
     });
   }));
 
@@ -1077,12 +1115,16 @@ async function majEncartPrevus() {
   const liste = [...fNorm].map(k => ({ nom: k, devis: devis[k] || 0, prev: prev[k] || 0, real: real[k] || 0 }));
   const b = _bilanDevis(liste);
   majPaves(dispo ? liste : null);
+  majPeriodePaves({ n: liste.length, deb: debReel, fin, dispo });
   document.getElementById('encart-prevu-total').textContent = b.devis > 0 ? fmt(b.devis) : '—';
   const lignes = [];
   if (liste.length > 1) lignes.push(liste.length + ' chantiers');
   if (!dispo) lignes.push('Réalisé cumulé indisponible');
   else {
-    if (b.real > 0 || !(b.prev > 0)) lignes.push('Réalisé cumulé : ' + fmt(b.real));
+    if (b.real > 0 || !(b.prev > 0)) {
+      lignes.push('Réalisé cumulé : ' + fmt(b.real));
+      if (debReel) lignes.push(_libelleCumul(debReel, fin));
+    }
     else lignes.push('Planifié : ' + fmt(b.prev));
     lignes.push(!b.mode ? 'sans devis'
       : Math.round(b.base / b.devis * 100) + ' % du devis');
@@ -1617,7 +1659,8 @@ function _pillSynth(txt, base, devis) {
 
 function calculerSynthChantiers() {
   const fCh   = filtresActifs.chantier;
-  const fNorm = (fCh && fCh.size) ? new Set([...fCh].map(_clefSynthCh)) : null;
+  // « Chantiers uniquement » : mêmes heures devis que « Tous » (chantiers prévus sans activité compris)
+  const fNorm = (fCh && fCh.size && !_tousChantiersActif()) ? new Set([...fCh].map(_clefSynthCh)) : null;
   // Seules des exclusions cochées (aucun chantier) : pas d'heures devis à afficher
   const sansDevis = !fNorm && !!(filtresActifs.motif && filtresActifs.motif.size);
 
@@ -1791,7 +1834,9 @@ function ouvrirFiltre(col, event) {
         if (!tout) sel.forEach(v => (String(v).startsWith(PFX) ? mo.add(String(v).slice(PFX.length)) : ch.add(v)));
         filtresActifs.chantier = ch.size ? ch : null;
         filtresActifs.motif    = mo.size ? mo : null;
-        filtresActifs.chUniquement = !mo.size && ch.size > 1 && ch.size === chantiers.length;
+        filtresActifs.chUniquement = !mo.size && chantiers.length > 1 && chantiers.every(v => ch.has(v));
+        // Tous les chantiers de la période, y compris ceux masqués par le filtre Salarié en cours
+        if (filtresActifs.chUniquement) filtresActifs.chantier = new Set([...lignesPrev, ...lignesReal].filter(l => l.motif == null).map(l => l.chantier));
         if (tout) { btn.textContent = 'Tous ▼'; btn.classList.remove('fexc-active'); }
         else { btn.textContent = FiltreExcel.libelle(sel, items.length, items) + ' ▼'; btn.classList.add('fexc-active'); }
         appliquerEtAfficher();
