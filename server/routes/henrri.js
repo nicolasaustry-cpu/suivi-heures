@@ -2,6 +2,8 @@ import express from "express";
 import { verifyToken } from "../middleware/authMiddleware.js";
 import Henrri from "../models/henrri.js";
 import Donnees from "../models/donnees.js";
+import Equipement, { cleClient as cleEquipement } from "../models/equipement.js";
+import DocumentChantier from "../models/documentchantier.js";
 
 const router = express.Router();
 
@@ -366,13 +368,14 @@ function _indexBaseClients(coordonneesChantiers, clientsCache) {
   (Array.isArray(clientsCache) ? clientsCache : []).forEach(f => {
     if (!f) return;
     const coord = _ficheVersCoordonnees(f);
-    const cle = _cleClient(f.nom);
-    if (cle && !_coordVide(coord)) {
+    // Nom corrigé avec ✏️ (page Clients) : l'ancien nom Henrri, encore porté par les devis, reste reconnu
+    if (!_coordVide(coord)) new Set([_cleClient(f.nom), _cleClient(f.nomHenrri)]).forEach(cle => {
+      if (!cle) return;
       candidat(cle, coord, "henrri", f.nom);
       const l = index._henrriParNom.get(cle) || [];
       l.push(coord); index._henrriParNom.set(cle, l);
       if (!index.has(cle)) index.set(cle, { coord, source: "henrri", nomTrouve: f.nom });   // fiche Suiv'Heures prioritaire
-    }
+    });
     if (f.code) proposer("#" + String(f.code).toUpperCase(), coord, "henrri", f.nom);
   });
   return index;
@@ -930,6 +933,53 @@ router.get("/clients", verifyToken, async (req, res) => {
   }
 });
 
+/* ── Nom de client corrigé dans Suiv'Heures (✏️ de la page Clients) ──
+   La fiche garde nom = nom corrigé et nomHenrri = nom d'origine. À l'actualisation ou au
+   réimport, le nom corrigé est conservé tant que Henrri renvoie le même nom d'origine ;
+   si le nom a changé côté Henrri, c'est Henrri qui fait de nouveau foi. */
+const _memeNom = (a, b) => _normAdr(a) === _normAdr(b);
+function _garderNomCorrige(fiche, ancienne) {
+  if (!fiche || !ancienne || !ancienne.nomHenrri || !_memeNom(fiche.nom, ancienne.nomHenrri)) return fiche;
+  return { ...fiche, nom: ancienne.nom, nomHenrri: ancienne.nomHenrri };
+}
+
+/* ── Renommer un client (✏️ de la page Clients) ──
+   Les chantiers (planning, réalisé, prévisionnel, notes, coordonnées) sont renommés juste
+   avant par /api/data/renommer-chantier. Ici, ce que cette route ne traite pas :
+   la fiche de la liste Henrri (par id), le parc d'équipements et les PDF joints.
+   Corps : { id, ancien, nouveau, equipements: bool, chantiers: [{ ancien, nouveau }] } */
+router.post("/clients/renommer", verifyToken, async (req, res) => {
+  try {
+    const clientId = (req.user.clientId || "").toUpperCase();
+    const ancien  = _txt(req.body && req.body.ancien, 200);
+    const nouveau = _txt(req.body && req.body.nouveau, 200).toUpperCase();
+    const id = _txt(req.body && req.body.id, 800);
+    if (!ancien || !nouveau || !_cleClient(nouveau)) return res.status(400).json({ ok: false, message: "Ancien et nouveau nom requis." });
+
+    if (id) {
+      const brut = (await Henrri.findOne({ clientId }, "clientsCache").lean()) || {};
+      const f = (brut.clientsCache || []).find(c => c && String(c.id) === id);
+      if (!f) return res.status(404).json({ ok: false, message: "Client introuvable dans la liste Henrri." });
+      const origine = f.nomHenrri || f.nom;
+      const maj = { $set: { "clientsCache.$.nom": nouveau, updatedAt: new Date() } };
+      if (_memeNom(origine, nouveau)) maj.$unset = { "clientsCache.$.nomHenrri": "" };   // retour au nom Henrri
+      else maj.$set["clientsCache.$.nomHenrri"] = origine;
+      await Henrri.updateOne({ clientId, "clientsCache.id": f.id }, maj, { strict: false });
+    }
+    if (req.body.equipements)
+      await Equipement.updateMany({ clientId, clientCle: cleEquipement(ancien) },
+        { $set: { clientCle: cleEquipement(nouveau), clientNom: nouveau } });
+    const U = v => _txt(v, 300).toUpperCase();
+    for (const c of (Array.isArray(req.body.chantiers) ? req.body.chantiers : []).slice(0, 500)) {
+      const a = U(c && c.ancien), n = U(c && c.nouveau);
+      if (a && n && a !== n) await DocumentChantier.updateMany({ clientId, chantier: a }, { $set: { chantier: n } });
+    }
+    res.json({ ok: true, nouveau });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err.message });
+  }
+});
+
 // ── Rafraîchir la base clients depuis Henrri (appel API réel, manuel) ──
 router.post("/clients/sync", verifyToken, async (req, res) => {
   try {
@@ -945,7 +995,9 @@ router.post("/clients/sync", verifyToken, async (req, res) => {
     // Champs Henrri en camelCase (confirmé sur le modèle Document.customer d'un
     // vrai devis sandbox : name, tradeName, address, contacts) — corrigé du
     // snake_case initialement supposé (post_code, is_primary…).
-    const resultat = liste.map(c => _clientHenrriVersFiche(c));
+    // Un nom corrigé avec ✏️ est conservé tant qu'Henrri renvoie l'ancien nom.
+    const corriges = new Map((cfg.clientsCache || []).filter(c => c && c.nomHenrri && c.id).map(c => [String(c.id), c]));
+    const resultat = liste.map(c => _garderNomCorrige(_clientHenrriVersFiche(c), corriges.get(String(c && c.id))));
 
     cfg.clientsCache = resultat;
     cfg.clientsCacheLe = new Date();
@@ -982,8 +1034,10 @@ function _fusionClients(cache, lignes) {
   const anciennes = new Map();   // nom → index dans liste
   liste.forEach((c, i) => {
     if (!c) return;
-    if (_ficheAncienFormat(c)) { anciennes.set(_cleClient(c.nom), i); return; }
+    // Nom corrigé (✏️) : la fiche se retrouve aussi par son nom d'origine dans Henrri
+    if (_ficheAncienFormat(c)) { [c.nom, c.nomHenrri].forEach(n => { if (n) anciennes.set(_cleClient(n), i); }); return; }
     index.set(_cleFicheClient(c), i);
+    if (c.nomHenrri) index.set(_cleFicheClient({ ...c, nom: c.nomHenrri }), i);
   });
   const aRetirer = new Set();
   const r = { nouveaux: 0, misAJour: 0, inchanges: 0, rejets: 0 };
@@ -996,11 +1050,15 @@ function _fusionClients(cache, lignes) {
       if (ancienne !== undefined && !aRetirer.has(ancienne)) { aRetirer.add(ancienne); r.misAJour++; }
       else r.nouveaux++;
       index.set(_cleFicheClient(f), liste.length);
-      liste.push(f); return;
+      liste.push(_garderNomCorrige(f, ancienne !== undefined ? liste[ancienne] : null)); return;
     }
     // Mise à jour : seuls les champs NON VIDES du fichier remplacent l'existant
     const c = liste[i];
     let change = false;
+    if (c.nomHenrri) {
+      if (_memeNom(f.nom, c.nomHenrri)) f.nom = c.nom;   // Henrri n'a pas changé : nom corrigé conservé
+      else delete c.nomHenrri;                           // corrigé aussi dans Henrri : Henrri fait foi
+    }
     _CHAMPS_FICHE.concat(["code"]).forEach(k => { if (f[k] && String(c[k] || "") !== String(f[k])) { c[k] = f[k]; change = true; } });
     if (change) { c.telephone = c.mobile || c.fixe || c.telephone || ""; r.misAJour++; } else r.inchanges++;
   });

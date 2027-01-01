@@ -116,6 +116,20 @@
     .cl-sous { font-size:.74rem; color:#64748b; margin-top:2px; }
     .btn-mini { background:#eef2f7; color:#334155; border:none; border-radius:6px; padding:5px 9px; font-size:.78rem; font-weight:700; cursor:pointer; white-space:nowrap; margin-left:4px; }
     .btn-mini:hover { background:#e2e8f0; }
+    .btn-nom { background:none; border:none; padding:2px 5px; margin-left:3px; font-size:.82rem; cursor:pointer; border-radius:6px; opacity:.65; }
+    .btn-nom:hover, .btn-nom:focus-visible { background:#e2e8f0; opacity:1; }
+    #ren-overlay { position:fixed; inset:0; z-index:10000; background:rgba(15,23,42,.5); display:none; align-items:center; justify-content:center; padding:16px; }
+    #ren-overlay.on { display:flex; }
+    #ren-overlay .pm { background:#fff; border-radius:14px; width:100%; max-width:460px; max-height:90vh; overflow-y:auto; box-shadow:0 14px 48px rgba(0,0,0,.35); }
+    #ren-overlay .pm-h { background:#0f3a8a; color:#fff; padding:12px 16px; border-bottom:3px solid #f59e0b; }
+    #ren-overlay .pm-b { padding:14px 16px; font-size:.86rem; color:#334155; }
+    #ren-overlay label { display:block; font-size:.76rem; font-weight:600; color:#475569; margin:0 0 4px; }
+    #ren-overlay input { width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:.95rem; font-family:inherit; text-transform:uppercase; }
+    #ren-detail { margin-top:10px; font-size:.8rem; line-height:1.45; color:#475569; }
+    #ren-alerte { margin-top:10px; font-size:.8rem; line-height:1.45; color:#92400e; background:#fef6e7; border:1px solid #f7dda6; border-radius:8px; padding:9px 11px; }
+    #ren-overlay .pm-f { display:flex; gap:8px; padding:12px 16px; background:#f8fafc; border-top:1px solid #e2e8f0; }
+    #ren-overlay .pm-f button { flex:1; border:none; border-radius:8px; padding:10px; font-weight:700; font-size:.86rem; cursor:pointer; }
+    #ren-ok { background:#16a34a; color:#fff; } #ren-ok:disabled { background:#cbd5e1; cursor:default; }
     .lien-defaire { color:#94a3b8; cursor:pointer; margin-left:8px; font-size:.72rem; }
     .lien-defaire:hover { color:#b91c1c; }
     .clients-toolbar select { padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:.88rem; }
@@ -371,6 +385,23 @@
   </div>
 </div>
 
+<!-- Fenêtre « Modifier le nom du client » -->
+<div id="ren-overlay" onclick="if(event.target===this)fermerRenommer()">
+  <div class="pm">
+    <div class="pm-h"><b>✏️ Modifier le nom du client</b></div>
+    <div class="pm-b">
+      <label for="ren-nom">Nom du client</label>
+      <input type="text" id="ren-nom" maxlength="200" autocomplete="off" spellcheck="false" oninput="_renMaj()" onkeydown="if(event.key==='Enter'){event.preventDefault();validerRenommer();}">
+      <div id="ren-detail"></div>
+      <div id="ren-alerte" style="display:none;"></div>
+    </div>
+    <div class="pm-f">
+      <button type="button" class="imp-an" id="ren-annuler" onclick="fermerRenommer()">Annuler</button>
+      <button type="button" id="ren-ok" onclick="validerRenommer()">Renommer partout</button>
+    </div>
+  </div>
+</div>
+
 <!-- Fenêtre « Planifier une intervention » -->
 <div id="plan-overlay" onclick="if(event.target===this)fermerPlanifier()">
   <div class="pm">
@@ -439,7 +470,7 @@
      téléphone, même adresse, orthographe proche.
    Les décisions (fusionner / distincts) sont enregistrées dans
    entreprisedata.clientsDoublons → synchronisées sur tous les postes.
-   Rien n'est jamais renommé dans le planning (outil « Renommer » pour ça).
+   Rien n'est jamais renommé automatiquement dans le planning (crayon ✏️ ou outil « Renommer »).
    ═══════════════════════════════════════════════════════════════ */
 let _clientsHenrri = [];   // cache serveur Henrri (vide si non connecté)
 let _henrriActif   = false;
@@ -903,6 +934,7 @@ function _lignesClients(liste, garage) {
     const nbEq = bonsActifs ? _equipementsDe(c).length : -1;
     const equip = nbEq < 0 ? '' : `<button type="button" class="btn-mini btn-equip" onclick="ouvrirEquipements(${i})" title="Parc d'équipements du client">🔧 ${nbEq ? nbEq + ' équip.' : 'Équip.'}</button>`;
     const coche = _selection.has(c.k);
+    const crayon = c.masque ? '' : `<button type="button" class="btn-nom" onclick="ouvrirRenommer(${i})" title="Modifier le nom du client" aria-label="Modifier le nom de ${_clEsc(c.nom)}">✏️</button>`;
     const msq = c.masque ? '<span class="badge-src b-masque">supprimé</span>' : '';
     const actionFin = c.masque
       ? `<button type="button" class="btn-reafficher" onclick="reafficherClients([${_jsArg(c.k)}])" title="Remettre ce client dans la liste">↺ Réafficher</button>`
@@ -936,7 +968,7 @@ function _lignesClients(liste, garage) {
       const colEtat = blocs.length ? blocs.map(b => b.etat).join('') : _isoFr(_derniereClient(c));
       return `<tr class="${coche ? 'cl-selection' : ''}${c.masque ? ' cl-masque' : ''}">
       <td class="col-sel"><input type="checkbox" ${coche ? 'checked' : ''} onclick="basculerSelection(${_jsArg(c.k)}, this.checked)"></td>
-      <td><b class="cl-immat">${_clEsc(c.nom)}</b>${msq}${dbl}${inc}</td>
+      <td><b class="cl-immat">${_clEsc(c.nom)}</b>${crayon}${msq}${dbl}${inc}</td>
       <td>${v.client ? '<b>' + _clEsc(v.client) + '</b>' : '<span style="color:#94a3b8;">—</span>'}</td>
       <td style="font-size:0.85rem;">${veh.length ? veh.map((x, j) => j ? '<span style="color:#64748b;">' + _clEsc(x) + '</span>' : _clEsc(x)).join('<br>') : '<span style="color:#94a3b8;">—</span>'}</td>
       <td>${_clEsc(c.adresse).replace(/\n/g, '<br>')}${c.ville ? (c.adresse ? '<br>' : '') + _clEsc(c.ville) : ''}${_autresHTML(c, 'adresses')}</td>
@@ -949,7 +981,7 @@ function _lignesClients(liste, garage) {
     }
     return `<tr class="${coche ? 'cl-selection' : ''}${c.masque ? ' cl-masque' : ''}">
       <td class="col-sel"><input type="checkbox" ${coche ? 'checked' : ''} onclick="basculerSelection(${_jsArg(c.k)}, this.checked)"></td>
-      <td><b>${_clEsc(c.nom)}</b>${badge}${msq}${dbl}${inc}${_autresHTML(c, 'noms', 'Au planning : ')}${sous}</td>
+      <td><b>${_clEsc(c.nom)}</b>${crayon}${badge}${msq}${dbl}${inc}${_autresHTML(c, 'noms', 'Au planning : ')}${sous}</td>
       <td>${_clEsc(c.adresse).replace(/\n/g, '<br>')}${_autresHTML(c, 'adresses')}</td>
       <td>${_clEsc(c.ville)}</td>
       <td>${_clEsc(c.telephone)}${_autresHTML(c, 'tels')}</td>
@@ -1164,6 +1196,97 @@ function defaireFusion(clePlan) {
   const d = _decisions();
   delete d.liens[clePlan];
   _enregistrerDecisions(d); _apresDecision();
+}
+
+/* ═══ Modifier le nom d'un client (✏️) ═══
+   Renomme ses chantiers partout (planning, réalisé, prévisionnel, coordonnées, notes) en
+   gardant leur n° de devis, sa fiche dans la liste Henrri, ses équipements et ses PDF.
+   Un chantier d'un AUTRE nom fusionné à la main avec ce client n'est pas renommé. */
+let _renClient = null, _renEnCours = false;
+function _renChantiers(c, nouveau) {
+  const cle = _cle(c.nom), noms = new Set(c.chantiers.filter(ch => _cle(ch) === cle));
+  // Fiche coordonnées au même nom, sauf si elle appartient plutôt à un homonyme Henrri
+  if (_renPossedeNom(c)) Object.keys(_lire('coordonneesChantiersdata', {}) || {}).forEach(n => { if (_cle(n) === cle) noms.add(n.trim().toUpperCase()); });
+  return [...noms].map(ancien => {
+    const ref = ancien.match(RE_REF_DEVIS);
+    return { ancien, nouveau: ref ? _sansRef(nouveau) + ' ' + ref[0].trim() : nouveau };
+  }).filter(x => x.ancien !== x.nouveau);
+}
+function _renPossedeNom(c) {
+  return c.source === 'planning' || c.chantiers.length > 0
+    || !_clients.some(x => x !== c && x.source !== 'planning' && _cle(x.nom) === _cle(c.nom));
+}
+function _renNom() { return document.getElementById('ren-nom').value.replace(/\s+/g, ' ').trim().toUpperCase(); }
+function ouvrirRenommer(i) {
+  const c = _clients[i]; if (!c) return;
+  _renClient = c;
+  const inp = document.getElementById('ren-nom');
+  inp.value = String(c.nom || '').trim().toUpperCase();
+  document.getElementById('ren-ok').textContent = 'Renommer partout';
+  _renMaj();
+  document.getElementById('ren-overlay').classList.add('on');
+  setTimeout(() => { inp.focus(); inp.select(); }, 50);
+}
+function fermerRenommer() {
+  if (_renEnCours) return;
+  document.getElementById('ren-overlay').classList.remove('on'); _renClient = null;
+}
+function _renMaj() {
+  const c = _renClient; if (!c) return;
+  const nouveau = _renNom(), cle = _cle(nouveau);
+  const inchange = nouveau === String(c.nom || '').trim().toUpperCase();
+  document.getElementById('ren-ok').disabled = !cle || inchange;
+  const n = c.chantiers.filter(ch => _cle(ch) === _cle(c.nom)).length;
+  document.getElementById('ren-detail').innerHTML =
+    (n && !c.ficheSeule ? `<b>${n} chantier${n > 1 ? 's' : ''}</b> ${n > 1 ? 'seront renommés' : 'sera renommé'} partout (planning, heures réalisées, prévisionnel, notes). Les n° de devis sont conservés.<br>` : '')
+    + (c.source !== 'planning' ? 'Le nom est aussi corrigé dans la liste venue de Henrri, mais pas dans le logiciel Henrri.<br>' : '')
+    + 'La page se recharge ensuite.';
+  const autre = cle && !inchange && cle !== _cle(c.nom) && _clients.find(x => x !== c && _cle(x.nom) === cle);
+  const al = document.getElementById('ren-alerte');
+  al.style.display = autre ? '' : 'none';
+  al.innerHTML = autre ? `⚠️ Le client « <b>${_clEsc(autre.nom)}</b> »${autre.ville ? ' (' + _clEsc(autre.ville) + ')' : ''} existe déjà. Les chantiers de même nom seront <b>réunis</b>, sans retour en arrière possible. Continuez seulement s'il s'agit du même client.` : '';
+}
+async function validerRenommer() {
+  const c = _renClient, nouveau = _renNom(), btn = document.getElementById('ren-ok');
+  if (!c || _renEnCours || btn.disabled) return;
+  const token = _clToken();
+  if (!token) { alert("Activez d'abord votre licence."); return; }
+  _renEnCours = true; btn.disabled = true; document.getElementById('ren-annuler').disabled = true;
+  const appel = async (url, corps) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify(corps) });
+    const d = await r.json().catch(() => null);
+    if (!d || !d.ok) throw new Error((d && d.message) || 'erreur serveur (' + r.status + ')');
+  };
+  const chantiers = _renChantiers(c, nouveau);
+  let faits = 0, commence = false;
+  try {
+    btn.textContent = 'Renommage…';
+    // Une modification en attente part d'abord : sinon elle réécrirait l'ancien nom ensuite
+    if (typeof SYNC !== 'undefined' && SYNC.aSauvegardeEnAttente && SYNC.aSauvegardeEnAttente()) await SYNC.sauvegarderTout();
+    // D'abord la fiche Henrri, les équipements et les PDF : si la suite échoue, les chantiers
+    // restants gardent une ligne à l'ancien nom, et il suffit de recommencer
+    await appel('/api/henrri/clients/renommer', {
+      id: c.source === 'planning' ? '' : c.id, ancien: c.nom,
+      nouveau: c.source === 'planning' ? nouveau : _sansRef(nouveau),
+      equipements: _renPossedeNom(c), chantiers
+    });
+    commence = true;
+    for (const ch of chantiers) {
+      if (chantiers.length > 1) btn.textContent = 'Renommage ' + (faits + 1) + '/' + chantiers.length + '…';
+      await appel('/api/data/renommer-chantier', ch);
+      faits++;
+    }
+    try { sessionStorage.setItem('clientsRecherche', _sansRef(nouveau)); } catch (_) {}   // client retrouvé après rechargement
+    location.reload();
+  } catch (e) {
+    const msg = e && e.message ? e.message : e;
+    _renEnCours = false; document.getElementById('ren-annuler').disabled = false;
+    btn.disabled = false; btn.textContent = 'Renommer partout';
+    if (commence) {
+      alert('Renommage interrompu : ' + msg + '\n\n' + faits + ' chantier(s) sur ' + chantiers.length + ' déjà renommé(s). La page va se recharger : recommencez pour terminer.');
+      location.reload();
+    } else alert('Renommage impossible : ' + msg + '\nRien n’a été modifié.');
+  }
 }
 
 /* ── Compléter une fiche (coordonnées du chantier, outil partagé coordonnees.js) ── */
@@ -1810,6 +1933,10 @@ async function _ogImporter() {
 }
 
 async function chargerClients() {
+  try {                                   // retour d'un renommage : on réaffiche le client renommé
+    const q = sessionStorage.getItem('clientsRecherche');
+    if (q) { sessionStorage.removeItem('clientsRecherche'); document.getElementById('recherche-client').value = q; }
+  } catch (_) {}
   const token = _clToken();
   if (token) {
     try {
